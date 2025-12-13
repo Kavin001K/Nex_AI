@@ -1,0 +1,598 @@
+import React, { useState, useEffect } from "react";
+import {
+    StyleSheet,
+    View,
+    Pressable,
+    ScrollView,
+    Dimensions,
+    Platform,
+    Switch,
+    Alert,
+    Image,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { BlurView } from "expo-blur";
+import * as Haptics from "expo-haptics";
+import Animated, {
+    FadeIn,
+    FadeInDown,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+    ArrowLeft,
+    User,
+    Bell,
+    Shield,
+    Palette,
+    HelpCircle,
+    LogOut,
+    ChevronRight,
+    Moon,
+    Globe,
+    Smartphone,
+    Volume2,
+    Lock,
+    Eye,
+    Mail,
+    MessageSquare,
+    Calendar,
+    Users,
+    CreditCard,
+    Star,
+    Database,
+} from "lucide-react-native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+
+import { ThemedText } from "@/components/ThemedText";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/hooks/useAuth";
+import { addSampleConnections } from "@/lib/sampleData";
+
+const { width } = Dimensions.get("window");
+
+interface SettingsScreenProps {
+    navigation: NativeStackNavigationProp<any>;
+}
+
+interface Settings {
+    theme: string;
+    push_notifications: boolean;
+    email_notifications: boolean;
+    message_notifications: boolean;
+    event_notifications: boolean;
+    connection_notifications: boolean;
+    profile_visibility: string;
+    show_online_status: boolean;
+    show_last_active: boolean;
+    haptic_feedback: boolean;
+    sound_effects: boolean;
+}
+
+interface Profile {
+    id: string;
+    full_name: string;
+    email: string;
+    avatar_url: string | null;
+    is_premium: boolean;
+}
+
+export default function SettingsScreen({ navigation }: SettingsScreenProps) {
+    const insets = useSafeAreaInsets();
+    const { user, signOut } = useAuth();
+    const [profile, setProfile] = useState<Profile | null>(null);
+    const [settings, setSettings] = useState<Settings>({
+        theme: "dark",
+        push_notifications: true,
+        email_notifications: true,
+        message_notifications: true,
+        event_notifications: true,
+        connection_notifications: true,
+        profile_visibility: "public",
+        show_online_status: true,
+        show_last_active: true,
+        haptic_feedback: true,
+        sound_effects: true,
+    });
+
+    useEffect(() => {
+        fetchProfile();
+        fetchSettings();
+    }, [user]);
+
+    const fetchProfile = async () => {
+        if (!user) return;
+        const { data } = await supabase
+            .from("profiles")
+            .select("id, full_name, email, avatar_url, is_premium")
+            .eq("id", user.id)
+            .single();
+        if (data) setProfile(data);
+    };
+
+    const fetchSettings = async () => {
+        if (!user) return;
+        const { data } = await supabase
+            .from("user_settings")
+            .select("*")
+            .eq("user_id", user.id)
+            .single();
+        if (data) {
+            setSettings({
+                theme: data.theme || "dark",
+                push_notifications: data.push_notifications ?? true,
+                email_notifications: data.email_notifications ?? true,
+                message_notifications: data.message_notifications ?? true,
+                event_notifications: data.event_notifications ?? true,
+                connection_notifications: data.connection_notifications ?? true,
+                profile_visibility: data.profile_visibility || "public",
+                show_online_status: data.show_online_status ?? true,
+                show_last_active: data.show_last_active ?? true,
+                haptic_feedback: data.haptic_feedback ?? true,
+                sound_effects: data.sound_effects ?? true,
+            });
+        }
+    };
+
+    const triggerHaptic = async () => {
+        if (Platform.OS === "web" || !settings.haptic_feedback) return;
+        try {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } catch { }
+    };
+
+    const updateSetting = async (key: keyof Settings, value: boolean | string) => {
+        triggerHaptic();
+        setSettings((prev) => ({ ...prev, [key]: value }));
+
+        if (!user) return;
+        await supabase
+            .from("user_settings")
+            .update({ [key]: value, updated_at: new Date().toISOString() })
+            .eq("user_id", user.id);
+    };
+
+    const handleSignOut = () => {
+        triggerHaptic();
+        Alert.alert(
+            "Sign Out",
+            "Are you sure you want to sign out?",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Sign Out",
+                    style: "destructive",
+                    onPress: async () => {
+                        await signOut();
+                    },
+                },
+            ]
+        );
+    };
+
+    const renderSettingItem = (
+        icon: React.ReactNode,
+        title: string,
+        subtitle?: string,
+        rightElement?: React.ReactNode,
+        onPress?: () => void
+    ) => (
+        <Pressable
+            style={styles.settingItem}
+            onPress={onPress}
+            disabled={!onPress}
+        >
+            <View style={styles.settingIcon}>{icon}</View>
+            <View style={styles.settingInfo}>
+                <ThemedText style={styles.settingTitle}>{title}</ThemedText>
+                {subtitle && (
+                    <ThemedText style={styles.settingSubtitle}>{subtitle}</ThemedText>
+                )}
+            </View>
+            {rightElement || (onPress && <ChevronRight size={20} color="#757575" />)}
+        </Pressable>
+    );
+
+    const renderSwitch = (value: boolean, onValueChange: (val: boolean) => void) => (
+        <Switch
+            value={value}
+            onValueChange={onValueChange}
+            trackColor={{ false: "#252525", true: "rgba(99, 102, 241, 0.5)" }}
+            thumbColor={value ? "#6366f1" : "#757575"}
+            ios_backgroundColor="#252525"
+        />
+    );
+
+    return (
+        <View style={styles.container}>
+            <LinearGradient
+                colors={["#0f172a", "#050505", "#050505"]}
+                style={StyleSheet.absoluteFill}
+            />
+
+            {/* Header */}
+            <Animated.View
+                entering={FadeIn}
+                style={[styles.header, { paddingTop: insets.top + 8 }]}
+            >
+                <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <ArrowLeft size={24} color="#FFFFFF" />
+                </Pressable>
+                <ThemedText style={styles.headerTitle}>Settings</ThemedText>
+                <View style={styles.headerRight} />
+            </Animated.View>
+
+            <ScrollView
+                style={styles.scrollView}
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+            >
+                {/* Profile Section */}
+                <Animated.View entering={FadeInDown.delay(100)}>
+                    <Pressable
+                        style={styles.profileCard}
+                        onPress={() => navigation.navigate("EditProfile")}
+                    >
+                        <BlurView intensity={30} tint="dark" style={styles.profileCardContent}>
+                            {profile?.avatar_url ? (
+                                <Image
+                                    source={{ uri: profile.avatar_url }}
+                                    style={styles.profileAvatar}
+                                />
+                            ) : (
+                                <View style={styles.profileAvatarPlaceholder}>
+                                    <ThemedText style={styles.profileAvatarText}>
+                                        {profile?.full_name?.charAt(0) || "?"}
+                                    </ThemedText>
+                                </View>
+                            )}
+                            <View style={styles.profileInfo}>
+                                <ThemedText style={styles.profileName}>
+                                    {profile?.full_name || "Your Name"}
+                                </ThemedText>
+                                <ThemedText style={styles.profileEmail}>
+                                    {profile?.email}
+                                </ThemedText>
+                                {profile?.is_premium && (
+                                    <View style={styles.premiumBadge}>
+                                        <Star size={12} color="#f59e0b" fill="#f59e0b" />
+                                        <ThemedText style={styles.premiumText}>Premium</ThemedText>
+                                    </View>
+                                )}
+                            </View>
+                            <ChevronRight size={24} color="#757575" />
+                        </BlurView>
+                    </Pressable>
+                </Animated.View>
+
+                {/* Notifications */}
+                <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
+                    <ThemedText style={styles.sectionTitle}>Notifications</ThemedText>
+                    <View style={styles.sectionContent}>
+                        {renderSettingItem(
+                            <Bell size={20} color="#6366f1" />,
+                            "Push Notifications",
+                            "Receive push notifications",
+                            renderSwitch(settings.push_notifications, (val) =>
+                                updateSetting("push_notifications", val)
+                            )
+                        )}
+                        {renderSettingItem(
+                            <Mail size={20} color="#22c55e" />,
+                            "Email Notifications",
+                            "Receive email updates",
+                            renderSwitch(settings.email_notifications, (val) =>
+                                updateSetting("email_notifications", val)
+                            )
+                        )}
+                        {renderSettingItem(
+                            <MessageSquare size={20} color="#a855f7" />,
+                            "Message Alerts",
+                            "New message notifications",
+                            renderSwitch(settings.message_notifications, (val) =>
+                                updateSetting("message_notifications", val)
+                            )
+                        )}
+                        {renderSettingItem(
+                            <Users size={20} color="#f59e0b" />,
+                            "Connection Requests",
+                            "New connection alerts",
+                            renderSwitch(settings.connection_notifications, (val) =>
+                                updateSetting("connection_notifications", val)
+                            )
+                        )}
+                        {renderSettingItem(
+                            <Calendar size={20} color="#06b6d4" />,
+                            "Event Reminders",
+                            "Event notifications",
+                            renderSwitch(settings.event_notifications, (val) =>
+                                updateSetting("event_notifications", val)
+                            )
+                        )}
+                    </View>
+                </Animated.View>
+
+                {/* Privacy */}
+                <Animated.View entering={FadeInDown.delay(300)} style={styles.section}>
+                    <ThemedText style={styles.sectionTitle}>Privacy</ThemedText>
+                    <View style={styles.sectionContent}>
+                        {renderSettingItem(
+                            <Eye size={20} color="#6366f1" />,
+                            "Profile Visibility",
+                            settings.profile_visibility === "public" ? "Public" : "Connections Only",
+                            undefined,
+                            () => {
+                                const newValue =
+                                    settings.profile_visibility === "public" ? "connections" : "public";
+                                updateSetting("profile_visibility", newValue);
+                            }
+                        )}
+                        {renderSettingItem(
+                            <Globe size={20} color="#22c55e" />,
+                            "Online Status",
+                            "Show when you're active",
+                            renderSwitch(settings.show_online_status, (val) =>
+                                updateSetting("show_online_status", val)
+                            )
+                        )}
+                        {renderSettingItem(
+                            <Smartphone size={20} color="#a855f7" />,
+                            "Last Active",
+                            "Show last seen time",
+                            renderSwitch(settings.show_last_active, (val) =>
+                                updateSetting("show_last_active", val)
+                            )
+                        )}
+                    </View>
+                </Animated.View>
+
+                {/* Preferences */}
+                <Animated.View entering={FadeInDown.delay(400)} style={styles.section}>
+                    <ThemedText style={styles.sectionTitle}>Preferences</ThemedText>
+                    <View style={styles.sectionContent}>
+                        {renderSettingItem(
+                            <Moon size={20} color="#6366f1" />,
+                            "Dark Mode",
+                            "Always on",
+                            undefined,
+                            undefined
+                        )}
+                        {renderSettingItem(
+                            <Volume2 size={20} color="#22c55e" />,
+                            "Sound Effects",
+                            "Play sounds for actions",
+                            renderSwitch(settings.sound_effects, (val) =>
+                                updateSetting("sound_effects", val)
+                            )
+                        )}
+                        {renderSettingItem(
+                            <Smartphone size={20} color="#a855f7" />,
+                            "Haptic Feedback",
+                            "Vibration on touch",
+                            renderSwitch(settings.haptic_feedback, (val) =>
+                                updateSetting("haptic_feedback", val)
+                            )
+                        )}
+                    </View>
+                </Animated.View>
+
+                {/* Support */}
+                <Animated.View entering={FadeInDown.delay(500)} style={styles.section}>
+                    <ThemedText style={styles.sectionTitle}>Support</ThemedText>
+                    <View style={styles.sectionContent}>
+                        {renderSettingItem(
+                            <HelpCircle size={20} color="#6366f1" />,
+                            "Help Center",
+                            "Get help and FAQs",
+                            undefined,
+                            () => { }
+                        )}
+                        {renderSettingItem(
+                            <Shield size={20} color="#22c55e" />,
+                            "Privacy Policy",
+                            undefined,
+                            undefined,
+                            () => { }
+                        )}
+                    </View>
+                </Animated.View>
+
+                {/* Developer Tools */}
+                <Animated.View entering={FadeInDown.delay(550)} style={styles.section}>
+                    <ThemedText style={styles.sectionTitle}>Developer Tools</ThemedText>
+                    <View style={styles.sectionContent}>
+                        {renderSettingItem(
+                            <Database size={20} color="#06b6d4" />,
+                            "Add Sample Connections",
+                            "Add demo users for testing",
+                            undefined,
+                            async () => {
+                                if (!user) return;
+                                triggerHaptic();
+                                const result = await addSampleConnections(user.id);
+                                if (result.success) {
+                                    Alert.alert(
+                                        "Success",
+                                        `Added ${result.count} sample connections for testing!`
+                                    );
+                                } else {
+                                    Alert.alert("Error", result.error || "Failed to add connections");
+                                }
+                            }
+                        )}
+                    </View>
+                </Animated.View>
+
+                {/* Sign Out */}
+                <Animated.View entering={FadeInDown.delay(600)} style={styles.section}>
+                    <Pressable style={styles.signOutButton} onPress={handleSignOut}>
+                        <LogOut size={20} color="#ef4444" />
+                        <ThemedText style={styles.signOutText}>Sign Out</ThemedText>
+                    </Pressable>
+                </Animated.View>
+
+                <View style={{ height: 100 }} />
+            </ScrollView>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: "#050505",
+    },
+    header: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 16,
+        paddingBottom: 16,
+    },
+    backButton: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: "#1E1E1E",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    headerTitle: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    headerRight: {
+        width: 48,
+    },
+    scrollView: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 16,
+    },
+    profileCard: {
+        marginBottom: 24,
+        borderRadius: 20,
+        overflow: "hidden",
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.2)",
+    },
+    profileCardContent: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 20,
+        backgroundColor: "rgba(30, 30, 30, 0.8)",
+    },
+    profileAvatar: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+        borderWidth: 2,
+        borderColor: "#6366f1",
+    },
+    profileAvatarPlaceholder: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+        backgroundColor: "#6366f1",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    profileAvatarText: {
+        fontSize: 24,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    profileInfo: {
+        flex: 1,
+        marginLeft: 16,
+    },
+    profileName: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    profileEmail: {
+        fontSize: 14,
+        color: "#757575",
+        marginTop: 2,
+    },
+    premiumBadge: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "rgba(245, 158, 11, 0.15)",
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 8,
+        marginTop: 8,
+        alignSelf: "flex-start",
+        gap: 4,
+    },
+    premiumText: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#f59e0b",
+    },
+    section: {
+        marginBottom: 24,
+    },
+    sectionTitle: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#757575",
+        marginBottom: 12,
+        marginLeft: 4,
+        textTransform: "uppercase",
+        letterSpacing: 1,
+    },
+    sectionContent: {
+        backgroundColor: "#121212",
+        borderRadius: 16,
+        overflow: "hidden",
+    },
+    settingItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 16,
+        borderBottomWidth: 1,
+        borderBottomColor: "#1E1E1E",
+    },
+    settingIcon: {
+        width: 40,
+        height: 40,
+        borderRadius: 10,
+        backgroundColor: "#1E1E1E",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    settingInfo: {
+        flex: 1,
+        marginLeft: 12,
+    },
+    settingTitle: {
+        fontSize: 16,
+        fontWeight: "500",
+        color: "#FFFFFF",
+    },
+    settingSubtitle: {
+        fontSize: 13,
+        color: "#757575",
+        marginTop: 2,
+    },
+    signOutButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "rgba(239, 68, 68, 0.1)",
+        padding: 16,
+        borderRadius: 16,
+        gap: 8,
+        borderWidth: 1,
+        borderColor: "rgba(239, 68, 68, 0.2)",
+    },
+    signOutText: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#ef4444",
+    },
+});

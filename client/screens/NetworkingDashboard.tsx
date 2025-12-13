@@ -1,0 +1,1172 @@
+import React, { useState, useEffect, useCallback, useRef } from "react";
+import {
+    StyleSheet,
+    View,
+    Pressable,
+    ScrollView,
+    Dimensions,
+    Platform,
+    Image,
+    RefreshControl,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { BlurView } from "expo-blur";
+import * as Haptics from "expo-haptics";
+import Animated, {
+    useSharedValue,
+    useAnimatedStyle,
+    withTiming,
+    interpolate,
+    FadeIn,
+    FadeInDown,
+    SlideInRight,
+    Easing,
+} from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+    QrCode,
+    Scan,
+    Search,
+    Bell,
+    Users,
+    Calendar,
+    Settings,
+    ChevronRight,
+    Network,
+    MessageSquare,
+    TrendingUp,
+    MapPin,
+    Building2,
+    GitBranch,
+} from "lucide-react-native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useFocusEffect } from "@react-navigation/native";
+
+import { ThemedText } from "@/components/ThemedText";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/hooks/useAuth";
+
+const { width } = Dimensions.get("window");
+
+interface DashboardScreenProps {
+    navigation: NativeStackNavigationProp<any>;
+}
+
+interface Profile {
+    id: string;
+    full_name: string;
+    headline: string;
+    job_title: string;
+    company_name: string;
+    city: string;
+    country: string;
+    avatar_url: string | null;
+    connection_count: number;
+    professional_category: string;
+    email: string;
+    card_theme: string;
+}
+
+interface Connection {
+    id: string;
+    connected_user_id: string;
+    relationship_strength: number;
+    profile: {
+        full_name: string;
+        headline: string;
+        avatar_url: string | null;
+        professional_category: string;
+        job_title: string;
+        company_name: string;
+    };
+    created_at: string;
+}
+
+// Quick Actions data
+const QUICK_ACTIONS = [
+    {
+        id: "scan",
+        icon: Scan,
+        label: "Scan",
+        gradient: ["#6366f1", "#8b5cf6"],
+    },
+    {
+        id: "mycard",
+        icon: QrCode,
+        label: "My Card",
+        gradient: ["#06b6d4", "#0ea5e9"],
+    },
+    {
+        id: "search",
+        icon: Search,
+        label: "Search",
+        gradient: ["#22c55e", "#10b981"],
+    },
+    {
+        id: "events",
+        icon: Calendar,
+        label: "Events",
+        gradient: ["#f59e0b", "#f97316"],
+    },
+];
+
+export default function NetworkingDashboard({
+    navigation,
+}: DashboardScreenProps) {
+    const insets = useSafeAreaInsets();
+    const { user } = useAuth();
+    const [profile, setProfile] = useState<Profile | null>(null);
+    const [recentConnections, setRecentConnections] = useState<Connection[]>([]);
+    const [unreadNotifications, setUnreadNotifications] = useState(0);
+    const [isRefreshing, setIsRefreshing] = useState(false);
+    const [isCardFlipped, setIsCardFlipped] = useState(false);
+
+    // Use reanimated for smooth flip
+    const flipProgress = useSharedValue(0);
+
+    // Fetch data on mount and focus
+    useFocusEffect(
+        useCallback(() => {
+            if (user) {
+                fetchAllData();
+            }
+        }, [user])
+    );
+
+    // Real-time subscription
+    useEffect(() => {
+        if (!user) return;
+
+        const channel = supabase
+            .channel("dashboard-realtime")
+            .on(
+                "postgres_changes",
+                {
+                    event: "*",
+                    schema: "public",
+                    table: "notifications",
+                    filter: `user_id=eq.${user.id}`,
+                },
+                () => fetchUnreadNotifications()
+            )
+            .on(
+                "postgres_changes",
+                {
+                    event: "*",
+                    schema: "public",
+                    table: "connections",
+                    filter: `user_id=eq.${user.id}`,
+                },
+                () => {
+                    fetchRecentConnections();
+                    fetchProfile();
+                }
+            )
+            .on(
+                "postgres_changes",
+                {
+                    event: "UPDATE",
+                    schema: "public",
+                    table: "profiles",
+                    filter: `id=eq.${user.id}`,
+                },
+                () => fetchProfile()
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [user]);
+
+    const fetchAllData = async () => {
+        await Promise.all([
+            fetchProfile(),
+            fetchRecentConnections(),
+            fetchUnreadNotifications(),
+        ]);
+    };
+
+    const fetchProfile = async () => {
+        if (!user) return;
+
+        try {
+            const { data } = await supabase
+                .from("profiles")
+                .select("*")
+                .eq("id", user.id)
+                .single();
+
+            if (data) {
+                setProfile(data);
+            }
+        } catch (e) {
+            console.log("Error fetching profile:", e);
+        }
+    };
+
+    const fetchRecentConnections = async () => {
+        if (!user) return;
+
+        try {
+            const { data } = await supabase
+                .from("connections")
+                .select(`
+                    id,
+                    connected_user_id,
+                    relationship_strength,
+                    created_at,
+                    profile:connected_user_id (
+                        full_name,
+                        headline,
+                        avatar_url,
+                        professional_category,
+                        job_title,
+                        company_name
+                    )
+                `)
+                .eq("user_id", user.id)
+                .order("created_at", { ascending: false })
+                .limit(5);
+
+            if (data) {
+                setRecentConnections(data as any);
+            }
+        } catch (e) {
+            console.log("Error fetching connections:", e);
+        }
+    };
+
+    const fetchUnreadNotifications = async () => {
+        if (!user) return;
+
+        try {
+            const { count } = await supabase
+                .from("notifications")
+                .select("*", { count: "exact", head: true })
+                .eq("user_id", user.id)
+                .eq("is_read", false);
+
+            setUnreadNotifications(count || 0);
+        } catch (e) {
+            console.log("Error fetching notifications:", e);
+        }
+    };
+
+    const onRefresh = async () => {
+        setIsRefreshing(true);
+        await fetchAllData();
+        setIsRefreshing(false);
+    };
+
+    const triggerHaptic = async () => {
+        if (Platform.OS === "web") return;
+        try {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } catch { }
+    };
+
+    const flipCard = () => {
+        triggerHaptic();
+        const newFlipped = !isCardFlipped;
+        setIsCardFlipped(newFlipped);
+
+        flipProgress.value = withTiming(newFlipped ? 1 : 0, {
+            duration: 600,
+            easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+        });
+    };
+
+    const handleQuickAction = (actionId: string) => {
+        triggerHaptic();
+        switch (actionId) {
+            case "scan":
+                navigation.navigate("Scanner");
+                break;
+            case "mycard":
+                navigation.navigate("MyCard");
+                break;
+            case "search":
+                navigation.navigate("Search");
+                break;
+            case "events":
+                navigation.navigate("Events");
+                break;
+        }
+    };
+
+    const getGreeting = () => {
+        const hour = new Date().getHours();
+        if (hour < 12) return "Good morning";
+        if (hour < 17) return "Good afternoon";
+        return "Good evening";
+    };
+
+    const getFirstName = () => {
+        if (!profile?.full_name) return "there";
+        const parts = profile.full_name.trim().split(" ");
+        const firstName = parts[0] || "there";
+        return firstName.charAt(0).toUpperCase() + firstName.slice(1).toLowerCase();
+    };
+
+    // Front card animation style
+    const frontCardStyle = useAnimatedStyle(() => {
+        const rotateY = interpolate(flipProgress.value, [0, 1], [0, 180]);
+        return {
+            transform: [
+                { perspective: 1200 },
+                { rotateY: `${rotateY}deg` },
+            ],
+            opacity: flipProgress.value < 0.5 ? 1 : 0,
+            zIndex: flipProgress.value < 0.5 ? 2 : 1,
+        };
+    });
+
+    // Back card animation style
+    const backCardStyle = useAnimatedStyle(() => {
+        const rotateY = interpolate(flipProgress.value, [0, 1], [180, 360]);
+        return {
+            transform: [
+                { perspective: 1200 },
+                { rotateY: `${rotateY}deg` },
+            ],
+            opacity: flipProgress.value >= 0.5 ? 1 : 0,
+            zIndex: flipProgress.value >= 0.5 ? 2 : 1,
+        };
+    });
+
+    // Flippable Business Card
+    const renderBusinessCard = () => (
+        <Animated.View entering={FadeInDown.delay(200)} style={styles.businessCardContainer}>
+            <Pressable onPress={flipCard} style={styles.cardPressable}>
+                {/* Front Side */}
+                <Animated.View style={[styles.cardFace, frontCardStyle]}>
+                    <LinearGradient
+                        colors={["#1a1a2e", "#16213e", "#0f0f23"]}
+                        style={styles.cardGradient}
+                    >
+                        {/* Header */}
+                        <View style={styles.cardHeader}>
+                            <View style={styles.brandContainer}>
+                                <View style={styles.brandDot} />
+                                <ThemedText style={styles.brandText}>NEX</ThemedText>
+                            </View>
+                            <View style={styles.qrIconSmall}>
+                                <QrCode size={16} color="#6366f1" />
+                            </View>
+                        </View>
+
+                        {/* Main Content */}
+                        <View style={styles.cardMainContent}>
+                            {/* Avatar */}
+                            {profile?.avatar_url ? (
+                                <Image
+                                    source={{ uri: profile.avatar_url }}
+                                    style={styles.cardAvatar}
+                                />
+                            ) : (
+                                <LinearGradient
+                                    colors={["#6366f1", "#a855f7"]}
+                                    style={styles.cardAvatarPlaceholder}
+                                >
+                                    <ThemedText style={styles.cardAvatarText}>
+                                        {profile?.full_name?.charAt(0)?.toUpperCase() || "?"}
+                                    </ThemedText>
+                                </LinearGradient>
+                            )}
+
+                            {/* Info */}
+                            <View style={styles.cardInfo}>
+                                <ThemedText style={styles.cardName} numberOfLines={1}>
+                                    {profile?.full_name || "Complete Your Profile"}
+                                </ThemedText>
+                                <ThemedText style={styles.cardHeadline} numberOfLines={1}>
+                                    {profile?.headline || profile?.job_title || "Add a headline"}
+                                </ThemedText>
+
+                                <View style={styles.cardDetails}>
+                                    {profile?.company_name && (
+                                        <View style={styles.cardDetailItem}>
+                                            <Building2 size={10} color="#6366f1" />
+                                            <ThemedText style={styles.cardDetailText} numberOfLines={1}>
+                                                {profile.company_name}
+                                            </ThemedText>
+                                        </View>
+                                    )}
+                                    {(profile?.city || profile?.country) && (
+                                        <View style={styles.cardDetailItem}>
+                                            <MapPin size={10} color="#a855f7" />
+                                            <ThemedText style={styles.cardDetailText} numberOfLines={1}>
+                                                {[profile.city, profile.country].filter(Boolean).join(", ")}
+                                            </ThemedText>
+                                        </View>
+                                    )}
+                                </View>
+                            </View>
+                        </View>
+
+                        {/* Footer */}
+                        <View style={styles.cardFooter}>
+                            <View style={styles.statsRow}>
+                                <View style={styles.statBox}>
+                                    <ThemedText style={styles.statNumber}>
+                                        {profile?.connection_count || 0}
+                                    </ThemedText>
+                                    <ThemedText style={styles.statLabel}>Connections</ThemedText>
+                                </View>
+                                <View style={styles.footerDivider} />
+                                <Pressable
+                                    style={styles.viewCardButton}
+                                    onPress={(e) => {
+                                        e.stopPropagation();
+                                        navigation.navigate("MyCard");
+                                    }}
+                                >
+                                    <ThemedText style={styles.viewCardText}>View Card</ThemedText>
+                                    <ChevronRight size={14} color="#6366f1" />
+                                </Pressable>
+                            </View>
+                        </View>
+
+                        <ThemedText style={styles.tapHint}>Tap to flip</ThemedText>
+                    </LinearGradient>
+                </Animated.View>
+
+                {/* Back Side */}
+                <Animated.View style={[styles.cardFace, styles.cardBackFace, backCardStyle]}>
+                    <LinearGradient
+                        colors={["#0f0f23", "#16213e", "#1a1a2e"]}
+                        style={styles.cardGradient}
+                    >
+                        <View style={styles.cardHeader}>
+                            <View style={styles.brandContainer}>
+                                <View style={styles.brandDot} />
+                                <ThemedText style={styles.brandText}>NEX</ThemedText>
+                            </View>
+                        </View>
+
+                        <View style={styles.qrContainer}>
+                            <View style={styles.qrBox}>
+                                <QrCode size={70} color="#6366f1" strokeWidth={1.5} />
+                            </View>
+                            <ThemedText style={styles.qrTitle}>Scan to Connect</ThemedText>
+                            <ThemedText style={styles.qrSubtitle}>
+                                Share your digital card instantly
+                            </ThemedText>
+                        </View>
+
+                        <ThemedText style={styles.tapHint}>Tap to flip back</ThemedText>
+                    </LinearGradient>
+                </Animated.View>
+            </Pressable>
+        </Animated.View>
+    );
+
+    const renderQuickActions = () => (
+        <Animated.View entering={FadeInDown.delay(300)} style={styles.quickActionsContainer}>
+            <View style={styles.quickActionsGrid}>
+                {QUICK_ACTIONS.map((action, index) => {
+                    const Icon = action.icon;
+                    return (
+                        <Animated.View
+                            key={action.id}
+                            entering={FadeInDown.delay(300 + index * 60)}
+                        >
+                            <Pressable
+                                onPress={() => handleQuickAction(action.id)}
+                                style={styles.quickActionButton}
+                            >
+                                <LinearGradient
+                                    colors={action.gradient as any}
+                                    style={styles.quickActionGradient}
+                                >
+                                    <Icon size={24} color="#FFFFFF" />
+                                </LinearGradient>
+                                <ThemedText style={styles.quickActionLabel}>
+                                    {action.label}
+                                </ThemedText>
+                            </Pressable>
+                        </Animated.View>
+                    );
+                })}
+            </View>
+        </Animated.View>
+    );
+
+    const renderRecentConnections = () => (
+        <Animated.View entering={FadeInDown.delay(400)} style={styles.sectionContainer}>
+            <View style={styles.sectionHeader}>
+                <ThemedText style={styles.sectionTitle}>Recent Connections</ThemedText>
+                <Pressable onPress={() => navigation.navigate("Connections")}>
+                    <ThemedText style={styles.seeAllText}>See All</ThemedText>
+                </Pressable>
+            </View>
+
+            {recentConnections.length > 0 ? (
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.connectionsScroll}
+                >
+                    {recentConnections.map((connection, index) => (
+                        <Animated.View
+                            key={connection.id}
+                            entering={SlideInRight.delay(400 + index * 60)}
+                        >
+                            <Pressable
+                                style={styles.connectionCard}
+                                onPress={() => {
+                                    triggerHaptic();
+                                    navigation.navigate("ConnectionDetail", {
+                                        id: connection.connected_user_id,
+                                    });
+                                }}
+                            >
+                                <View style={styles.connectionCardContent}>
+                                    {connection.profile?.avatar_url ? (
+                                        <Image
+                                            source={{ uri: connection.profile.avatar_url }}
+                                            style={styles.connectionAvatar}
+                                        />
+                                    ) : (
+                                        <LinearGradient
+                                            colors={["#6366f1", "#a855f7"]}
+                                            style={styles.connectionAvatarPlaceholder}
+                                        >
+                                            <ThemedText style={styles.connectionAvatarText}>
+                                                {connection.profile?.full_name?.charAt(0) || "?"}
+                                            </ThemedText>
+                                        </LinearGradient>
+                                    )}
+                                    <ThemedText style={styles.connectionName} numberOfLines={1}>
+                                        {connection.profile?.full_name || "Unknown"}
+                                    </ThemedText>
+                                    <ThemedText style={styles.connectionTitle} numberOfLines={1}>
+                                        {connection.profile?.job_title || ""}
+                                    </ThemedText>
+                                </View>
+                            </Pressable>
+                        </Animated.View>
+                    ))}
+                </ScrollView>
+            ) : (
+                <View style={styles.emptyConnections}>
+                    <Users size={32} color="#4b5563" />
+                    <ThemedText style={styles.emptyText}>No connections yet</ThemedText>
+                    <ThemedText style={styles.emptySubtext}>
+                        Scan a QR code to connect with someone
+                    </ThemedText>
+                </View>
+            )}
+        </Animated.View>
+    );
+
+    const renderNetworkInsights = () => (
+        <Animated.View entering={FadeInDown.delay(500)} style={styles.sectionContainer}>
+            <View style={styles.sectionHeader}>
+                <ThemedText style={styles.sectionTitle}>Network Insights</ThemedText>
+            </View>
+
+            <View style={styles.insightsGrid}>
+                <Pressable
+                    style={styles.insightCard}
+                    onPress={() => {
+                        triggerHaptic();
+                        navigation.navigate("NetworkTree");
+                    }}
+                >
+                    <View style={styles.insightCardContent}>
+                        <LinearGradient
+                            colors={["rgba(99, 102, 241, 0.2)", "rgba(99, 102, 241, 0.05)"]}
+                            style={styles.insightIconBg}
+                        >
+                            <GitBranch size={20} color="#6366f1" />
+                        </LinearGradient>
+                        <ThemedText style={styles.insightTitle}>Network Map</ThemedText>
+                        <ThemedText style={styles.insightDesc}>View connections</ThemedText>
+                    </View>
+                </Pressable>
+
+                <Pressable style={styles.insightCard}>
+                    <View style={styles.insightCardContent}>
+                        <LinearGradient
+                            colors={["rgba(34, 197, 94, 0.2)", "rgba(34, 197, 94, 0.05)"]}
+                            style={styles.insightIconBg}
+                        >
+                            <TrendingUp size={20} color="#22c55e" />
+                        </LinearGradient>
+                        <ThemedText style={styles.insightTitle}>This Month</ThemedText>
+                        <ThemedText style={styles.insightDesc}>
+                            +{recentConnections.length} new
+                        </ThemedText>
+                    </View>
+                </Pressable>
+            </View>
+        </Animated.View>
+    );
+
+    const renderBottomNav = () => (
+        <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+            {/* Top border line */}
+            <View style={styles.navTopLine} />
+
+            <View style={styles.bottomNavContent}>
+                {/* Home */}
+                <Pressable style={styles.navItem} onPress={() => { }}>
+                    <Network size={22} color="#6366f1" strokeWidth={2} />
+                    <ThemedText style={styles.navLabelActive}>Home</ThemedText>
+                </Pressable>
+
+                {/* Network */}
+                <Pressable style={styles.navItem} onPress={() => navigation.navigate("Connections")}>
+                    <Users size={22} color="#9ca3af" strokeWidth={1.5} />
+                    <ThemedText style={styles.navLabel}>Network</ThemedText>
+                </Pressable>
+
+                {/* Center Scan Button - Raised with glow */}
+                <Pressable
+                    style={styles.navItemCenter}
+                    onPress={() => navigation.navigate("Scanner")}
+                >
+                    {/* Outer glow ring */}
+                    <View style={styles.centerButtonGlow} />
+                    <LinearGradient
+                        colors={["#6366f1", "#8b5cf6"]}
+                        style={styles.navItemCenterButton}
+                    >
+                        <Scan size={26} color="#FFFFFF" strokeWidth={2} />
+                    </LinearGradient>
+                </Pressable>
+
+                {/* Chat */}
+                <Pressable style={styles.navItem} onPress={() => navigation.navigate("Chat")}>
+                    <MessageSquare size={22} color="#9ca3af" strokeWidth={1.5} />
+                    <ThemedText style={styles.navLabel}>Chat</ThemedText>
+                </Pressable>
+
+                {/* Settings */}
+                <Pressable style={styles.navItem} onPress={() => navigation.navigate("Settings")}>
+                    <Settings size={22} color="#9ca3af" strokeWidth={1.5} />
+                    <ThemedText style={styles.navLabel}>Settings</ThemedText>
+                </Pressable>
+            </View>
+        </View>
+    );
+
+    return (
+        <View style={styles.container}>
+            <LinearGradient
+                colors={["#0a0a1a", "#050510", "#020208"]}
+                style={StyleSheet.absoluteFill}
+            />
+
+            {/* Header */}
+            <Animated.View
+                entering={FadeIn}
+                style={[styles.header, { paddingTop: insets.top + 12 }]}
+            >
+                <View style={styles.headerLeft}>
+                    <ThemedText style={styles.greeting}>{getGreeting()},</ThemedText>
+                    <ThemedText style={styles.userName}>{getFirstName()}</ThemedText>
+                    <ThemedText style={styles.subGreeting}>
+                        Ready to expand your network?
+                    </ThemedText>
+                </View>
+                <Pressable
+                    style={styles.notificationButton}
+                    onPress={() => navigation.navigate("Notifications")}
+                >
+                    <Bell size={22} color="#FFFFFF" />
+                    {unreadNotifications > 0 && (
+                        <View style={styles.notificationBadge}>
+                            <ThemedText style={styles.notificationBadgeText}>
+                                {unreadNotifications > 9 ? "9+" : unreadNotifications}
+                            </ThemedText>
+                        </View>
+                    )}
+                </Pressable>
+            </Animated.View>
+
+            <ScrollView
+                style={styles.scrollView}
+                contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 }]}
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={onRefresh}
+                        tintColor="#6366f1"
+                    />
+                }
+            >
+                {renderBusinessCard()}
+                {renderQuickActions()}
+                {renderRecentConnections()}
+                {renderNetworkInsights()}
+            </ScrollView>
+
+            {renderBottomNav()}
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: "#050510",
+    },
+    header: {
+        flexDirection: "row",
+        alignItems: "flex-start",
+        justifyContent: "space-between",
+        paddingHorizontal: 20,
+        paddingBottom: 16,
+    },
+    headerLeft: {},
+    greeting: {
+        fontSize: 24,
+        fontWeight: "300",
+        color: "#9ca3af",
+        letterSpacing: 0.3,
+    },
+    userName: {
+        fontSize: 28,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        marginTop: 2,
+        letterSpacing: -0.3,
+    },
+    subGreeting: {
+        fontSize: 14,
+        color: "#6b7280",
+        marginTop: 4,
+    },
+    notificationButton: {
+        width: 46,
+        height: 46,
+        borderRadius: 23,
+        backgroundColor: "rgba(255, 255, 255, 0.08)",
+        alignItems: "center",
+        justifyContent: "center",
+        marginTop: 6,
+    },
+    notificationBadge: {
+        position: "absolute",
+        top: 6,
+        right: 6,
+        minWidth: 18,
+        height: 18,
+        borderRadius: 9,
+        backgroundColor: "#ef4444",
+        alignItems: "center",
+        justifyContent: "center",
+        paddingHorizontal: 4,
+    },
+    notificationBadgeText: {
+        fontSize: 10,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    scrollView: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 20,
+    },
+
+    // Business Card
+    businessCardContainer: {
+        height: 200,
+        marginBottom: 24,
+    },
+    cardPressable: {
+        flex: 1,
+    },
+    cardFace: {
+        position: "absolute",
+        width: "100%",
+        height: "100%",
+        borderRadius: 20,
+        overflow: "hidden",
+        backfaceVisibility: "hidden",
+    },
+    cardBackFace: {
+        // Back face starts rotated
+    },
+    cardGradient: {
+        flex: 1,
+        padding: 18,
+        justifyContent: "space-between",
+    },
+    cardHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+    },
+    brandContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    brandDot: {
+        width: 7,
+        height: 7,
+        borderRadius: 4,
+        backgroundColor: "#6366f1",
+        marginRight: 7,
+    },
+    brandText: {
+        fontSize: 12,
+        fontWeight: "800",
+        color: "#6366f1",
+        letterSpacing: 2.5,
+    },
+    qrIconSmall: {
+        width: 32,
+        height: 32,
+        borderRadius: 10,
+        backgroundColor: "rgba(99, 102, 241, 0.12)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    cardMainContent: {
+        flexDirection: "row",
+        alignItems: "center",
+        flex: 1,
+        paddingVertical: 4,
+    },
+    cardAvatar: {
+        width: 70,
+        height: 70,
+        borderRadius: 35,
+        borderWidth: 2.5,
+        borderColor: "#6366f1",
+    },
+    cardAvatarPlaceholder: {
+        width: 70,
+        height: 70,
+        borderRadius: 35,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    cardAvatarText: {
+        fontSize: 28,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    cardInfo: {
+        flex: 1,
+        marginLeft: 14,
+    },
+    cardName: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        letterSpacing: -0.3,
+    },
+    cardHeadline: {
+        fontSize: 13,
+        color: "#d1d5db",
+        marginTop: 2,
+    },
+    cardDetails: {
+        marginTop: 6,
+        gap: 3,
+    },
+    cardDetailItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 5,
+    },
+    cardDetailText: {
+        fontSize: 11,
+        color: "#9ca3af",
+        flex: 1,
+    },
+    cardFooter: {
+        borderTopWidth: 1,
+        borderTopColor: "rgba(255, 255, 255, 0.08)",
+        paddingTop: 10,
+    },
+    statsRow: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    statBox: {
+        flex: 1,
+    },
+    statNumber: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    statLabel: {
+        fontSize: 11,
+        color: "#6b7280",
+    },
+    footerDivider: {
+        width: 1,
+        height: 26,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        marginHorizontal: 14,
+    },
+    viewCardButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 3,
+    },
+    viewCardText: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#6366f1",
+    },
+    tapHint: {
+        position: "absolute",
+        bottom: 5,
+        right: 18,
+        fontSize: 9,
+        color: "#4b5563",
+    },
+
+    // QR Container
+    qrContainer: {
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    qrBox: {
+        width: 110,
+        height: 110,
+        borderRadius: 16,
+        backgroundColor: "rgba(255, 255, 255, 0.04)",
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.2)",
+    },
+    qrTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        marginTop: 14,
+    },
+    qrSubtitle: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 3,
+    },
+
+    // Quick Actions
+    quickActionsContainer: {
+        marginBottom: 24,
+    },
+    quickActionsGrid: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+    },
+    quickActionButton: {
+        alignItems: "center",
+        width: (width - 60) / 4,
+    },
+    quickActionGradient: {
+        width: 56,
+        height: 56,
+        borderRadius: 16,
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 7,
+    },
+    quickActionLabel: {
+        fontSize: 12,
+        fontWeight: "500",
+        color: "#d1d5db",
+    },
+
+    // Sections
+    sectionContainer: {
+        marginBottom: 24,
+    },
+    sectionHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        marginBottom: 14,
+    },
+    sectionTitle: {
+        fontSize: 17,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    seeAllText: {
+        fontSize: 13,
+        fontWeight: "500",
+        color: "#6366f1",
+    },
+
+    // Connections
+    connectionsScroll: {
+        paddingRight: 20,
+    },
+    connectionCard: {
+        width: 110,
+        marginRight: 10,
+        borderRadius: 14,
+        overflow: "hidden",
+        backgroundColor: "rgba(20, 20, 30, 0.8)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.05)",
+    },
+    connectionCardContent: {
+        padding: 12,
+        alignItems: "center",
+    },
+    connectionAvatar: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        marginBottom: 8,
+        borderWidth: 1.5,
+        borderColor: "rgba(99, 102, 241, 0.4)",
+    },
+    connectionAvatarPlaceholder: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 8,
+    },
+    connectionAvatarText: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    connectionName: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        textAlign: "center",
+    },
+    connectionTitle: {
+        fontSize: 10,
+        color: "#6b7280",
+        textAlign: "center",
+        marginTop: 2,
+    },
+    emptyConnections: {
+        alignItems: "center",
+        padding: 28,
+        backgroundColor: "rgba(20, 20, 30, 0.5)",
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.05)",
+    },
+    emptyText: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#d1d5db",
+        marginTop: 12,
+    },
+    emptySubtext: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 3,
+        textAlign: "center",
+    },
+
+    // Insights
+    insightsGrid: {
+        flexDirection: "row",
+        gap: 10,
+    },
+    insightCard: {
+        flex: 1,
+        borderRadius: 14,
+        overflow: "hidden",
+        backgroundColor: "rgba(20, 20, 30, 0.8)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.05)",
+    },
+    insightCardContent: {
+        padding: 14,
+        alignItems: "center",
+    },
+    insightIconBg: {
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 10,
+    },
+    insightTitle: {
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    insightDesc: {
+        fontSize: 11,
+        color: "#6b7280",
+        marginTop: 3,
+    },
+
+    // Bottom Nav - Fixed position, clean design
+    bottomNav: {
+        position: "absolute",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        backgroundColor: "#0f0f1a",
+    },
+    navTopLine: {
+        height: 1,
+        backgroundColor: "rgba(255, 255, 255, 0.08)",
+    },
+    bottomNavContent: {
+        flexDirection: "row",
+        alignItems: "flex-end",
+        justifyContent: "space-around",
+        paddingTop: 12,
+        paddingHorizontal: 12,
+    },
+    navItem: {
+        alignItems: "center",
+        paddingVertical: 4,
+        minWidth: 60,
+    },
+    navLabel: {
+        fontSize: 11,
+        color: "#9ca3af",
+        marginTop: 5,
+        fontWeight: "500",
+    },
+    navLabelActive: {
+        fontSize: 11,
+        color: "#6366f1",
+        marginTop: 5,
+        fontWeight: "600",
+    },
+    navItemCenter: {
+        alignItems: "center",
+        justifyContent: "center",
+        marginTop: -30,
+    },
+    centerButtonGlow: {
+        position: "absolute",
+        width: 72,
+        height: 72,
+        borderRadius: 36,
+        backgroundColor: "rgba(99, 102, 241, 0.25)",
+    },
+    navItemCenterButton: {
+        width: 60,
+        height: 60,
+        borderRadius: 30,
+        alignItems: "center",
+        justifyContent: "center",
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.45,
+        shadowRadius: 12,
+        elevation: 8,
+    },
+});

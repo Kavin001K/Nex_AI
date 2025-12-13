@@ -1,0 +1,55 @@
+{
+  "expo": {
+    "name": "NEX Networking",
+    "slug": "nex-networking",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "nexaibuilder",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nexai.builder"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#050505",
+        "foregroundImage": "./assets/images/icon.png"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "package": "com.nexai.builder"
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#050505",
+          "dark": {
+            "backgroundColor": "#050505"
+          }
+        }
+      ],
+      "expo-web-browser"
+    ],
+    "experiments": {
+      "reactCompiler": true
+    },
+    "extra": {
+      "supabaseUrl": "https://inzpachglqnwqcwlemeg.supabase.co",
+      "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImluenBhY2hnbHFud3Fjd2xlbWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU1NTA4MjgsImV4cCI6MjA4MTEyNjgyOH0.YXImtGXSIkVLiw_sIe8KB1JOCZ_3_YuUwZxz7wlwfBY",
+      "stripePublishableKey": "sb_publishable_F0tk8u1p_17Vc5Q3u8JGZQ_eU0nXLS6",
+      "eas": {
+        "projectId": "your-eas-project-id"
+      }
+    }
+  }
+}
