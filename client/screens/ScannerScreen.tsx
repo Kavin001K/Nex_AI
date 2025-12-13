@@ -35,6 +35,7 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import { ConnectionSuccessAnimation } from "@/components/ConnectionSuccessAnimation";
 
 const { width, height } = Dimensions.get("window");
 
@@ -48,6 +49,11 @@ interface ScanResult {
     name: string;
 }
 
+interface ConnectedProfile {
+    full_name: string;
+    avatar_url: string | null;
+}
+
 export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
@@ -57,6 +63,9 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     const [scanResult, setScanResult] = useState<ScanResult | null>(null);
     const [isConnecting, setIsConnecting] = useState(false);
     const [connectionStatus, setConnectionStatus] = useState<"success" | "error" | null>(null);
+    const [showCelebration, setShowCelebration] = useState(false);
+    const [connectedProfile, setConnectedProfile] = useState<ConnectedProfile | null>(null);
+    const [myProfile, setMyProfile] = useState<ConnectedProfile | null>(null);
 
     const scanLinePosition = useSharedValue(0);
 
@@ -128,67 +137,118 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                 .single();
 
             if (existingConnection) {
-                triggerHaptic("error");
-                setConnectionStatus("error");
-                Alert.alert("Already Connected", "You're already connected with this person.");
-                setTimeout(() => {
-                    setHasScanned(false);
-                    setScanResult(null);
-                    setConnectionStatus(null);
-                }, 2000);
+                // Already connected - navigate to their profile
+                triggerHaptic("success");
+                Alert.alert(
+                    "Already Connected! 🤝",
+                    "You're already connected with this person. View their profile?",
+                    [
+                        {
+                            text: "Cancel",
+                            style: "cancel",
+                            onPress: () => {
+                                setHasScanned(false);
+                                setScanResult(null);
+                            }
+                        },
+                        {
+                            text: "View Profile",
+                            onPress: () => {
+                                setHasScanned(false);
+                                setScanResult(null);
+                                navigation.navigate("ConnectionDetail", { id: targetUserId });
+                            }
+                        }
+                    ]
+                );
+                setIsConnecting(false);
                 return;
             }
 
-            // Create bi-directional connection
-            const { error: insertError } = await supabase.from("connections").insert([
-                {
+            // Fetch both profiles for the celebration animation
+            const [targetProfileResult, myProfileResult] = await Promise.all([
+                supabase
+                    .from("profiles")
+                    .select("full_name, avatar_url")
+                    .eq("id", targetUserId)
+                    .single(),
+                supabase
+                    .from("profiles")
+                    .select("full_name, avatar_url")
+                    .eq("id", user.id)
+                    .single()
+            ]);
+
+            if (targetProfileResult.data) {
+                setConnectedProfile(targetProfileResult.data);
+            }
+            if (myProfileResult.data) {
+                setMyProfile(myProfileResult.data);
+            }
+
+            // Use secure RPC function to create bi-directional connection
+            // This handles RLS policies and creates both directions in one transaction
+            const { data: rpcResult, error: rpcError } = await supabase.rpc("create_connection", {
+                target_user_id: targetUserId,
+                connection_method: "qr"
+            });
+
+            if (rpcError) {
+                // Fallback: try direct insert if RPC doesn't exist
+                console.log("RPC failed, trying direct insert:", rpcError);
+
+                // Create connection - only insert our side (RLS will allow this)
+                const { error: insertError } = await supabase.from("connections").insert({
                     user_id: user.id,
                     connected_user_id: targetUserId,
                     connected_via: "qr",
-                },
-                {
+                });
+
+                if (insertError) throw insertError;
+
+                // Update connection counts
+                try {
+                    await supabase.rpc("increment_connection_count", {
+                        user_id_1: user.id,
+                        user_id_2: targetUserId,
+                    });
+                } catch {
+                    // Manual update - just log, RPC handles counts
+                    console.log("increment_connection_count RPC not available");
+                }
+
+                // Send notification
+                await supabase.from("notifications").insert({
                     user_id: targetUserId,
-                    connected_user_id: user.id,
-                    connected_via: "qr",
-                },
-            ]);
-
-            if (insertError) throw insertError;
-
-            // Update connection counts
-            await supabase.rpc("increment_connection_count", {
-                user_id_1: user.id,
-                user_id_2: targetUserId,
-            }).catch(() => {
-                // RPC might not exist, update manually
-                supabase
-                    .from("profiles")
-                    .update({ connection_count: supabase.sql`connection_count + 1` })
-                    .in("id", [user.id, targetUserId]);
-            });
+                    title: "New Connection! 🤝",
+                    message: `Someone just connected with you via QR code.`,
+                    type: "connection_accepted",
+                    related_user_id: user.id,
+                });
+            } else if (rpcResult && !rpcResult.success) {
+                // RPC returned an error
+                throw new Error(rpcResult.error || "Connection failed");
+            }
 
             // Update scan count on target's business card
-            await supabase
+            const { data: card } = await supabase
                 .from("business_cards")
-                .update({ scan_count: supabase.sql`scan_count + 1` })
-                .eq("user_id", targetUserId);
+                .select("scan_count")
+                .eq("user_id", targetUserId)
+                .single();
 
-            // Send notification
-            await supabase.from("notifications").insert({
-                user_id: targetUserId,
-                title: "New Connection! 🤝",
-                message: `Someone just connected with you via QR code.`,
-                type: "connection_accepted",
-                related_user_id: user.id,
-            });
+            if (card) {
+                await supabase
+                    .from("business_cards")
+                    .update({ scan_count: (card.scan_count || 0) + 1 })
+                    .eq("user_id", targetUserId);
+            }
 
             triggerHaptic("success");
             setConnectionStatus("success");
 
-            // Navigate to connection detail after delay
-            setTimeout(() => {
-                navigation.replace("ConnectionDetail", { id: targetUserId });
-            }, 1500);
+            // Show celebration animation
+            setShowCelebration(true);
         } catch (e: any) {
             console.log("Connection error:", e);
             triggerHaptic("error");
@@ -336,6 +396,21 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                     </BlurView>
                 </Animated.View>
             </View>
+
+            {/* Connection Success Celebration */}
+            <ConnectionSuccessAnimation
+                visible={showCelebration}
+                yourAvatar={myProfile?.avatar_url}
+                yourName={myProfile?.full_name || "You"}
+                theirAvatar={connectedProfile?.avatar_url}
+                theirName={connectedProfile?.full_name || scanResult?.name || "New Connection"}
+                onComplete={() => {
+                    setShowCelebration(false);
+                    if (scanResult) {
+                        navigation.replace("ConnectionDetail", { id: scanResult.userId });
+                    }
+                }}
+            />
         </View>
     );
 }

@@ -43,13 +43,12 @@ import { RouteProp } from "@react-navigation/native";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import { RootStackParamList } from "@/navigation/RootStackNavigator";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 const { width } = Dimensions.get("window");
 
-interface ConnectionDetailScreenProps {
-    navigation: NativeStackNavigationProp<any>;
-    route: RouteProp<{ params: { id: string } }, "params">;
-}
+type ConnectionDetailScreenProps = NativeStackScreenProps<RootStackParamList, "ConnectionDetail">;
 
 interface Profile {
     id: string;
@@ -215,6 +214,42 @@ export default function ConnectionDetailScreen({
         }
     };
 
+    const handleDisconnect = async () => {
+        if (!user || !profileId || !isConnected) return;
+
+        Alert.alert(
+            "Disconnect",
+            `Are you sure you want to disconnect from ${profile?.full_name}?`,
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Disconnect",
+                    style: "destructive",
+                    onPress: async () => {
+                        triggerHaptic();
+                        try {
+                            const { data, error } = await supabase.rpc("disconnect_connection", {
+                                p_connection_user_id: profileId
+                            });
+
+                            if (error) throw error;
+
+                            if (data?.success) {
+                                setIsConnected(false);
+                                setConnection(null);
+                                Alert.alert("Disconnected", "You are no longer connected.");
+                            } else {
+                                throw new Error(data?.error || "Failed to disconnect");
+                            }
+                        } catch (e: any) {
+                            Alert.alert("Error", e.message || "Could not disconnect. Please try again.");
+                        }
+                    }
+                }
+            ]
+        );
+    };
+
     const handleShare = async () => {
         triggerHaptic();
         // Share profile logic
@@ -375,6 +410,10 @@ export default function ConnectionDetailScreen({
 
                             <Pressable onPress={handleShare} style={styles.actionButtonSecondary}>
                                 <Share2 size={20} color="#FFFFFF" />
+                            </Pressable>
+
+                            <Pressable onPress={handleDisconnect} style={[styles.actionButtonSecondary, { backgroundColor: "rgba(239, 68, 68, 0.15)" }]}>
+                                <UserMinus size={20} color="#ef4444" />
                             </Pressable>
                         </View>
                     ) : (

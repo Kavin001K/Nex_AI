@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
     StyleSheet,
     View,
@@ -8,6 +8,8 @@ import {
     Platform,
     Image,
     RefreshControl,
+    Alert,
+    Modal,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -16,6 +18,7 @@ import Animated, {
     FadeIn,
     FadeInDown,
     SlideInRight,
+    ZoomIn,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -28,8 +31,13 @@ import {
     ChevronRight,
     Video,
     Globe,
+    Ticket,
+    CheckCircle,
+    X,
+    QrCode,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import QRCode from "react-native-qrcode-svg";
 
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
@@ -57,55 +65,96 @@ interface Event {
     max_attendees: number;
     current_attendees: number;
     is_public: boolean;
-    organizer: {
+    organizer_id: string;
+    organizer?: {
         id: string;
         full_name: string;
         avatar_url: string | null;
     };
+    myApplication?: {
+        status: string;
+        entry_pass_code: string | null;
+    } | null;
+}
+
+interface EventApplication {
+    event_id: string;
+    status: string;
+    entry_pass_code: string | null;
 }
 
 export default function EventsScreen({ navigation }: EventsScreenProps) {
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
     const [events, setEvents] = useState<Event[]>([]);
+    const [myApplications, setMyApplications] = useState<Map<string, EventApplication>>(new Map());
     const [filter, setFilter] = useState<"upcoming" | "registered" | "past">("upcoming");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [isEventHost, setIsEventHost] = useState(false);
+    const [showTicketModal, setShowTicketModal] = useState(false);
+    const [selectedTicket, setSelectedTicket] = useState<{ event: Event; pass: string } | null>(null);
+    const [applyingEventId, setApplyingEventId] = useState<string | null>(null);
 
     useEffect(() => {
         fetchEvents();
-    }, [filter]);
+        checkEventHostStatus();
+
+        // Real-time subscription for events
+        const channel = supabase
+            .channel('events-changes')
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'events' },
+                () => fetchEvents()
+            )
+            .on(
+                'postgres_changes',
+                { event: '*', schema: 'public', table: 'event_applications', filter: `user_id=eq.${user?.id}` },
+                () => fetchMyApplications()
+            )
+            .subscribe();
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [filter, user?.id]);
+
+    const checkEventHostStatus = async () => {
+        if (!user) return;
+        const { data } = await supabase
+            .from("profiles")
+            .select("is_event_host")
+            .eq("id", user.id)
+            .single();
+        setIsEventHost(data?.is_event_host || false);
+    };
+
+    const fetchMyApplications = async () => {
+        if (!user) return;
+
+        const { data } = await supabase
+            .from("event_applications")
+            .select("event_id, status, entry_pass_code")
+            .eq("user_id", user.id);
+
+        const appMap = new Map<string, EventApplication>();
+        (data || []).forEach(app => {
+            appMap.set(app.event_id, app);
+        });
+        setMyApplications(appMap);
+    };
 
     const fetchEvents = async () => {
         if (!user) return;
 
         try {
+            await fetchMyApplications();
+
             const now = new Date().toISOString();
             let query = supabase
                 .from("events")
-                .select(`
-          id,
-          title,
-          description,
-          cover_image_url,
-          event_type,
-          category,
-          start_date,
-          end_date,
-          venue_name,
-          city,
-          country,
-          virtual_link,
-          max_attendees,
-          current_attendees,
-          is_public,
-          organizer:organizer_id (
-            id,
-            full_name,
-            avatar_url
-          )
-        `)
-                .eq("status", "published")
+                .select("*")
                 .eq("is_public", true);
 
             if (filter === "upcoming") {
@@ -113,26 +162,47 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
             } else if (filter === "past") {
                 query = query.lt("start_date", now).order("start_date", { ascending: false });
             } else {
-                // Registered events
-                const { data: registrations } = await supabase
-                    .from("event_registrations")
+                // Registered events - get from applications
+                const { data: applications } = await supabase
+                    .from("event_applications")
                     .select("event_id")
                     .eq("user_id", user.id);
 
-                const eventIds = registrations?.map((r) => r.event_id) || [];
+                const eventIds = applications?.map((r) => r.event_id) || [];
                 if (eventIds.length === 0) {
                     setEvents([]);
                     setIsLoading(false);
                     setIsRefreshing(false);
                     return;
                 }
-                query = query.in("id", eventIds).order("start_date", { ascending: true });
+                query = supabase
+                    .from("events")
+                    .select("*")
+                    .in("id", eventIds)
+                    .order("start_date", { ascending: true });
             }
 
-            const { data, error } = await query.limit(20);
+            const { data: eventsData, error } = await query.limit(20);
 
             if (error) throw error;
-            setEvents(data || []);
+
+            // Fetch organizers for all events
+            const organizerIds = [...new Set((eventsData || []).map(e => e.organizer_id))];
+            const { data: organizers } = await supabase
+                .from("profiles")
+                .select("id, full_name, avatar_url")
+                .in("id", organizerIds);
+
+            const organizerMap = new Map();
+            (organizers || []).forEach(o => organizerMap.set(o.id, o));
+
+            // Combine events with organizer data
+            const enrichedEvents = (eventsData || []).map(event => ({
+                ...event,
+                organizer: organizerMap.get(event.organizer_id),
+            }));
+
+            setEvents(enrichedEvents);
         } catch (e) {
             console.log("Error fetching events:", e);
         } finally {
@@ -151,6 +221,53 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     const onRefresh = () => {
         setIsRefreshing(true);
         fetchEvents();
+    };
+
+    const handleApplyToEvent = async (event: Event) => {
+        if (!user) return;
+
+        triggerHaptic();
+        setApplyingEventId(event.id);
+
+        try {
+            const { data, error } = await supabase.rpc("apply_to_event", {
+                p_event_id: event.id,
+                p_message: null,
+                p_answers: {}
+            });
+
+            if (error) throw error;
+
+            if (data?.success) {
+                await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+                if (data.entry_pass) {
+                    setSelectedTicket({ event, pass: data.entry_pass });
+                    setShowTicketModal(true);
+                } else {
+                    Alert.alert(
+                        data.status === "waitlisted" ? "Added to Waitlist" : "Registration Successful!",
+                        data.status === "waitlisted"
+                            ? "The event is full but you've been added to the waitlist."
+                            : "You're registered for this event!"
+                    );
+                }
+
+                fetchEvents();
+            } else {
+                throw new Error(data?.error || "Failed to apply");
+            }
+        } catch (e: any) {
+            Alert.alert("Error", e.message || "Could not register for event");
+        } finally {
+            setApplyingEventId(null);
+        }
+    };
+
+    const showEntryPass = (event: Event, passCode: string) => {
+        triggerHaptic();
+        setSelectedTicket({ event, pass: passCode });
+        setShowTicketModal(true);
     };
 
     const formatDate = (dateStr: string) => {
@@ -173,6 +290,9 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
 
     const renderEvent = ({ item, index }: { item: Event; index: number }) => {
         const isFull = isEventFull(item);
+        const application = myApplications.get(item.id);
+        const isRegistered = !!application;
+        const hasEntryPass = application?.entry_pass_code;
 
         return (
             <Animated.View entering={SlideInRight.delay(index * 50)}>
@@ -180,7 +300,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     style={styles.eventCard}
                     onPress={() => {
                         triggerHaptic();
-                        // Navigate to event detail
+                        // Navigate to event detail when implemented
                     }}
                 >
                     {/* Cover Image */}
@@ -196,6 +316,14 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                         >
                             <Calendar size={40} color="#FFFFFF" />
                         </LinearGradient>
+                    )}
+
+                    {/* Registered Badge */}
+                    {isRegistered && (
+                        <View style={styles.registeredBadge}>
+                            <CheckCircle size={14} color="#22c55e" />
+                            <ThemedText style={styles.registeredText}>Registered</ThemedText>
+                        </View>
                     )}
 
                     <BlurView intensity={30} tint="dark" style={styles.eventContent}>
@@ -256,13 +384,35 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                                 </ThemedText>
                             </View>
 
-                            {/* Status */}
-                            {isFull ? (
+                            {/* Action Button */}
+                            {isRegistered && hasEntryPass ? (
+                                <Pressable
+                                    onPress={() => showEntryPass(item, application.entry_pass_code!)}
+                                    style={styles.ticketButton}
+                                >
+                                    <Ticket size={16} color="#22c55e" />
+                                    <ThemedText style={styles.ticketButtonText}>View Pass</ThemedText>
+                                </Pressable>
+                            ) : isRegistered ? (
+                                <View style={styles.pendingBadge}>
+                                    <ThemedText style={styles.pendingText}>
+                                        {application?.status === "waitlisted" ? "Waitlisted" : "Pending"}
+                                    </ThemedText>
+                                </View>
+                            ) : isFull ? (
                                 <View style={styles.fullBadge}>
                                     <ThemedText style={styles.fullText}>Full</ThemedText>
                                 </View>
                             ) : (
-                                <ChevronRight size={20} color="#6366f1" />
+                                <Pressable
+                                    onPress={() => handleApplyToEvent(item)}
+                                    style={styles.registerButton}
+                                    disabled={applyingEventId === item.id}
+                                >
+                                    <ThemedText style={styles.registerButtonText}>
+                                        {applyingEventId === item.id ? "Registering..." : "Register"}
+                                    </ThemedText>
+                                </Pressable>
                             )}
                         </View>
                     </BlurView>
@@ -285,6 +435,96 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
         </View>
     );
 
+    const renderTicketModal = () => (
+        <Modal
+            visible={showTicketModal}
+            animationType="slide"
+            transparent
+            onRequestClose={() => setShowTicketModal(false)}
+        >
+            <View style={styles.modalOverlay}>
+                <Animated.View
+                    entering={ZoomIn}
+                    style={styles.ticketModalContent}
+                >
+                    <LinearGradient
+                        colors={["#1a1a2e", "#16213e"]}
+                        style={styles.ticketCard}
+                    >
+                        {/* Close Button */}
+                        <Pressable
+                            onPress={() => setShowTicketModal(false)}
+                            style={styles.modalCloseButton}
+                        >
+                            <X size={24} color="#FFFFFF" />
+                        </Pressable>
+
+                        {/* Header */}
+                        <View style={styles.ticketHeader}>
+                            <ThemedText style={styles.ticketLabel}>EVENT PASS</ThemedText>
+                            <ThemedText style={styles.ticketEventTitle}>
+                                {selectedTicket?.event.title}
+                            </ThemedText>
+                        </View>
+
+                        {/* QR Code */}
+                        <View style={styles.qrContainer}>
+                            <LinearGradient
+                                colors={["#6366f1", "#a855f7"]}
+                                style={styles.qrBorder}
+                            >
+                                <View style={styles.qrInner}>
+                                    <QRCode
+                                        value={JSON.stringify({
+                                            type: "nex_event_pass",
+                                            code: selectedTicket?.pass,
+                                            event_id: selectedTicket?.event.id,
+                                        })}
+                                        size={180}
+                                        backgroundColor="#FFFFFF"
+                                        color="#000000"
+                                    />
+                                </View>
+                            </LinearGradient>
+                            <ThemedText style={styles.passCode}>
+                                {selectedTicket?.pass}
+                            </ThemedText>
+                        </View>
+
+                        {/* Event Details */}
+                        <View style={styles.ticketDetails}>
+                            <View style={styles.ticketDetailRow}>
+                                <Calendar size={16} color="#6366f1" />
+                                <ThemedText style={styles.ticketDetailText}>
+                                    {selectedTicket?.event && formatDate(selectedTicket.event.start_date)}
+                                </ThemedText>
+                            </View>
+                            <View style={styles.ticketDetailRow}>
+                                <Clock size={16} color="#a855f7" />
+                                <ThemedText style={styles.ticketDetailText}>
+                                    {selectedTicket?.event && formatTime(selectedTicket.event.start_date)}
+                                </ThemedText>
+                            </View>
+                            {selectedTicket?.event.venue_name && (
+                                <View style={styles.ticketDetailRow}>
+                                    <MapPin size={16} color="#22c55e" />
+                                    <ThemedText style={styles.ticketDetailText}>
+                                        {selectedTicket.event.venue_name}
+                                    </ThemedText>
+                                </View>
+                            )}
+                        </View>
+
+                        {/* Footer */}
+                        <ThemedText style={styles.ticketFooterText}>
+                            Show this QR code at the event entrance
+                        </ThemedText>
+                    </LinearGradient>
+                </Animated.View>
+            </View>
+        </Modal>
+    );
+
     return (
         <View style={styles.container}>
             <LinearGradient
@@ -301,9 +541,19 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     <ArrowLeft size={24} color="#FFFFFF" />
                 </Pressable>
                 <ThemedText style={styles.headerTitle}>Events</ThemedText>
-                <Pressable style={styles.addButton}>
-                    <Plus size={24} color="#6366f1" />
-                </Pressable>
+                {isEventHost ? (
+                    <Pressable
+                        style={styles.addButton}
+                        onPress={() => {
+                            triggerHaptic();
+                            Alert.alert("Create Event", "Event creation coming soon!");
+                        }}
+                    >
+                        <Plus size={24} color="#6366f1" />
+                    </Pressable>
+                ) : (
+                    <View style={styles.addButton} />
+                )}
             </Animated.View>
 
             {/* Filters */}
@@ -337,7 +587,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                             filter === "registered" && styles.filterTabTextActive,
                         ]}
                     >
-                        Registered
+                        My Tickets
                     </ThemedText>
                 </Pressable>
                 <Pressable
@@ -377,6 +627,9 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     />
                 }
             />
+
+            {/* Ticket Modal */}
+            {renderTicketModal()}
         </View>
     );
 }
@@ -462,6 +715,23 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "center",
     },
+    registeredBadge: {
+        position: "absolute",
+        top: 12,
+        right: 12,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        backgroundColor: "rgba(34, 197, 94, 0.9)",
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 8,
+    },
+    registeredText: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
     eventContent: {
         padding: 16,
         backgroundColor: "rgba(25, 25, 25, 0.9)",
@@ -540,6 +810,42 @@ const styles = StyleSheet.create({
         color: "#ef4444",
         fontWeight: "500",
     },
+    pendingBadge: {
+        backgroundColor: "rgba(245, 158, 11, 0.15)",
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 8,
+    },
+    pendingText: {
+        fontSize: 12,
+        color: "#f59e0b",
+        fontWeight: "500",
+    },
+    ticketButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        backgroundColor: "rgba(34, 197, 94, 0.15)",
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 8,
+    },
+    ticketButtonText: {
+        fontSize: 12,
+        color: "#22c55e",
+        fontWeight: "600",
+    },
+    registerButton: {
+        backgroundColor: "#6366f1",
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 8,
+    },
+    registerButtonText: {
+        fontSize: 13,
+        color: "#FFFFFF",
+        fontWeight: "600",
+    },
     emptyContainer: {
         flex: 1,
         alignItems: "center",
@@ -556,6 +862,88 @@ const styles = StyleSheet.create({
         fontSize: 14,
         color: "#757575",
         marginTop: 8,
+        textAlign: "center",
+    },
+    // Ticket Modal Styles
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: "rgba(0, 0, 0, 0.9)",
+        justifyContent: "center",
+        alignItems: "center",
+        padding: 20,
+    },
+    ticketModalContent: {
+        width: "100%",
+        maxWidth: 340,
+    },
+    ticketCard: {
+        borderRadius: 24,
+        padding: 24,
+        alignItems: "center",
+    },
+    modalCloseButton: {
+        position: "absolute",
+        top: 16,
+        right: 16,
+        zIndex: 10,
+    },
+    ticketHeader: {
+        alignItems: "center",
+        marginBottom: 24,
+    },
+    ticketLabel: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#6366f1",
+        letterSpacing: 2,
+        marginBottom: 8,
+    },
+    ticketEventTitle: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        textAlign: "center",
+    },
+    qrContainer: {
+        alignItems: "center",
+        marginBottom: 24,
+    },
+    qrBorder: {
+        padding: 4,
+        borderRadius: 16,
+    },
+    qrInner: {
+        backgroundColor: "#FFFFFF",
+        padding: 16,
+        borderRadius: 12,
+    },
+    passCode: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        marginTop: 16,
+        letterSpacing: 2,
+    },
+    ticketDetails: {
+        width: "100%",
+        gap: 12,
+        paddingTop: 16,
+        borderTopWidth: 1,
+        borderTopColor: "rgba(255,255,255,0.1)",
+    },
+    ticketDetailRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+    },
+    ticketDetailText: {
+        fontSize: 14,
+        color: "#E0E0E0",
+    },
+    ticketFooterText: {
+        fontSize: 12,
+        color: "#757575",
+        marginTop: 20,
         textAlign: "center",
     },
 });

@@ -9,6 +9,7 @@ import {
     Image,
     Share,
     Animated as RNAnimated,
+    Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -29,6 +30,8 @@ import {
     Check,
     Palette,
     X,
+    Wifi,
+    Smartphone,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import QRCode from "react-native-qrcode-svg";
@@ -36,6 +39,8 @@ import QRCode from "react-native-qrcode-svg";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import { useNFC, createNFCContactData } from "@/hooks/useNFC";
+import { NFCSharingOverlay } from "@/components/NFCSharingOverlay";
 
 const { width } = Dimensions.get("window");
 
@@ -121,6 +126,16 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
     const [showThemePicker, setShowThemePicker] = useState(false);
     const [selectedTheme, setSelectedTheme] = useState(CARD_THEMES[0]);
     const [selectedFont, setSelectedFont] = useState(FONT_STYLES[0]);
+    const [showNFCOverlay, setShowNFCOverlay] = useState(false);
+
+    // NFC Hook
+    const {
+        isSupported: nfcSupported,
+        isEnabled: nfcEnabled,
+        status: nfcStatus,
+        shareViaBeam,
+        checkNFCStatus
+    } = useNFC();
 
     const flipAnim = useRef(new RNAnimated.Value(0)).current;
 
@@ -196,6 +211,46 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
             });
         } catch (e) {
             console.log("Share error:", e);
+        }
+    };
+
+    const handleNFCShare = async () => {
+        triggerHaptic();
+
+        if (!nfcSupported) {
+            Alert.alert(
+                "NFC Not Available",
+                "Your device doesn't support NFC. Use QR code sharing instead.",
+                [{ text: "OK" }]
+            );
+            return;
+        }
+
+        if (!nfcEnabled) {
+            await checkNFCStatus();
+            return;
+        }
+
+        if (!user || !profile) {
+            Alert.alert("Error", "Please complete your profile first.");
+            return;
+        }
+
+        // Show NFC overlay
+        setShowNFCOverlay(true);
+
+        // Create contact data and start sharing
+        const contactData = createNFCContactData(
+            user.id,
+            profile.full_name || "Anonymous",
+            profile.headline || profile.job_title,
+            profile.avatar_url || undefined
+        );
+
+        const success = await shareViaBeam(contactData);
+
+        if (!success) {
+            setShowNFCOverlay(false);
         }
     };
 
@@ -348,8 +403,14 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                 <View style={styles.qrSection}>
                     <View style={[styles.qrContainer, { borderColor: selectedTheme.accent + "40" }]}>
                         <QRCode
-                            value={`nex://connect/${user?.id || "demo"}`}
-                            size={140}
+                            value={JSON.stringify({
+                                type: "nex_connect",
+                                version: "1.0",
+                                userId: user?.id || "demo",
+                                name: profile?.full_name || "Unknown",
+                                timestamp: Date.now(),
+                            })}
+                            size={160}
                             color={selectedTheme.accent}
                             backgroundColor="transparent"
                         />
@@ -526,6 +587,31 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                         </BlurView>
                     </Pressable>
 
+                    {/* NFC Share Button */}
+                    <Pressable onPress={handleNFCShare} style={styles.actionCard}>
+                        <BlurView intensity={40} tint="dark" style={styles.actionCardContent}>
+                            <View style={[styles.actionIconContainer, { backgroundColor: 'rgba(34, 197, 94, 0.15)' }]}>
+                                <View style={styles.nfcIconContainer}>
+                                    <Smartphone size={20} color="#22c55e" />
+                                    <Wifi size={12} color="#22c55e" style={styles.nfcWifiIcon} />
+                                </View>
+                            </View>
+                            <View style={styles.actionTextContainer}>
+                                <View style={styles.actionTitleRow}>
+                                    <ThemedText style={styles.actionTitle}>NFC Share</ThemedText>
+                                    {nfcSupported && (
+                                        <View style={styles.nfcBadge}>
+                                            <ThemedText style={styles.nfcBadgeText}>TAP</ThemedText>
+                                        </View>
+                                    )}
+                                </View>
+                                <ThemedText style={styles.actionDesc}>
+                                    {nfcSupported ? "Tap phones together" : "Not available"}
+                                </ThemedText>
+                            </View>
+                        </BlurView>
+                    </Pressable>
+
                     <Pressable onPress={handleShare} style={styles.actionCard}>
                         <BlurView intensity={40} tint="dark" style={styles.actionCardContent}>
                             <View style={styles.actionIconContainer}>
@@ -544,6 +630,14 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
 
             {/* Theme Picker Modal */}
             {showThemePicker && renderThemePicker()}
+
+            {/* NFC Sharing Overlay */}
+            <NFCSharingOverlay
+                visible={showNFCOverlay}
+                status={nfcStatus === "scanning" || nfcStatus === "writing" ? "scanning" : nfcStatus === "success" ? "success" : nfcStatus === "error" ? "error" : "idle"}
+                contactName={profile?.full_name}
+                onDismiss={() => setShowNFCOverlay(false)}
+            />
         </View>
     );
 }
@@ -667,20 +761,20 @@ const styles = StyleSheet.create({
         marginBottom: 20,
     },
     avatar: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
+        width: 120,
+        height: 120,
+        borderRadius: 60,
         borderWidth: 4,
     },
     avatarPlaceholder: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
+        width: 120,
+        height: 120,
+        borderRadius: 60,
         alignItems: "center",
         justifyContent: "center",
     },
     avatarText: {
-        fontSize: 40,
+        fontSize: 48,
         fontWeight: "700",
         color: "#FFFFFF",
     },
@@ -777,6 +871,33 @@ const styles = StyleSheet.create({
         fontSize: 13,
         color: "#6b7280",
         marginTop: 2,
+    },
+    actionTitleRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+    },
+    nfcIconContainer: {
+        position: "relative",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    nfcWifiIcon: {
+        position: "absolute",
+        top: -6,
+        right: -8,
+    },
+    nfcBadge: {
+        backgroundColor: "rgba(34, 197, 94, 0.2)",
+        paddingHorizontal: 8,
+        paddingVertical: 2,
+        borderRadius: 6,
+    },
+    nfcBadgeText: {
+        fontSize: 10,
+        fontWeight: "700",
+        color: "#22c55e",
+        letterSpacing: 0.5,
     },
 
     // Theme Picker

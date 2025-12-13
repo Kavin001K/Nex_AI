@@ -85,11 +85,31 @@ export default function NetworkTreeScreen({
     const [selectedNode, setSelectedNode] = useState<NetworkNode | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [viewMode, setViewMode] = useState<"radial" | "tree">("radial");
+    const [myProfile, setMyProfile] = useState<any>(null);
 
     const pulseAnimation = useSharedValue(1);
 
     useEffect(() => {
         fetchNetworkData();
+        fetchMyProfile();
+
+        // Subscribe to real-time connection changes
+        const channel = supabase
+            .channel('network-changes')
+            .on(
+                'postgres_changes',
+                {
+                    event: '*',
+                    schema: 'public',
+                    table: 'connections',
+                    filter: `user_id=eq.${user?.id}`,
+                },
+                () => {
+                    // Refresh network when connections change
+                    fetchNetworkData();
+                }
+            )
+            .subscribe();
 
         // Pulse animation for center node
         const interval = setInterval(() => {
@@ -98,106 +118,144 @@ export default function NetworkTreeScreen({
             });
         }, 3000);
 
-        return () => clearInterval(interval);
-    }, []);
+        return () => {
+            clearInterval(interval);
+            supabase.removeChannel(channel);
+        };
+    }, [user?.id]);
+
+    const fetchMyProfile = async () => {
+        if (!user) return;
+        const { data } = await supabase
+            .from("profiles")
+            .select("full_name, avatar_url")
+            .eq("id", user.id)
+            .single();
+        if (data) setMyProfile(data);
+    };
 
     const fetchNetworkData = async () => {
         if (!user) return;
 
         try {
             // Fetch first-degree connections
-            const { data: firstDegree, error } = await supabase
+            const { data: connections, error } = await supabase
                 .from("connections")
-                .select(`
-          id,
-          connected_user_id,
-          relationship_strength,
-          profile:connected_user_id (
-            id,
-            full_name,
-            avatar_url,
-            professional_category
-          )
-        `)
+                .select("id, connected_user_id, relationship_strength")
                 .eq("user_id", user.id);
 
             if (error) throw error;
 
+            if (!connections || connections.length === 0) {
+                setNodes([]);
+                setStats({
+                    totalConnections: 0,
+                    firstDegree: 0,
+                    secondDegree: 0,
+                    thirdDegree: 0,
+                    strongConnections: 0,
+                    recentConnections: 0,
+                });
+                setIsLoading(false);
+                return;
+            }
+
+            // Get all connected user IDs
+            const connectedUserIds = connections.map(c => c.connected_user_id);
+
+            // Fetch profiles for all connected users
+            const { data: profiles } = await supabase
+                .from("profiles")
+                .select("id, full_name, avatar_url, professional_category")
+                .in("id", connectedUserIds);
+
+            // Create a map for quick lookup
+            const profileMap = new Map();
+            (profiles || []).forEach(p => profileMap.set(p.id, p));
+
+            // Position first-degree connections in a circle (star system)
             const firstDegreeNodes: NetworkNode[] = [];
-            const secondDegreeIds: string[] = [];
+            const numConnections = connections.length;
 
-            // Position first-degree connections in a circle
-            (firstDegree || []).forEach((conn: any, index: number) => {
-                if (!conn.profile) return;
+            connections.forEach((conn: any, index: number) => {
+                const profile = profileMap.get(conn.connected_user_id);
+                if (!profile) return;
 
-                const angle = (2 * Math.PI * index) / (firstDegree?.length || 1);
-                const radius = 100;
+                // Distribute evenly around the center like a star system
+                const angle = (2 * Math.PI * index) / numConnections - Math.PI / 2; // Start from top
+                const radius = 120; // Distance from center
 
                 firstDegreeNodes.push({
-                    id: conn.profile.id,
-                    full_name: conn.profile.full_name || "Unknown",
-                    avatar_url: conn.profile.avatar_url,
-                    professional_category: conn.profile.professional_category || "other",
+                    id: profile.id,
+                    full_name: profile.full_name || "Unknown",
+                    avatar_url: profile.avatar_url,
+                    professional_category: profile.professional_category || "other",
                     relationship_strength: conn.relationship_strength || 50,
                     depth: 1,
                     angle,
                     x: CENTER_X + radius * Math.cos(angle),
                     y: CENTER_Y + radius * Math.sin(angle),
                 });
-
-                secondDegreeIds.push(conn.connected_user_id);
             });
 
             // Fetch second-degree connections (connections of connections)
             const secondDegreeNodes: NetworkNode[] = [];
 
-            if (secondDegreeIds.length > 0) {
+            if (connectedUserIds.length > 0) {
                 const { data: secondDegree } = await supabase
                     .from("connections")
-                    .select(`
-            connected_user_id,
-            user_id,
-            relationship_strength,
-            profile:connected_user_id (
-              id,
-              full_name,
-              avatar_url,
-              professional_category
-            )
-          `)
-                    .in("user_id", secondDegreeIds.slice(0, 10)) // Limit for performance
+                    .select("connected_user_id, user_id, relationship_strength")
+                    .in("user_id", connectedUserIds.slice(0, 10)) // Limit for performance
                     .neq("connected_user_id", user.id)
                     .limit(30);
 
-                // Filter out already counted nodes
+                // Get unique second-degree IDs
                 const existingIds = new Set([user.id, ...firstDegreeNodes.map(n => n.id)]);
+                const secondDegreeIds = [...new Set(
+                    (secondDegree || [])
+                        .map(c => c.connected_user_id)
+                        .filter(id => !existingIds.has(id))
+                )];
 
-                (secondDegree || []).forEach((conn: any, index: number) => {
-                    if (!conn.profile || existingIds.has(conn.profile.id)) return;
+                if (secondDegreeIds.length > 0) {
+                    const { data: secondProfiles } = await supabase
+                        .from("profiles")
+                        .select("id, full_name, avatar_url, professional_category")
+                        .in("id", secondDegreeIds);
 
-                    // Find parent node
-                    const parentNode = firstDegreeNodes.find(n => n.id === conn.user_id);
-                    if (!parentNode) return;
+                    const secondProfileMap = new Map();
+                    (secondProfiles || []).forEach(p => secondProfileMap.set(p.id, p));
 
-                    const baseAngle = parentNode.angle;
-                    const spread = 0.3;
-                    const angle = baseAngle + (Math.random() - 0.5) * spread;
-                    const radius = 180;
+                    (secondDegree || []).forEach((conn: any, index: number) => {
+                        if (existingIds.has(conn.connected_user_id)) return;
 
-                    secondDegreeNodes.push({
-                        id: conn.profile.id,
-                        full_name: conn.profile.full_name || "Unknown",
-                        avatar_url: conn.profile.avatar_url,
-                        professional_category: conn.profile.professional_category || "other",
-                        relationship_strength: conn.relationship_strength || 30,
-                        depth: 2,
-                        angle,
-                        x: CENTER_X + radius * Math.cos(angle),
-                        y: CENTER_Y + radius * Math.sin(angle),
+                        const profile = secondProfileMap.get(conn.connected_user_id);
+                        if (!profile) return;
+
+                        // Find parent node
+                        const parentNode = firstDegreeNodes.find(n => n.id === conn.user_id);
+                        if (!parentNode) return;
+
+                        const baseAngle = parentNode.angle;
+                        const spread = 0.4;
+                        const angle = baseAngle + (Math.random() - 0.5) * spread;
+                        const radius = 200; // Outer orbit
+
+                        secondDegreeNodes.push({
+                            id: profile.id,
+                            full_name: profile.full_name || "Unknown",
+                            avatar_url: profile.avatar_url,
+                            professional_category: profile.professional_category || "other",
+                            relationship_strength: conn.relationship_strength || 30,
+                            depth: 2,
+                            angle,
+                            x: CENTER_X + radius * Math.cos(angle),
+                            y: CENTER_Y + radius * Math.sin(angle),
+                        });
+
+                        existingIds.add(profile.id);
                     });
-
-                    existingIds.add(conn.profile.id);
-                });
+                }
             }
 
             const allNodes = [...firstDegreeNodes, ...secondDegreeNodes];
@@ -374,16 +432,25 @@ export default function NetworkTreeScreen({
             <Animated.View
                 style={[
                     styles.centerNode,
-                    { left: CENTER_X - 30, top: CENTER_Y - 30 },
+                    { left: CENTER_X - 35, top: CENTER_Y - 35 },
                     centerPulseStyle,
                 ]}
             >
-                <LinearGradient
-                    colors={["#6366f1", "#a855f7"]}
-                    style={styles.centerNodeGradient}
-                >
-                    <ThemedText style={styles.centerNodeText}>You</ThemedText>
-                </LinearGradient>
+                {myProfile?.avatar_url ? (
+                    <Image
+                        source={{ uri: myProfile.avatar_url }}
+                        style={styles.centerNodeAvatar}
+                    />
+                ) : (
+                    <LinearGradient
+                        colors={["#6366f1", "#a855f7"]}
+                        style={styles.centerNodeGradient}
+                    >
+                        <ThemedText style={styles.centerNodeText}>
+                            {myProfile?.full_name?.charAt(0) || "You"}
+                        </ThemedText>
+                    </LinearGradient>
+                )}
             </Animated.View>
 
             {/* Network nodes */}
@@ -657,8 +724,8 @@ const styles = StyleSheet.create({
     },
     centerNode: {
         position: "absolute",
-        width: 60,
-        height: 60,
+        width: 70,
+        height: 70,
         zIndex: 10,
     },
     centerNodeGradient: {
@@ -674,9 +741,16 @@ const styles = StyleSheet.create({
         elevation: 10,
     },
     centerNodeText: {
-        fontSize: 14,
+        fontSize: 18,
         fontWeight: "700",
         color: "#FFFFFF",
+    },
+    centerNodeAvatar: {
+        width: 70,
+        height: 70,
+        borderRadius: 35,
+        borderWidth: 3,
+        borderColor: "#6366f1",
     },
     networkNode: {
         position: "absolute",

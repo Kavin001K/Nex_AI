@@ -1,44 +1,61 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
     StyleSheet,
     View,
-    TextInput,
     Pressable,
     ScrollView,
     Dimensions,
     Platform,
-    Image,
+    TextInput,
     KeyboardAvoidingView,
+    Image,
+    Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
+import * as DocumentPicker from "expo-document-picker";
 import Animated, {
+    FadeIn,
+    FadeInDown,
+    FadeInUp,
+    FadeOut,
+    SlideInRight,
+    SlideOutLeft,
     useSharedValue,
     useAnimatedStyle,
     withSpring,
     withTiming,
-    FadeIn,
-    FadeInDown,
-    SlideInRight,
+    interpolate,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     User,
     Briefcase,
-    GraduationCap,
-    Building2,
-    Camera,
-    MapPin,
-    Link,
+    Heart,
+    Sparkles,
+    Link2,
+    FileText,
     ChevronRight,
     ChevronLeft,
     Check,
-    Rocket,
-    TrendingUp,
-    DollarSign,
-    Lightbulb,
+    Camera,
+    X,
+    Phone,
+    Mail,
+    MapPin,
+    Calendar,
+    Building2,
+    GraduationCap,
+    Linkedin,
+    Twitter,
+    Github,
+    Globe,
+    Instagram,
+    MessageCircle,
+    Upload,
+    Search,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -46,49 +63,116 @@ import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
-const { width } = Dimensions.get("window");
+const { width, height } = Dimensions.get("window");
 
-// Professional categories
-const CATEGORIES = [
-    { id: "student", label: "Student", icon: GraduationCap, color: "#6366f1" },
-    { id: "founder", label: "Founder", icon: Rocket, color: "#a855f7" },
-    { id: "employee", label: "Employee", icon: Building2, color: "#3b82f6" },
-    { id: "entrepreneur", label: "Entrepreneur", icon: Lightbulb, color: "#22c55e" },
-    { id: "investor", label: "Investor", icon: DollarSign, color: "#f59e0b" },
-    { id: "mentor", label: "Mentor", icon: TrendingUp, color: "#ec4899" },
-    { id: "freelancer", label: "Freelancer", icon: User, color: "#06b6d4" },
-    { id: "other", label: "Other", icon: Briefcase, color: "#757575" },
+// Pre-defined options for selection
+const GENDER_OPTIONS = ["Male", "Female", "Non-binary", "Prefer not to say"];
+const AGE_RANGES = ["18-24", "25-34", "35-44", "45-54", "55-64", "65+"];
+const INDUSTRIES = [
+    "Technology", "Finance", "Healthcare", "Education", "Marketing",
+    "Design", "Legal", "Real Estate", "Consulting", "Manufacturing",
+    "Retail", "Media", "Non-profit", "Government", "Other"
+];
+const JOB_LEVELS = [
+    "Student", "Entry Level", "Mid Level", "Senior", "Lead",
+    "Manager", "Director", "VP", "C-Level", "Founder"
+];
+const INTERESTS = [
+    "🎨 Art & Design", "📚 Reading", "🎮 Gaming", "🎵 Music",
+    "🏋️ Fitness", "✈️ Travel", "📸 Photography", "🍳 Cooking",
+    "🎬 Movies", "🧘 Mindfulness", "💻 Technology", "🌱 Sustainability",
+    "🎯 Entrepreneurship", "📈 Investing", "🎭 Theater", "⚽ Sports"
+];
+const SKILLS = [
+    "JavaScript", "Python", "React", "Node.js", "UI/UX Design",
+    "Project Management", "Data Analysis", "Marketing", "Sales",
+    "Communication", "Leadership", "Problem Solving", "Negotiation",
+    "Public Speaking", "Writing", "AI/ML", "Cloud Computing",
+    "Product Management", "Strategy", "Finance"
 ];
 
 interface ProfileSetupScreenProps {
     navigation: NativeStackNavigationProp<any>;
 }
 
-export default function ProfileSetupScreen({
-    navigation,
-}: ProfileSetupScreenProps) {
+interface StepData {
+    // Step 1: Personal
+    fullName: string;
+    gender: string;
+    ageRange: string;
+    location: string;
+    phone: string;
+    whatsapp: string;
+    avatarUrl: string | null;
+    // Step 2: Professional
+    jobTitle: string;
+    company: string;
+    industry: string;
+    jobLevel: string;
+    yearsExperience: string;
+    education: string;
+    // Step 3: Interests
+    interests: string[];
+    bio: string;
+    // Step 4: Skills
+    skills: string[];
+    customSkills: string[];
+    // Step 5: Social Links
+    linkedin: string;
+    twitter: string;
+    github: string;
+    instagram: string;
+    website: string;
+    // Step 6: Resume
+    resumeUrl: string | null;
+    resumeName: string | null;
+}
+
+const TOTAL_STEPS = 6;
+
+export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenProps) {
     const insets = useSafeAreaInsets();
     const { user, clearNewSignupFlag } = useAuth();
-    const [step, setStep] = useState(1);
+    const [currentStep, setCurrentStep] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const [searchQuery, setSearchQuery] = useState("");
 
-    // Form data
-    const [formData, setFormData] = useState({
+    const [data, setData] = useState<StepData>({
         fullName: "",
-        avatar: null as string | null,
-        city: "",
-        country: "",
-        professionalCategory: "",
-        headline: "",
-        currentRole: "",
-        currentCompany: "",
-        linkedinUrl: "",
-        websiteUrl: "",
+        gender: "",
+        ageRange: "",
+        location: "",
+        phone: "",
+        whatsapp: "",
+        avatarUrl: null,
+        jobTitle: "",
+        company: "",
+        industry: "",
+        jobLevel: "",
+        yearsExperience: "",
+        education: "",
+        interests: [],
+        bio: "",
+        skills: [],
+        customSkills: [],
+        linkedin: "",
+        twitter: "",
+        github: "",
+        instagram: "",
+        website: "",
+        resumeUrl: null,
+        resumeName: null,
     });
 
-    const buttonScale = useSharedValue(1);
-    const totalSteps = 4;
+    const progress = useSharedValue(1 / TOTAL_STEPS);
+
+    useEffect(() => {
+        progress.value = withSpring(currentStep / TOTAL_STEPS, { damping: 15 });
+    }, [currentStep]);
+
+    const progressStyle = useAnimatedStyle(() => ({
+        width: `${progress.value * 100}%`,
+    }));
 
     const triggerHaptic = async (type: "light" | "success" | "error" = "light") => {
         if (Platform.OS === "web") return;
@@ -103,363 +187,681 @@ export default function ProfileSetupScreen({
         } catch { }
     };
 
+    const updateData = (key: keyof StepData, value: any) => {
+        setData(prev => ({ ...prev, [key]: value }));
+    };
+
+    const toggleArrayItem = (key: "interests" | "skills", item: string) => {
+        triggerHaptic();
+        setData(prev => {
+            const arr = prev[key] as string[];
+            if (arr.includes(item)) {
+                return { ...prev, [key]: arr.filter(i => i !== item) };
+            } else {
+                return { ...prev, [key]: [...arr, item] };
+            }
+        });
+    };
+
     const pickImage = async () => {
         triggerHaptic();
         const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ['images'],
+            mediaTypes: ImagePicker.MediaTypeOptions.Images,
             allowsEditing: true,
             aspect: [1, 1],
             quality: 0.8,
         });
 
-        if (!result.canceled) {
-            setFormData({ ...formData, avatar: result.assets[0].uri });
+        if (!result.canceled && result.assets[0]) {
+            updateData("avatarUrl", result.assets[0].uri);
         }
     };
 
-    const handleNext = () => {
+    const pickResume = async () => {
         triggerHaptic();
-        if (step < totalSteps) {
-            setStep(step + 1);
+        try {
+            const result = await DocumentPicker.getDocumentAsync({
+                type: ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+            });
+
+            if (!result.canceled && result.assets[0]) {
+                updateData("resumeUrl", result.assets[0].uri);
+                updateData("resumeName", result.assets[0].name);
+            }
+        } catch (e) {
+            console.log("Document pick error:", e);
+        }
+    };
+
+    const canProceed = (): boolean => {
+        switch (currentStep) {
+            case 1:
+                return data.fullName.trim().length >= 2;
+            case 2:
+                return true; // Professional info is optional
+            case 3:
+                return true; // Interests are optional
+            case 4:
+                return true; // Skills are optional
+            case 5:
+                return true; // Social links are optional
+            case 6:
+                return true; // Resume is optional
+            default:
+                return true;
+        }
+    };
+
+    const nextStep = () => {
+        if (!canProceed()) {
+            triggerHaptic("error");
+            return;
+        }
+        triggerHaptic("success");
+        if (currentStep < TOTAL_STEPS) {
+            setCurrentStep(prev => prev + 1);
         } else {
-            handleSubmit();
+            saveProfile();
         }
     };
 
-    const handleBack = () => {
+    const prevStep = () => {
         triggerHaptic();
-        if (step > 1) {
-            setStep(step - 1);
+        if (currentStep > 1) {
+            setCurrentStep(prev => prev - 1);
         }
     };
 
-    const handleSubmit = async () => {
+    const saveProfile = async () => {
         if (!user) return;
-
         setIsLoading(true);
-        setError(null);
 
         try {
-            // First, check if profile exists
-            const { data: existingProfile } = await supabase
-                .from("profiles")
-                .select("id")
-                .eq("id", user.id)
-                .single();
+            // Upload avatar if local
+            let avatarUrl = data.avatarUrl;
+            if (avatarUrl && avatarUrl.startsWith("file://")) {
+                // Upload to Supabase storage
+                const filename = `${user.id}_avatar_${Date.now()}.jpg`;
+                const response = await fetch(avatarUrl);
+                const blob = await response.blob();
 
-            if (!existingProfile) {
-                // Profile doesn't exist, create it
-                const { error: insertError } = await supabase
-                    .from("profiles")
-                    .insert({
-                        id: user.id,
-                        email: user.email || "",
-                        full_name: formData.fullName,
-                        avatar_url: formData.avatar,
-                        city: formData.city,
-                        country: formData.country,
-                        professional_category: formData.professionalCategory,
-                        headline: formData.headline,
-                        job_title: formData.currentRole,
-                        company_name: formData.currentCompany,
-                        linkedin_url: formData.linkedinUrl,
-                        website_url: formData.websiteUrl,
-                        is_profile_complete: true,
-                        profile_completion_percentage: 100,
-                    });
+                const { data: uploadData, error: uploadError } = await supabase.storage
+                    .from("avatars")
+                    .upload(filename, blob);
 
-                if (insertError) throw insertError;
-            } else {
-                // Profile exists, update it
-                const { error: updateError } = await supabase
-                    .from("profiles")
-                    .update({
-                        full_name: formData.fullName,
-                        avatar_url: formData.avatar,
-                        city: formData.city,
-                        country: formData.country,
-                        professional_category: formData.professionalCategory,
-                        headline: formData.headline,
-                        job_title: formData.currentRole,
-                        company_name: formData.currentCompany,
-                        linkedin_url: formData.linkedinUrl,
-                        website_url: formData.websiteUrl,
-                        is_profile_complete: true,
-                        profile_completion_percentage: 100,
-                    })
-                    .eq("id", user.id);
-
-                if (updateError) throw updateError;
+                if (!uploadError && uploadData) {
+                    const { data: urlData } = supabase.storage
+                        .from("avatars")
+                        .getPublicUrl(filename);
+                    avatarUrl = urlData.publicUrl;
+                }
             }
 
-            triggerHaptic("success");
+            // Save profile to Supabase
+            const { error } = await supabase
+                .from("profiles")
+                .upsert({
+                    id: user.id,
+                    full_name: data.fullName,
+                    gender: data.gender,
+                    age_range: data.ageRange,
+                    location: data.location,
+                    phone: data.phone,
+                    whatsapp: data.whatsapp,
+                    avatar_url: avatarUrl,
+                    job_title: data.jobTitle,
+                    company_name: data.company,
+                    industry: data.industry,
+                    job_level: data.jobLevel,
+                    years_experience: data.yearsExperience,
+                    education: data.education,
+                    interests: data.interests,
+                    bio: data.bio,
+                    skills: [...data.skills, ...data.customSkills],
+                    linkedin_url: data.linkedin,
+                    twitter_url: data.twitter,
+                    github_url: data.github,
+                    instagram_url: data.instagram,
+                    website_url: data.website,
+                    resume_url: data.resumeUrl,
+                    profile_completed: true,
+                    updated_at: new Date().toISOString(),
+                });
 
-            // Clear the new signup flag so future logins go directly to Dashboard
-            await clearNewSignupFlag();
+            if (error) throw error;
 
-            // Navigate to Dashboard
-            navigation.reset({
-                index: 0,
-                routes: [{ name: "Dashboard" as any }],
+            // Also create/update business card
+            await supabase.from("business_cards").upsert({
+                user_id: user.id,
+                card_style: "modern",
+                primary_color: "#6366f1",
+                updated_at: new Date().toISOString(),
             });
+
+            triggerHaptic("success");
+            clearNewSignupFlag();
+            navigation.replace("NetworkingDashboard");
         } catch (e: any) {
+            console.log("Save profile error:", e);
+            Alert.alert("Error", "Failed to save profile. Please try again.");
             triggerHaptic("error");
-            setError(e.message || "Failed to save profile");
         } finally {
             setIsLoading(false);
         }
     };
 
-    const selectCategory = (categoryId: string) => {
-        triggerHaptic();
-        setFormData({ ...formData, professionalCategory: categoryId });
-    };
+    // Render selection chip
+    const SelectionChip = ({
+        label,
+        selected,
+        onPress
+    }: {
+        label: string;
+        selected: boolean;
+        onPress: () => void;
+    }) => (
+        <Pressable onPress={onPress}>
+            <Animated.View
+                entering={FadeIn.duration(200)}
+                style={[
+                    styles.chip,
+                    selected && styles.chipSelected,
+                ]}
+            >
+                <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>
+                    {label}
+                </ThemedText>
+                {selected && <Check size={14} color="#FFFFFF" style={{ marginLeft: 4 }} />}
+            </Animated.View>
+        </Pressable>
+    );
 
-    const buttonAnimatedStyle = useAnimatedStyle(() => ({
-        transform: [{ scale: buttonScale.value }],
-    }));
-
-    const renderStep1 = () => (
-        <Animated.View entering={FadeInDown.delay(200)} style={styles.stepContent}>
-            <ThemedText style={styles.stepTitle}>Let's get started</ThemedText>
-            <ThemedText style={styles.stepSubtitle}>
-                Tell us about yourself
+    // Render single select option
+    const SelectOption = ({
+        label,
+        selected,
+        onPress,
+    }: {
+        label: string;
+        selected: boolean;
+        onPress: () => void;
+    }) => (
+        <Pressable onPress={onPress} style={[styles.selectOption, selected && styles.selectOptionSelected]}>
+            <ThemedText style={[styles.selectOptionText, selected && styles.selectOptionTextSelected]}>
+                {label}
             </ThemedText>
+            {selected && (
+                <View style={styles.selectCheck}>
+                    <Check size={14} color="#FFFFFF" />
+                </View>
+            )}
+        </Pressable>
+    );
+
+    // Render input field
+    const InputField = ({
+        icon: Icon,
+        placeholder,
+        value,
+        onChangeText,
+        keyboardType = "default",
+        autoCapitalize = "sentences",
+    }: {
+        icon: any;
+        placeholder: string;
+        value: string;
+        onChangeText: (text: string) => void;
+        keyboardType?: "default" | "phone-pad" | "email-address" | "url";
+        autoCapitalize?: "none" | "sentences" | "words";
+    }) => (
+        <View style={styles.inputContainer}>
+            <Icon size={20} color="#6b7280" style={styles.inputIcon} />
+            <TextInput
+                style={styles.input}
+                placeholder={placeholder}
+                placeholderTextColor="#6b7280"
+                value={value}
+                onChangeText={onChangeText}
+                keyboardType={keyboardType}
+                autoCapitalize={autoCapitalize}
+            />
+        </View>
+    );
+
+    // Step 1: Personal Information
+    const renderStep1 = () => (
+        <Animated.View entering={SlideInRight} exiting={SlideOutLeft} style={styles.stepContent}>
+            <View style={styles.stepHeader}>
+                <View style={styles.stepIconContainer}>
+                    <User size={28} color="#FFFFFF" />
+                </View>
+                <ThemedText style={styles.stepTitle}>Personal Information</ThemedText>
+                <ThemedText style={styles.stepSubtitle}>Let's start with the basics</ThemedText>
+            </View>
 
             {/* Avatar Picker */}
             <Pressable onPress={pickImage} style={styles.avatarPicker}>
-                {formData.avatar ? (
-                    <Image source={{ uri: formData.avatar }} style={styles.avatarImage} />
+                {data.avatarUrl ? (
+                    <Image source={{ uri: data.avatarUrl }} style={styles.avatarImage} />
                 ) : (
-                    <LinearGradient
-                        colors={["#1E1E1E", "#252525"]}
-                        style={styles.avatarPlaceholder}
-                    >
-                        <Camera size={32} color="#757575" />
+                    <LinearGradient colors={["#6366f1", "#a855f7"]} style={styles.avatarPlaceholder}>
+                        <Camera size={32} color="#FFFFFF" />
                     </LinearGradient>
                 )}
-                <View style={styles.avatarBadge}>
-                    <Camera size={16} color="#FFFFFF" />
+                <View style={styles.avatarEdit}>
+                    <Camera size={14} color="#FFFFFF" />
                 </View>
             </Pressable>
-            <ThemedText style={styles.avatarHint}>Add a profile photo</ThemedText>
+            <ThemedText style={styles.avatarHint}>Tap to add photo</ThemedText>
 
-            {/* Name Input */}
-            <View style={styles.inputContainer}>
-                <User size={20} color="#757575" style={styles.inputIcon} />
-                <TextInput
-                    style={styles.input}
-                    placeholder="Your full name"
-                    placeholderTextColor="#757575"
-                    value={formData.fullName}
-                    onChangeText={(text) => setFormData({ ...formData, fullName: text })}
-                />
+            <InputField
+                icon={User}
+                placeholder="Full Name *"
+                value={data.fullName}
+                onChangeText={(text) => updateData("fullName", text)}
+                autoCapitalize="words"
+            />
+
+            <ThemedText style={styles.sectionLabel}>Gender</ThemedText>
+            <View style={styles.optionsGrid}>
+                {GENDER_OPTIONS.map((option) => (
+                    <SelectOption
+                        key={option}
+                        label={option}
+                        selected={data.gender === option}
+                        onPress={() => { triggerHaptic(); updateData("gender", option); }}
+                    />
+                ))}
             </View>
 
-            {/* Location Inputs */}
-            <View style={styles.row}>
-                <View style={[styles.inputContainer, { flex: 1, marginRight: 8 }]}>
-                    <MapPin size={20} color="#757575" style={styles.inputIcon} />
-                    <TextInput
-                        style={styles.input}
-                        placeholder="City"
-                        placeholderTextColor="#757575"
-                        value={formData.city}
-                        onChangeText={(text) => setFormData({ ...formData, city: text })}
+            <ThemedText style={styles.sectionLabel}>Age Range</ThemedText>
+            <View style={styles.chipsContainer}>
+                {AGE_RANGES.map((range) => (
+                    <SelectionChip
+                        key={range}
+                        label={range}
+                        selected={data.ageRange === range}
+                        onPress={() => { triggerHaptic(); updateData("ageRange", range); }}
                     />
-                </View>
-                <View style={[styles.inputContainer, { flex: 1, marginLeft: 8 }]}>
-                    <TextInput
-                        style={styles.input}
-                        placeholder="Country"
-                        placeholderTextColor="#757575"
-                        value={formData.country}
-                        onChangeText={(text) => setFormData({ ...formData, country: text })}
-                    />
-                </View>
+                ))}
             </View>
+
+            <InputField
+                icon={MapPin}
+                placeholder="City, Country"
+                value={data.location}
+                onChangeText={(text) => updateData("location", text)}
+            />
+
+            <InputField
+                icon={Phone}
+                placeholder="Phone Number"
+                value={data.phone}
+                onChangeText={(text) => updateData("phone", text)}
+                keyboardType="phone-pad"
+            />
+
+            <InputField
+                icon={MessageCircle}
+                placeholder="WhatsApp Number"
+                value={data.whatsapp}
+                onChangeText={(text) => updateData("whatsapp", text)}
+                keyboardType="phone-pad"
+            />
         </Animated.View>
     );
 
+    // Step 2: Professional Information
     const renderStep2 = () => (
-        <Animated.View entering={SlideInRight.delay(100)} style={styles.stepContent}>
-            <ThemedText style={styles.stepTitle}>What describes you best?</ThemedText>
-            <ThemedText style={styles.stepSubtitle}>
-                Select your professional category
-            </ThemedText>
-
-            <View style={styles.categoriesGrid}>
-                {CATEGORIES.map((category) => {
-                    const Icon = category.icon;
-                    const isSelected = formData.professionalCategory === category.id;
-
-                    return (
-                        <Pressable
-                            key={category.id}
-                            onPress={() => selectCategory(category.id)}
-                            style={[
-                                styles.categoryCard,
-                                isSelected && { borderColor: category.color, borderWidth: 2 },
-                            ]}
-                        >
-                            <BlurView intensity={30} tint="dark" style={styles.categoryBlur}>
-                                <View
-                                    style={[
-                                        styles.categoryIcon,
-                                        { backgroundColor: `${category.color}20` },
-                                    ]}
-                                >
-                                    <Icon size={24} color={category.color} />
-                                </View>
-                                <ThemedText style={styles.categoryLabel}>
-                                    {category.label}
-                                </ThemedText>
-                                {isSelected && (
-                                    <View
-                                        style={[
-                                            styles.categoryCheck,
-                                            { backgroundColor: category.color },
-                                        ]}
-                                    >
-                                        <Check size={12} color="#FFFFFF" />
-                                    </View>
-                                )}
-                            </BlurView>
-                        </Pressable>
-                    );
-                })}
+        <Animated.View entering={SlideInRight} exiting={SlideOutLeft} style={styles.stepContent}>
+            <View style={styles.stepHeader}>
+                <View style={[styles.stepIconContainer, { backgroundColor: "rgba(34, 197, 94, 0.2)" }]}>
+                    <Briefcase size={28} color="#22c55e" />
+                </View>
+                <ThemedText style={styles.stepTitle}>Professional Info</ThemedText>
+                <ThemedText style={styles.stepSubtitle}>Tell us about your work</ThemedText>
             </View>
+
+            <InputField
+                icon={Briefcase}
+                placeholder="Job Title"
+                value={data.jobTitle}
+                onChangeText={(text) => updateData("jobTitle", text)}
+                autoCapitalize="words"
+            />
+
+            <InputField
+                icon={Building2}
+                placeholder="Company Name"
+                value={data.company}
+                onChangeText={(text) => updateData("company", text)}
+                autoCapitalize="words"
+            />
+
+            <ThemedText style={styles.sectionLabel}>Industry</ThemedText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
+                <View style={styles.chipsRow}>
+                    {INDUSTRIES.map((ind) => (
+                        <SelectionChip
+                            key={ind}
+                            label={ind}
+                            selected={data.industry === ind}
+                            onPress={() => { triggerHaptic(); updateData("industry", ind); }}
+                        />
+                    ))}
+                </View>
+            </ScrollView>
+
+            <ThemedText style={styles.sectionLabel}>Job Level</ThemedText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.horizontalScroll}>
+                <View style={styles.chipsRow}>
+                    {JOB_LEVELS.map((level) => (
+                        <SelectionChip
+                            key={level}
+                            label={level}
+                            selected={data.jobLevel === level}
+                            onPress={() => { triggerHaptic(); updateData("jobLevel", level); }}
+                        />
+                    ))}
+                </View>
+            </ScrollView>
+
+            <InputField
+                icon={GraduationCap}
+                placeholder="Education (e.g. MBA, Stanford)"
+                value={data.education}
+                onChangeText={(text) => updateData("education", text)}
+                autoCapitalize="words"
+            />
         </Animated.View>
     );
 
+    // Step 3: Interests
     const renderStep3 = () => (
-        <Animated.View entering={SlideInRight.delay(100)} style={styles.stepContent}>
-            <ThemedText style={styles.stepTitle}>Your professional identity</ThemedText>
-            <ThemedText style={styles.stepSubtitle}>
-                This will appear on your digital card
-            </ThemedText>
+        <Animated.View entering={SlideInRight} exiting={SlideOutLeft} style={styles.stepContent}>
+            <View style={styles.stepHeader}>
+                <View style={[styles.stepIconContainer, { backgroundColor: "rgba(236, 72, 153, 0.2)" }]}>
+                    <Heart size={28} color="#ec4899" />
+                </View>
+                <ThemedText style={styles.stepTitle}>Interests & Hobbies</ThemedText>
+                <ThemedText style={styles.stepSubtitle}>What do you enjoy? (Select multiple)</ThemedText>
+            </View>
 
-            {/* Headline Input */}
-            <View style={styles.inputContainer}>
+            <View style={styles.chipsWrap}>
+                {INTERESTS.map((interest) => (
+                    <SelectionChip
+                        key={interest}
+                        label={interest}
+                        selected={data.interests.includes(interest)}
+                        onPress={() => toggleArrayItem("interests", interest)}
+                    />
+                ))}
+            </View>
+
+            <ThemedText style={styles.sectionLabel}>Short Bio</ThemedText>
+            <View style={styles.textAreaContainer}>
                 <TextInput
-                    style={styles.input}
-                    placeholder="Your headline (e.g., Building the future)"
-                    placeholderTextColor="#757575"
-                    value={formData.headline}
-                    onChangeText={(text) => setFormData({ ...formData, headline: text })}
+                    style={styles.textArea}
+                    placeholder="Tell people about yourself in a few sentences..."
+                    placeholderTextColor="#6b7280"
+                    value={data.bio}
+                    onChangeText={(text) => updateData("bio", text)}
+                    multiline
+                    numberOfLines={4}
+                    textAlignVertical="top"
+                />
+                <ThemedText style={styles.charCount}>{data.bio.length}/300</ThemedText>
+            </View>
+        </Animated.View>
+    );
+
+    // Step 4: Skills
+    const renderStep4 = () => {
+        const filteredSkills = SKILLS.filter(skill =>
+            skill.toLowerCase().includes(searchQuery.toLowerCase())
+        );
+
+        return (
+            <Animated.View entering={SlideInRight} exiting={SlideOutLeft} style={styles.stepContent}>
+                <View style={styles.stepHeader}>
+                    <View style={[styles.stepIconContainer, { backgroundColor: "rgba(234, 179, 8, 0.2)" }]}>
+                        <Sparkles size={28} color="#eab308" />
+                    </View>
+                    <ThemedText style={styles.stepTitle}>Skills & Expertise</ThemedText>
+                    <ThemedText style={styles.stepSubtitle}>Select or search for skills</ThemedText>
+                </View>
+
+                {/* Search */}
+                <View style={styles.searchContainer}>
+                    <Search size={18} color="#6b7280" />
+                    <TextInput
+                        style={styles.searchInput}
+                        placeholder="Search skills..."
+                        placeholderTextColor="#6b7280"
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                    />
+                    {searchQuery.length > 0 && (
+                        <Pressable onPress={() => setSearchQuery("")}>
+                            <X size={18} color="#6b7280" />
+                        </Pressable>
+                    )}
+                </View>
+
+                <View style={styles.chipsWrap}>
+                    {filteredSkills.map((skill) => (
+                        <SelectionChip
+                            key={skill}
+                            label={skill}
+                            selected={data.skills.includes(skill)}
+                            onPress={() => toggleArrayItem("skills", skill)}
+                        />
+                    ))}
+                </View>
+
+                {data.skills.length > 0 && (
+                    <View style={styles.selectedSection}>
+                        <ThemedText style={styles.selectedLabel}>
+                            Selected ({data.skills.length})
+                        </ThemedText>
+                        <View style={styles.selectedChips}>
+                            {data.skills.map((skill) => (
+                                <View key={skill} style={styles.selectedChip}>
+                                    <ThemedText style={styles.selectedChipText}>{skill}</ThemedText>
+                                    <Pressable onPress={() => toggleArrayItem("skills", skill)}>
+                                        <X size={14} color="#6366f1" />
+                                    </Pressable>
+                                </View>
+                            ))}
+                        </View>
+                    </View>
+                )}
+            </Animated.View>
+        );
+    };
+
+    // Step 5: Social Links
+    const renderStep5 = () => (
+        <Animated.View entering={SlideInRight} exiting={SlideOutLeft} style={styles.stepContent}>
+            <View style={styles.stepHeader}>
+                <View style={[styles.stepIconContainer, { backgroundColor: "rgba(6, 182, 212, 0.2)" }]}>
+                    <Link2 size={28} color="#06b6d4" />
+                </View>
+                <ThemedText style={styles.stepTitle}>Social Profiles</ThemedText>
+                <ThemedText style={styles.stepSubtitle}>Connect your social accounts</ThemedText>
+            </View>
+
+            <View style={styles.socialInputContainer}>
+                <View style={[styles.socialIcon, { backgroundColor: "#0077b5" }]}>
+                    <Linkedin size={18} color="#FFFFFF" />
+                </View>
+                <TextInput
+                    style={styles.socialInput}
+                    placeholder="linkedin.com/in/username"
+                    placeholderTextColor="#6b7280"
+                    value={data.linkedin}
+                    onChangeText={(text) => updateData("linkedin", text)}
+                    autoCapitalize="none"
+                    keyboardType="url"
                 />
             </View>
 
-            {/* Role Input */}
-            <View style={styles.inputContainer}>
-                <Briefcase size={20} color="#757575" style={styles.inputIcon} />
+            <View style={styles.socialInputContainer}>
+                <View style={[styles.socialIcon, { backgroundColor: "#1DA1F2" }]}>
+                    <Twitter size={18} color="#FFFFFF" />
+                </View>
                 <TextInput
-                    style={styles.input}
-                    placeholder="Current role"
-                    placeholderTextColor="#757575"
-                    value={formData.currentRole}
-                    onChangeText={(text) => setFormData({ ...formData, currentRole: text })}
+                    style={styles.socialInput}
+                    placeholder="twitter.com/username"
+                    placeholderTextColor="#6b7280"
+                    value={data.twitter}
+                    onChangeText={(text) => updateData("twitter", text)}
+                    autoCapitalize="none"
+                    keyboardType="url"
                 />
             </View>
 
-            {/* Company Input */}
-            <View style={styles.inputContainer}>
-                <Building2 size={20} color="#757575" style={styles.inputIcon} />
+            <View style={styles.socialInputContainer}>
+                <View style={[styles.socialIcon, { backgroundColor: "#333" }]}>
+                    <Github size={18} color="#FFFFFF" />
+                </View>
                 <TextInput
-                    style={styles.input}
-                    placeholder="Company / Organization"
-                    placeholderTextColor="#757575"
-                    value={formData.currentCompany}
-                    onChangeText={(text) =>
-                        setFormData({ ...formData, currentCompany: text })
-                    }
+                    style={styles.socialInput}
+                    placeholder="github.com/username"
+                    placeholderTextColor="#6b7280"
+                    value={data.github}
+                    onChangeText={(text) => updateData("github", text)}
+                    autoCapitalize="none"
+                    keyboardType="url"
+                />
+            </View>
+
+            <View style={styles.socialInputContainer}>
+                <View style={[styles.socialIcon, { backgroundColor: "#E4405F" }]}>
+                    <Instagram size={18} color="#FFFFFF" />
+                </View>
+                <TextInput
+                    style={styles.socialInput}
+                    placeholder="instagram.com/username"
+                    placeholderTextColor="#6b7280"
+                    value={data.instagram}
+                    onChangeText={(text) => updateData("instagram", text)}
+                    autoCapitalize="none"
+                    keyboardType="url"
+                />
+            </View>
+
+            <View style={styles.socialInputContainer}>
+                <View style={[styles.socialIcon, { backgroundColor: "#6366f1" }]}>
+                    <Globe size={18} color="#FFFFFF" />
+                </View>
+                <TextInput
+                    style={styles.socialInput}
+                    placeholder="yourwebsite.com"
+                    placeholderTextColor="#6b7280"
+                    value={data.website}
+                    onChangeText={(text) => updateData("website", text)}
+                    autoCapitalize="none"
+                    keyboardType="url"
                 />
             </View>
         </Animated.View>
     );
 
-    const renderStep4 = () => (
-        <Animated.View entering={SlideInRight.delay(100)} style={styles.stepContent}>
-            <ThemedText style={styles.stepTitle}>Connect your profiles</ThemedText>
-            <ThemedText style={styles.stepSubtitle}>
-                Optional but helps others find you
-            </ThemedText>
-
-            {/* LinkedIn Input */}
-            <View style={styles.inputContainer}>
-                <Link size={20} color="#0077b5" style={styles.inputIcon} />
-                <TextInput
-                    style={styles.input}
-                    placeholder="LinkedIn URL"
-                    placeholderTextColor="#757575"
-                    value={formData.linkedinUrl}
-                    onChangeText={(text) =>
-                        setFormData({ ...formData, linkedinUrl: text })
-                    }
-                    autoCapitalize="none"
-                    keyboardType="url"
-                />
+    // Step 6: Resume
+    const renderStep6 = () => (
+        <Animated.View entering={SlideInRight} exiting={SlideOutLeft} style={styles.stepContent}>
+            <View style={styles.stepHeader}>
+                <View style={[styles.stepIconContainer, { backgroundColor: "rgba(168, 85, 247, 0.2)" }]}>
+                    <FileText size={28} color="#a855f7" />
+                </View>
+                <ThemedText style={styles.stepTitle}>Resume (Optional)</ThemedText>
+                <ThemedText style={styles.stepSubtitle}>Upload your resume to share with connections</ThemedText>
             </View>
 
-            {/* Website Input */}
-            <View style={styles.inputContainer}>
-                <Link size={20} color="#757575" style={styles.inputIcon} />
-                <TextInput
-                    style={styles.input}
-                    placeholder="Personal website"
-                    placeholderTextColor="#757575"
-                    value={formData.websiteUrl}
-                    onChangeText={(text) =>
-                        setFormData({ ...formData, websiteUrl: text })
-                    }
-                    autoCapitalize="none"
-                    keyboardType="url"
-                />
-            </View>
+            <Pressable onPress={pickResume} style={styles.resumeUpload}>
+                <LinearGradient
+                    colors={["rgba(99, 102, 241, 0.1)", "rgba(168, 85, 247, 0.1)"]}
+                    style={styles.resumeUploadGradient}
+                >
+                    {data.resumeUrl ? (
+                        <>
+                            <FileText size={48} color="#6366f1" />
+                            <ThemedText style={styles.resumeName}>{data.resumeName}</ThemedText>
+                            <ThemedText style={styles.resumeChange}>Tap to change</ThemedText>
+                        </>
+                    ) : (
+                        <>
+                            <Upload size={48} color="#6b7280" />
+                            <ThemedText style={styles.resumeUploadText}>
+                                Tap to upload resume
+                            </ThemedText>
+                            <ThemedText style={styles.resumeFormats}>
+                                PDF, DOC, DOCX (Max 5MB)
+                            </ThemedText>
+                        </>
+                    )}
+                </LinearGradient>
+            </Pressable>
 
-            <View style={styles.completionMessage}>
-                <ThemedText style={styles.completionText}>
-                    🎉 You're all set! Ready to start networking.
-                </ThemedText>
+            <View style={styles.completionCard}>
+                <LinearGradient
+                    colors={["rgba(34, 197, 94, 0.15)", "rgba(34, 197, 94, 0.05)"]}
+                    style={styles.completionGradient}
+                >
+                    <Check size={32} color="#22c55e" />
+                    <ThemedText style={styles.completionTitle}>Almost Done!</ThemedText>
+                    <ThemedText style={styles.completionText}>
+                        Tap "Complete Setup" to save your profile and start networking!
+                    </ThemedText>
+                </LinearGradient>
             </View>
         </Animated.View>
     );
 
     const renderCurrentStep = () => {
-        switch (step) {
-            case 1:
-                return renderStep1();
-            case 2:
-                return renderStep2();
-            case 3:
-                return renderStep3();
-            case 4:
-                return renderStep4();
-            default:
-                return renderStep1();
+        switch (currentStep) {
+            case 1: return renderStep1();
+            case 2: return renderStep2();
+            case 3: return renderStep3();
+            case 4: return renderStep4();
+            case 5: return renderStep5();
+            case 6: return renderStep6();
+            default: return null;
         }
+    };
+
+    const getStepInfo = () => {
+        const steps = [
+            { icon: User, label: "Personal", color: "#6366f1" },
+            { icon: Briefcase, label: "Professional", color: "#22c55e" },
+            { icon: Heart, label: "Interests", color: "#ec4899" },
+            { icon: Sparkles, label: "Skills", color: "#eab308" },
+            { icon: Link2, label: "Social", color: "#06b6d4" },
+            { icon: FileText, label: "Resume", color: "#a855f7" },
+        ];
+        return steps[currentStep - 1];
     };
 
     return (
         <View style={styles.container}>
             <LinearGradient
-                colors={["#0f172a", "#050505", "#050505"]}
+                colors={["#0f172a", "#050510", "#050510"]}
                 style={StyleSheet.absoluteFill}
             />
 
             <KeyboardAvoidingView
-                behavior={Platform.OS === "ios" ? "padding" : "height"}
+                behavior={Platform.OS === "ios" ? "padding" : undefined}
                 style={styles.keyboardView}
             >
-                {/* Progress Bar */}
-                <View style={[styles.progressContainer, { paddingTop: insets.top + 16 }]}>
+                {/* Header */}
+                <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+                    <ThemedText style={styles.headerTitle}>Create Your Profile</ThemedText>
+                    <ThemedText style={styles.headerStep}>Step {currentStep} of {TOTAL_STEPS}</ThemedText>
+
+                    {/* Progress Bar */}
                     <View style={styles.progressBar}>
-                        <Animated.View
-                            style={[
-                                styles.progressFill,
-                                { width: `${(step / totalSteps) * 100}%` },
-                            ]}
-                        >
+                        <Animated.View style={[styles.progressFill, progressStyle]}>
                             <LinearGradient
                                 colors={["#6366f1", "#a855f7"]}
                                 start={{ x: 0, y: 0 }}
@@ -468,11 +870,23 @@ export default function ProfileSetupScreen({
                             />
                         </Animated.View>
                     </View>
-                    <ThemedText style={styles.progressText}>
-                        Step {step} of {totalSteps}
-                    </ThemedText>
+
+                    {/* Step Indicators */}
+                    <View style={styles.stepIndicators}>
+                        {[1, 2, 3, 4, 5, 6].map((step) => (
+                            <View
+                                key={step}
+                                style={[
+                                    styles.stepDot,
+                                    step <= currentStep && styles.stepDotActive,
+                                    step === currentStep && styles.stepDotCurrent,
+                                ]}
+                            />
+                        ))}
+                    </View>
                 </View>
 
+                {/* Content */}
                 <ScrollView
                     style={styles.scrollView}
                     contentContainerStyle={styles.scrollContent}
@@ -480,51 +894,38 @@ export default function ProfileSetupScreen({
                     keyboardShouldPersistTaps="handled"
                 >
                     {renderCurrentStep()}
-
-                    {error && (
-                        <Animated.View entering={FadeIn} style={styles.errorContainer}>
-                            <ThemedText style={styles.errorText}>{error}</ThemedText>
-                        </Animated.View>
-                    )}
                 </ScrollView>
 
-                {/* Navigation Buttons */}
-                <View style={[styles.bottomButtons, { paddingBottom: insets.bottom + 16 }]}>
-                    {step > 1 && (
-                        <Pressable onPress={handleBack} style={styles.backButton}>
-                            <ChevronLeft size={24} color="#FFFFFF" />
-                            <ThemedText style={styles.backButtonText}>Back</ThemedText>
-                        </Pressable>
-                    )}
+                {/* Bottom Navigation */}
+                <View style={[styles.bottomNav, { paddingBottom: insets.bottom + 16 }]}>
+                    <Pressable
+                        onPress={prevStep}
+                        style={[styles.navButton, currentStep === 1 && styles.navButtonDisabled]}
+                        disabled={currentStep === 1}
+                    >
+                        <ChevronLeft size={20} color={currentStep === 1 ? "#4b5563" : "#FFFFFF"} />
+                        <ThemedText style={[styles.navButtonText, currentStep === 1 && styles.navButtonTextDisabled]}>
+                            Back
+                        </ThemedText>
+                    </Pressable>
 
-                    <Animated.View style={[buttonAnimatedStyle, { flex: 1, marginLeft: step > 1 ? 12 : 0 }]}>
-                        <Pressable
-                            onPress={handleNext}
-                            onPressIn={() => {
-                                buttonScale.value = withSpring(0.95);
-                            }}
-                            onPressOut={() => {
-                                buttonScale.value = withSpring(1);
-                            }}
-                            disabled={isLoading}
-                        >
-                            <LinearGradient
-                                colors={["#6366f1", "#a855f7"]}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 0 }}
-                                style={styles.nextButton}
-                            >
-                                <ThemedText style={styles.nextButtonText}>
-                                    {step === totalSteps
-                                        ? isLoading
-                                            ? "Saving..."
-                                            : "Complete Setup"
-                                        : "Continue"}
-                                </ThemedText>
-                                <ChevronRight size={20} color="#FFFFFF" />
-                            </LinearGradient>
+                    {currentStep < TOTAL_STEPS ? (
+                        <Pressable onPress={() => nextStep()} style={styles.skipButton}>
+                            <ThemedText style={styles.skipText}>Skip</ThemedText>
                         </Pressable>
-                    </Animated.View>
+                    ) : null}
+
+                    <Pressable onPress={nextStep} disabled={!canProceed() || isLoading}>
+                        <LinearGradient
+                            colors={canProceed() ? ["#6366f1", "#a855f7"] : ["#374151", "#374151"]}
+                            style={styles.nextButton}
+                        >
+                            <ThemedText style={styles.nextButtonText}>
+                                {isLoading ? "Saving..." : currentStep === TOTAL_STEPS ? "Complete Setup" : "Next"}
+                            </ThemedText>
+                            {!isLoading && <ChevronRight size={20} color="#FFFFFF" />}
+                        </LinearGradient>
+                    </Pressable>
                 </View>
             </KeyboardAvoidingView>
         </View>
@@ -534,30 +935,55 @@ export default function ProfileSetupScreen({
 const styles = StyleSheet.create({
     container: {
         flex: 1,
-        backgroundColor: "#050505",
+        backgroundColor: "#050510",
     },
     keyboardView: {
         flex: 1,
     },
-    progressContainer: {
+    header: {
         paddingHorizontal: 24,
-        paddingBottom: 16,
+        paddingBottom: 20,
+    },
+    headerTitle: {
+        fontSize: 28,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        letterSpacing: -0.5,
+    },
+    headerStep: {
+        fontSize: 14,
+        color: "#6b7280",
+        marginTop: 4,
     },
     progressBar: {
         height: 4,
-        backgroundColor: "#1E1E1E",
+        backgroundColor: "#1f2937",
         borderRadius: 2,
+        marginTop: 20,
         overflow: "hidden",
     },
     progressFill: {
         height: "100%",
         borderRadius: 2,
     },
-    progressText: {
-        fontSize: 14,
-        color: "#757575",
-        marginTop: 8,
-        textAlign: "center",
+    stepIndicators: {
+        flexDirection: "row",
+        justifyContent: "center",
+        gap: 8,
+        marginTop: 16,
+    },
+    stepDot: {
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: "#374151",
+    },
+    stepDotActive: {
+        backgroundColor: "#6366f1",
+    },
+    stepDotCurrent: {
+        width: 24,
+        backgroundColor: "#6366f1",
     },
     scrollView: {
         flex: 1,
@@ -567,175 +993,354 @@ const styles = StyleSheet.create({
         paddingBottom: 24,
     },
     stepContent: {
-        paddingTop: 24,
+        flex: 1,
+    },
+    stepHeader: {
+        alignItems: "center",
+        marginBottom: 32,
+    },
+    stepIconContainer: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+        backgroundColor: "rgba(99, 102, 241, 0.2)",
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 16,
     },
     stepTitle: {
-        fontSize: 28,
-        fontWeight: "800",
+        fontSize: 24,
+        fontWeight: "700",
         color: "#FFFFFF",
-        marginBottom: 8,
     },
     stepSubtitle: {
-        fontSize: 16,
-        color: "#757575",
-        marginBottom: 32,
+        fontSize: 14,
+        color: "#6b7280",
+        marginTop: 4,
     },
     avatarPicker: {
         alignSelf: "center",
         marginBottom: 8,
-        position: "relative",
     },
     avatarImage: {
-        width: 120,
-        height: 120,
-        borderRadius: 60,
+        width: 100,
+        height: 100,
+        borderRadius: 50,
     },
     avatarPlaceholder: {
-        width: 120,
-        height: 120,
-        borderRadius: 60,
+        width: 100,
+        height: 100,
+        borderRadius: 50,
         alignItems: "center",
         justifyContent: "center",
-        borderWidth: 2,
-        borderColor: "#252525",
-        borderStyle: "dashed",
     },
-    avatarBadge: {
+    avatarEdit: {
         position: "absolute",
         bottom: 0,
         right: 0,
+        width: 32,
+        height: 32,
+        borderRadius: 16,
         backgroundColor: "#6366f1",
-        width: 36,
-        height: 36,
-        borderRadius: 18,
         alignItems: "center",
         justifyContent: "center",
         borderWidth: 3,
-        borderColor: "#050505",
+        borderColor: "#050510",
     },
     avatarHint: {
-        fontSize: 14,
-        color: "#757575",
+        fontSize: 12,
+        color: "#6b7280",
         textAlign: "center",
         marginBottom: 24,
     },
     inputContainer: {
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: "#1E1E1E",
-        borderRadius: 12,
+        backgroundColor: "#111827",
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: "#1f2937",
         paddingHorizontal: 16,
         marginBottom: 16,
-        height: 56,
     },
     inputIcon: {
         marginRight: 12,
     },
     input: {
         flex: 1,
-        fontSize: 16,
+        height: 52,
         color: "#FFFFFF",
+        fontSize: 16,
     },
-    row: {
-        flexDirection: "row",
-    },
-    categoriesGrid: {
-        flexDirection: "row",
-        flexWrap: "wrap",
-        marginHorizontal: -8,
-    },
-    categoryCard: {
-        width: (width - 64) / 2,
-        marginHorizontal: 8,
-        marginBottom: 16,
-        borderRadius: 16,
-        overflow: "hidden",
-        borderWidth: 1,
-        borderColor: "#252525",
-    },
-    categoryBlur: {
-        padding: 20,
-        alignItems: "center",
-        backgroundColor: "rgba(25, 25, 25, 0.8)",
-    },
-    categoryIcon: {
-        width: 56,
-        height: 56,
-        borderRadius: 16,
-        alignItems: "center",
-        justifyContent: "center",
-        marginBottom: 12,
-    },
-    categoryLabel: {
+    sectionLabel: {
         fontSize: 14,
         fontWeight: "600",
-        color: "#FFFFFF",
+        color: "#9ca3af",
+        marginBottom: 12,
+        marginTop: 8,
     },
-    categoryCheck: {
-        position: "absolute",
-        top: 12,
-        right: 12,
+    optionsGrid: {
+        gap: 10,
+        marginBottom: 16,
+    },
+    selectOption: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: "#111827",
+        borderRadius: 12,
+        padding: 16,
+        borderWidth: 1,
+        borderColor: "#1f2937",
+    },
+    selectOptionSelected: {
+        borderColor: "#6366f1",
+        backgroundColor: "rgba(99, 102, 241, 0.1)",
+    },
+    selectOptionText: {
+        fontSize: 16,
+        color: "#d1d5db",
+    },
+    selectOptionTextSelected: {
+        color: "#FFFFFF",
+        fontWeight: "600",
+    },
+    selectCheck: {
         width: 24,
         height: 24,
         borderRadius: 12,
+        backgroundColor: "#6366f1",
         alignItems: "center",
         justifyContent: "center",
     },
-    completionMessage: {
-        backgroundColor: "rgba(34, 197, 94, 0.1)",
-        borderRadius: 16,
-        padding: 24,
-        marginTop: 24,
+    chipsContainer: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 10,
+        marginBottom: 16,
+    },
+    chipsWrap: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 10,
+    },
+    chip: {
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 20,
+        backgroundColor: "#1f2937",
         borderWidth: 1,
-        borderColor: "rgba(34, 197, 94, 0.2)",
+        borderColor: "#374151",
+    },
+    chipSelected: {
+        backgroundColor: "#6366f1",
+        borderColor: "#6366f1",
+    },
+    chipText: {
+        fontSize: 14,
+        color: "#d1d5db",
+    },
+    chipTextSelected: {
+        color: "#FFFFFF",
+        fontWeight: "600",
+    },
+    horizontalScroll: {
+        marginHorizontal: -24,
+        paddingHorizontal: 24,
+        marginBottom: 16,
+    },
+    chipsRow: {
+        flexDirection: "row",
+        gap: 10,
+    },
+    textAreaContainer: {
+        backgroundColor: "#111827",
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: "#1f2937",
+        padding: 16,
+        marginTop: 8,
+    },
+    textArea: {
+        color: "#FFFFFF",
+        fontSize: 16,
+        minHeight: 100,
+    },
+    charCount: {
+        fontSize: 12,
+        color: "#6b7280",
+        textAlign: "right",
+        marginTop: 8,
+    },
+    searchContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#111827",
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: "#1f2937",
+        paddingHorizontal: 16,
+        marginBottom: 20,
+    },
+    searchInput: {
+        flex: 1,
+        height: 48,
+        color: "#FFFFFF",
+        fontSize: 16,
+        marginLeft: 12,
+    },
+    selectedSection: {
+        marginTop: 24,
+    },
+    selectedLabel: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#6366f1",
+        marginBottom: 12,
+    },
+    selectedChips: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 8,
+    },
+    selectedChip: {
+        flexDirection: "row",
+        alignItems: "center",
+        paddingLeft: 12,
+        paddingRight: 8,
+        paddingVertical: 6,
+        borderRadius: 16,
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
+        gap: 6,
+    },
+    selectedChipText: {
+        fontSize: 13,
+        color: "#6366f1",
+    },
+    socialInputContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#111827",
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: "#1f2937",
+        marginBottom: 12,
+        overflow: "hidden",
+    },
+    socialIcon: {
+        width: 48,
+        height: 48,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    socialInput: {
+        flex: 1,
+        height: 48,
+        color: "#FFFFFF",
+        fontSize: 15,
+        paddingHorizontal: 12,
+    },
+    resumeUpload: {
+        borderRadius: 20,
+        overflow: "hidden",
+        marginBottom: 24,
+    },
+    resumeUploadGradient: {
+        padding: 40,
+        alignItems: "center",
+        borderWidth: 2,
+        borderColor: "#374151",
+        borderStyle: "dashed",
+        borderRadius: 20,
+    },
+    resumeUploadText: {
+        fontSize: 16,
+        color: "#9ca3af",
+        marginTop: 16,
+    },
+    resumeFormats: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 8,
+    },
+    resumeName: {
+        fontSize: 16,
+        color: "#6366f1",
+        fontWeight: "600",
+        marginTop: 16,
+    },
+    resumeChange: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 8,
+    },
+    completionCard: {
+        borderRadius: 20,
+        overflow: "hidden",
+    },
+    completionGradient: {
+        padding: 24,
+        alignItems: "center",
+    },
+    completionTitle: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#22c55e",
+        marginTop: 12,
     },
     completionText: {
-        fontSize: 16,
-        color: "#22c55e",
-        textAlign: "center",
-    },
-    errorContainer: {
-        backgroundColor: "rgba(239, 68, 68, 0.1)",
-        borderRadius: 12,
-        padding: 16,
-        marginTop: 16,
-        borderWidth: 1,
-        borderColor: "rgba(239, 68, 68, 0.2)",
-    },
-    errorText: {
-        color: "#ef4444",
         fontSize: 14,
+        color: "#6b7280",
         textAlign: "center",
+        marginTop: 8,
+        lineHeight: 22,
     },
-    bottomButtons: {
+    bottomNav: {
         flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
         paddingHorizontal: 24,
         paddingTop: 16,
         borderTopWidth: 1,
-        borderTopColor: "#1E1E1E",
+        borderTopColor: "#1f2937",
+        backgroundColor: "#050510",
     },
-    backButton: {
+    navButton: {
         flexDirection: "row",
         alignItems: "center",
-        paddingVertical: 16,
-        paddingHorizontal: 16,
+        gap: 4,
     },
-    backButtonText: {
+    navButtonDisabled: {
+        opacity: 0.5,
+    },
+    navButtonText: {
         fontSize: 16,
         color: "#FFFFFF",
-        marginLeft: 4,
+    },
+    navButtonTextDisabled: {
+        color: "#4b5563",
+    },
+    skipButton: {
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+    },
+    skipText: {
+        fontSize: 14,
+        color: "#6b7280",
     },
     nextButton: {
         flexDirection: "row",
         alignItems: "center",
-        justifyContent: "center",
-        paddingVertical: 18,
-        borderRadius: 16,
+        paddingHorizontal: 24,
+        paddingVertical: 14,
+        borderRadius: 14,
+        gap: 8,
     },
     nextButtonText: {
-        fontSize: 18,
-        fontWeight: "700",
+        fontSize: 16,
+        fontWeight: "600",
         color: "#FFFFFF",
-        marginRight: 8,
     },
 });

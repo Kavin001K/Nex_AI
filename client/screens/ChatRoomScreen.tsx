@@ -33,13 +33,12 @@ import { RouteProp } from "@react-navigation/native";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import { RootStackParamList } from "@/navigation/RootStackNavigator";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 const { width } = Dimensions.get("window");
 
-interface ChatRoomScreenProps {
-    navigation: NativeStackNavigationProp<any>;
-    route: RouteProp<{ params: { chatId: string } }, "params">;
-}
+type ChatRoomScreenProps = NativeStackScreenProps<RootStackParamList, "ChatRoom">;
 
 interface Message {
     id: string;
@@ -212,7 +211,7 @@ export default function ChatRoomScreen({
             // Update chat with last message
             const { data: chat } = await supabase
                 .from("chats")
-                .select("user1_id, user2_id")
+                .select("user1_id, user2_id, user1_unread_count, user2_unread_count")
                 .eq("id", chatId)
                 .single();
 
@@ -221,8 +220,8 @@ export default function ChatRoomScreen({
                     chat.user1_id === user.id ? "user2_unread_count" : "user1_unread_count";
                 const currentCount =
                     chat.user1_id === user.id
-                        ? chat.user2_unread_count
-                        : chat.user1_unread_count;
+                        ? (chat.user2_unread_count as number)
+                        : (chat.user1_unread_count as number);
 
                 await supabase
                     .from("chats")

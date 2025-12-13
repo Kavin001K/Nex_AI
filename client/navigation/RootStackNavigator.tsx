@@ -24,6 +24,9 @@ import NotificationsScreen from "@/screens/NotificationsScreen";
 import SettingsScreen from "@/screens/SettingsScreen";
 import NetworkTreeScreen from "@/screens/NetworkTreeScreen";
 import EditProfileScreen from "@/screens/EditProfileScreen";
+import HelpCenterScreen from "@/screens/HelpCenterScreen";
+import PrivacyPolicyScreen from "@/screens/PrivacyPolicyScreen";
+import AppTourScreen from "@/screens/AppTourScreen";
 
 export type RootStackParamList = {
   Onboarding: undefined;
@@ -42,6 +45,10 @@ export type RootStackParamList = {
   Settings: undefined;
   EditProfile: undefined;
   NetworkTree: undefined;
+  HelpCenter: undefined;
+  PrivacyPolicy: undefined;
+  TermsOfService: undefined;
+  AppTour: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -200,6 +207,21 @@ function AuthenticatedNavigator() {
       <Stack.Screen
         name="NetworkTree"
         component={NetworkTreeScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="HelpCenter"
+        component={HelpCenterScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="PrivacyPolicy"
+        component={PrivacyPolicyScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="AppTour"
+        component={AppTourScreen}
         options={{ headerShown: false }}
       />
     </Stack.Navigator>

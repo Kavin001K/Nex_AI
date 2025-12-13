@@ -384,14 +384,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                             "Help Center",
                             "Get help and FAQs",
                             undefined,
-                            () => { }
+                            () => navigation.navigate("HelpCenter")
                         )}
                         {renderSettingItem(
                             <Shield size={20} color="#22c55e" />,
                             "Privacy Policy",
                             undefined,
                             undefined,
-                            () => { }
+                            () => navigation.navigate("PrivacyPolicy")
                         )}
                     </View>
                 </Animated.View>
