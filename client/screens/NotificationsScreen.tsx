@@ -165,7 +165,11 @@ export default function NotificationsScreen({
     const handleNotificationPress = (notification: Notification) => {
         markAsRead(notification.id);
 
-        if (notification.related_user_id) {
+        // Handle different notification types
+        if (notification.type === "system" || notification.title.includes("Welcome")) {
+            // Welcome notification - show app tour
+            navigation.navigate("AppTour");
+        } else if (notification.related_user_id) {
             navigation.navigate("ConnectionDetail", { id: notification.related_user_id });
         } else if (notification.related_event_id) {
             navigation.navigate("Events");
