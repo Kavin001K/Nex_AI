@@ -55,6 +55,7 @@ import {
     Camera,
     Edit3,
     MoreVertical,
+    Settings,
 } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 
@@ -994,6 +995,76 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                 </Animated.View>
             )}
 
+            {/* Bottom Bar for Registered Users - Show Event Pass */}
+            {isRegistered && !isStaff && (
+                <Animated.View
+                    entering={FadeInUp}
+                    style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
+                >
+                    <BlurView intensity={80} tint="dark" style={styles.bottomBarBlur}>
+                        <View style={styles.bottomBarContent}>
+                            <View style={styles.bottomBarInfo}>
+                                <ThemedText style={styles.registeredText}>✓ You're Registered!</ThemedText>
+                                <ThemedText style={styles.freeText}>
+                                    {myRegistration?.entry_pass || "Pass Ready"}
+                                </ThemedText>
+                            </View>
+                            <Pressable
+                                onPress={() => {
+                                    triggerHaptic("success");
+                                    setShowQRModal(true);
+                                }}
+                                style={styles.eventPassButton}
+                            >
+                                <LinearGradient
+                                    colors={["#22c55e", "#16a34a"]}
+                                    style={styles.registerButtonGradient}
+                                >
+                                    <Ticket size={20} color="#FFFFFF" />
+                                    <ThemedText style={styles.registerButtonText}>Event Pass</ThemedText>
+                                </LinearGradient>
+                            </Pressable>
+                        </View>
+                    </BlurView>
+                </Animated.View>
+            )}
+
+            {/* Bottom Bar for Staff - Event Management */}
+            {isStaff && (
+                <Animated.View
+                    entering={FadeInUp}
+                    style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
+                >
+                    <BlurView intensity={80} tint="dark" style={styles.bottomBarBlur}>
+                        <View style={styles.bottomBarContent}>
+                            <View style={styles.bottomBarInfo}>
+                                <ThemedText style={styles.staffRoleText}>
+                                    {myRole === "chairman" ? "👑 Chairman" :
+                                        myRole === "coordinator" ? "🎯 Coordinator" :
+                                            myRole === "organizer" ? "📋 Organizer" : "🙋 Volunteer"}
+                                </ThemedText>
+                                <ThemedText style={styles.freeText}>{stats?.registered || 0} registered</ThemedText>
+                            </View>
+                            <Pressable
+                                onPress={() => {
+                                    triggerHaptic();
+                                    navigation.navigate("EventManagement", { eventId: event.id, role: myRole });
+                                }}
+                                style={styles.manageButton}
+                            >
+                                <LinearGradient
+                                    colors={["#f59e0b", "#d97706"]}
+                                    style={styles.registerButtonGradient}
+                                >
+                                    <Settings size={20} color="#FFFFFF" />
+                                    <ThemedText style={styles.registerButtonText}>Manage</ThemedText>
+                                </LinearGradient>
+                            </Pressable>
+                        </View>
+                    </BlurView>
+                </Animated.View>
+            )}
+
             {/* QR Code Modal */}
             <Modal
                 visible={showQRModal}
@@ -1595,6 +1666,34 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: "700",
         color: "#FFFFFF",
+    },
+    registeredText: {
+        fontSize: 14,
+        color: "#22c55e",
+        fontWeight: "700",
+    },
+    eventPassButton: {
+        borderRadius: 14,
+        overflow: "hidden",
+        shadowColor: "#22c55e",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 8,
+    },
+    staffRoleText: {
+        fontSize: 14,
+        color: "#f59e0b",
+        fontWeight: "700",
+    },
+    manageButton: {
+        borderRadius: 14,
+        overflow: "hidden",
+        shadowColor: "#f59e0b",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 8,
     },
     qrModal: {
         flex: 1,

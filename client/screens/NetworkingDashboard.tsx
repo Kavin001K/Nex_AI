@@ -871,37 +871,38 @@ const styles = StyleSheet.create({
     },
     cardInfo: {
         flex: 1,
-        marginLeft: 18,
+        marginLeft: 22,
     },
     cardName: {
-        fontSize: 24,
-        fontWeight: "700",
+        fontSize: 26,
+        fontWeight: "800",
         color: "#FFFFFF",
         letterSpacing: -0.5,
     },
     cardHeadline: {
-        fontSize: 15,
+        fontSize: 16,
         color: "#d1d5db",
-        marginTop: 4,
+        marginTop: 6,
+        fontWeight: "500",
     },
     cardDetails: {
-        marginTop: 10,
-        gap: 4,
+        marginTop: 14,
+        gap: 6,
     },
     cardDetailItem: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
+        gap: 8,
     },
     cardDetailText: {
-        fontSize: 13,
+        fontSize: 14,
         color: "#9ca3af",
         flex: 1,
     },
     cardFooter: {
         borderTopWidth: 1,
-        borderTopColor: "rgba(255, 255, 255, 0.1)",
-        paddingTop: 16,
+        borderTopColor: "rgba(255, 255, 255, 0.12)",
+        paddingTop: 18,
     },
     statsRow: {
         flexDirection: "row",
@@ -911,12 +912,12 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     statNumber: {
-        fontSize: 24,
-        fontWeight: "700",
+        fontSize: 28,
+        fontWeight: "800",
         color: "#FFFFFF",
     },
     statLabel: {
-        fontSize: 12,
+        fontSize: 13,
         color: "#6b7280",
     },
     footerDivider: {

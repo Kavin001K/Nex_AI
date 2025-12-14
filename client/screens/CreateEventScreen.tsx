@@ -250,19 +250,35 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
             // Upload cover image if exists
             let coverImageUrl = null;
             if (formData.cover_image) {
-                const fileName = `${user.id}/${Date.now()}_cover.jpg`;
-                const response = await fetch(formData.cover_image);
-                const blob = await response.blob();
+                console.log("Uploading cover image...");
+                const fileName = `events/${user.id}/${Date.now()}_cover.jpg`;
 
-                const { data: uploadData, error: uploadError } = await supabase.storage
-                    .from("event-images")
-                    .upload(fileName, blob, { contentType: "image/jpeg" });
+                try {
+                    const response = await fetch(formData.cover_image);
+                    const blob = await response.blob();
 
-                if (!uploadError && uploadData) {
-                    const { data: urlData } = supabase.storage
+                    // Convert to ArrayBuffer for better compatibility
+                    const arrayBuffer = await new Response(blob).arrayBuffer();
+
+                    const { data: uploadData, error: uploadError } = await supabase.storage
                         .from("event-images")
-                        .getPublicUrl(fileName);
-                    coverImageUrl = urlData.publicUrl;
+                        .upload(fileName, arrayBuffer, {
+                            contentType: "image/jpeg",
+                            upsert: true
+                        });
+
+                    if (uploadError) {
+                        console.log("Upload error:", uploadError);
+                        Alert.alert("Image Upload Warning", "Could not upload cover image, but event will still be created.");
+                    } else if (uploadData) {
+                        const { data: urlData } = supabase.storage
+                            .from("event-images")
+                            .getPublicUrl(fileName);
+                        coverImageUrl = urlData.publicUrl;
+                        console.log("Cover image uploaded:", coverImageUrl);
+                    }
+                } catch (imgErr) {
+                    console.log("Image upload catch error:", imgErr);
                 }
             }
 
