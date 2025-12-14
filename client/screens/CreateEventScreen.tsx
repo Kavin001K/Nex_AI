@@ -1,0 +1,1313 @@
+import React, { useState } from "react";
+import {
+    StyleSheet,
+    View,
+    Pressable,
+    ScrollView,
+    TextInput,
+    Platform,
+    Alert,
+    Image,
+    KeyboardAvoidingView,
+    ActivityIndicator,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
+import * as ImagePicker from "expo-image-picker";
+import DateTimePicker from "@react-native-community/datetimepicker";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+    ArrowLeft,
+    Calendar,
+    Clock,
+    MapPin,
+    Users,
+    Image as ImageIcon,
+    Link,
+    Globe,
+    Lock,
+    Check,
+    X,
+    Video,
+    Building2,
+    Info,
+} from "lucide-react-native";
+
+import { ThemedText } from "@/components/ThemedText";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/hooks/useAuth";
+
+interface EventFormData {
+    title: string;
+    description: string;
+    cover_image: string | null;
+    event_type: "in_person" | "virtual" | "hybrid";
+    category: string;
+    start_date: Date;
+    end_date: Date;
+    venue_name: string;
+    address: string;
+    city: string;
+    country: string;
+    virtual_link: string;
+    max_attendees: string;
+    is_public: boolean;
+    registration_deadline: Date | null;
+}
+
+interface GalleryImage {
+    uri: string;
+    type: "poster" | "gallery" | "previous_photo";
+}
+
+const CATEGORIES = [
+    "Networking",
+    "Workshop",
+    "Conference",
+    "Meetup",
+    "Seminar",
+    "Hackathon",
+    "Social",
+    "Other",
+];
+
+export default function CreateEventScreen({ navigation, route }: { navigation: any; route?: any }) {
+    const insets = useSafeAreaInsets();
+    const { user } = useAuth();
+
+    // Edit mode params
+    const editMode = route?.params?.editMode || false;
+    const eventId = route?.params?.eventId;
+    const eventData = route?.params?.eventData;
+
+    const [isSubmitting, setIsSubmitting] = useState(false);
+    const [showStartDate, setShowStartDate] = useState(false);
+    const [showStartTime, setShowStartTime] = useState(false);
+    const [showEndDate, setShowEndDate] = useState(false);
+    const [showEndTime, setShowEndTime] = useState(false);
+    const [currentStep, setCurrentStep] = useState(1);
+    const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
+
+    const getInitialFormData = (): EventFormData => {
+        if (editMode && eventData) {
+            return {
+                title: eventData.title || "",
+                description: eventData.description || "",
+                cover_image: eventData.cover_image || null,
+                event_type: eventData.event_type || "in_person",
+                category: eventData.category || "Networking",
+                start_date: new Date(eventData.start_date),
+                end_date: new Date(eventData.end_date),
+                venue_name: eventData.venue_name || "",
+                address: eventData.address || "",
+                city: eventData.city || "",
+                country: eventData.country || "",
+                virtual_link: eventData.virtual_link || "",
+                max_attendees: eventData.max_attendees?.toString() || "",
+                is_public: eventData.is_public !== false,
+                registration_deadline: eventData.registration_deadline ? new Date(eventData.registration_deadline) : null,
+            };
+        }
+        return {
+            title: "",
+            description: "",
+            cover_image: null,
+            event_type: "in_person",
+            category: "Networking",
+            start_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+            end_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000 + 3 * 60 * 60 * 1000),
+            venue_name: "",
+            address: "",
+            city: "",
+            country: "",
+            virtual_link: "",
+            max_attendees: "",
+            is_public: true,
+            registration_deadline: null,
+        };
+    };
+
+    const [formData, setFormData] = useState<EventFormData>(getInitialFormData());
+
+    const triggerHaptic = async () => {
+        if (Platform.OS === "web") return;
+        try {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } catch { }
+    };
+
+    const pickImage = async () => {
+        triggerHaptic();
+        const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ["images"],
+            allowsEditing: true,
+            aspect: [16, 9],
+            quality: 0.8,
+        });
+
+        if (!result.canceled && result.assets[0]) {
+            setFormData(prev => ({ ...prev, cover_image: result.assets[0].uri }));
+        }
+    };
+
+    const pickGalleryImages = async (type: "poster" | "gallery" | "previous_photo") => {
+        triggerHaptic();
+        const result = await ImagePicker.launchImageLibraryAsync({
+            mediaTypes: ["images"],
+            allowsMultipleSelection: true,
+            selectionLimit: 10,
+            quality: 0.7,
+        });
+
+        if (!result.canceled && result.assets.length > 0) {
+            const newImages: GalleryImage[] = result.assets.map(asset => ({
+                uri: asset.uri,
+                type: type,
+            }));
+            setGalleryImages(prev => [...prev, ...newImages]);
+        }
+    };
+
+    const removeGalleryImage = (uri: string) => {
+        triggerHaptic();
+        setGalleryImages(prev => prev.filter(img => img.uri !== uri));
+    };
+
+    const updateField = (field: keyof EventFormData, value: any) => {
+        setFormData(prev => ({ ...prev, [field]: value }));
+    };
+
+    const formatDate = (date: Date) => {
+        return date.toLocaleDateString("en-US", {
+            weekday: "short",
+            month: "short",
+            day: "numeric",
+            year: "numeric",
+        });
+    };
+
+    const formatTime = (date: Date) => {
+        return date.toLocaleTimeString("en-US", {
+            hour: "2-digit",
+            minute: "2-digit",
+        });
+    };
+
+    const validateStep = (step: number): boolean => {
+        switch (step) {
+            case 1:
+                if (!formData.title.trim()) {
+                    Alert.alert("Required", "Please enter an event title");
+                    return false;
+                }
+                if (!formData.description.trim()) {
+                    Alert.alert("Required", "Please add a description");
+                    return false;
+                }
+                return true;
+            case 2:
+                if (formData.start_date >= formData.end_date) {
+                    Alert.alert("Invalid", "End time must be after start time");
+                    return false;
+                }
+                return true;
+            case 3:
+                if (formData.event_type !== "virtual" && !formData.city.trim()) {
+                    Alert.alert("Required", "Please enter the city");
+                    return false;
+                }
+                if (formData.event_type !== "in_person" && !formData.virtual_link.trim()) {
+                    Alert.alert("Required", "Please enter the virtual meeting link");
+                    return false;
+                }
+                return true;
+            default:
+                return true;
+        }
+    };
+
+    const nextStep = () => {
+        if (validateStep(currentStep)) {
+            triggerHaptic();
+            setCurrentStep(prev => Math.min(prev + 1, 5));
+        }
+    };
+
+    const prevStep = () => {
+        triggerHaptic();
+        setCurrentStep(prev => Math.max(prev - 1, 1));
+    };
+
+    const handleSubmit = async () => {
+        if (!user) return;
+        if (!validateStep(currentStep)) return;
+
+        setIsSubmitting(true);
+        triggerHaptic();
+
+        try {
+            // Upload cover image if exists
+            let coverImageUrl = null;
+            if (formData.cover_image) {
+                const fileName = `${user.id}/${Date.now()}_cover.jpg`;
+                const response = await fetch(formData.cover_image);
+                const blob = await response.blob();
+
+                const { data: uploadData, error: uploadError } = await supabase.storage
+                    .from("event-images")
+                    .upload(fileName, blob, { contentType: "image/jpeg" });
+
+                if (!uploadError && uploadData) {
+                    const { data: urlData } = supabase.storage
+                        .from("event-images")
+                        .getPublicUrl(fileName);
+                    coverImageUrl = urlData.publicUrl;
+                }
+            }
+
+            // Create or update event based on mode
+            let eventDataResult: any;
+
+            if (editMode && eventId) {
+                // UPDATE existing event
+                const { data: updatedEvent, error: updateError } = await supabase
+                    .from("events")
+                    .update({
+                        title: formData.title.trim(),
+                        description: formData.description.trim(),
+                        cover_image_url: coverImageUrl || eventData?.cover_image_url,
+                        event_type: formData.event_type,
+                        category: formData.category,
+                        start_date: formData.start_date.toISOString(),
+                        end_date: formData.end_date.toISOString(),
+                        venue_name: formData.venue_name.trim() || null,
+                        address: formData.address.trim() || null,
+                        city: formData.city.trim() || null,
+                        country: formData.country.trim() || null,
+                        virtual_link: formData.virtual_link.trim() || null,
+                        max_attendees: formData.max_attendees ? parseInt(formData.max_attendees) : null,
+                        is_public: formData.is_public,
+                    })
+                    .eq("id", eventId)
+                    .select()
+                    .single();
+
+                if (updateError) throw updateError;
+                eventDataResult = updatedEvent;
+            } else {
+                // CREATE new event
+                const { data: newEvent, error: eventError } = await supabase
+                    .from("events")
+                    .insert({
+                        organizer_id: user.id,
+                        title: formData.title.trim(),
+                        description: formData.description.trim(),
+                        cover_image_url: coverImageUrl,
+                        event_type: formData.event_type,
+                        category: formData.category,
+                        start_date: formData.start_date.toISOString(),
+                        end_date: formData.end_date.toISOString(),
+                        venue_name: formData.venue_name.trim() || null,
+                        address: formData.address.trim() || null,
+                        city: formData.city.trim() || null,
+                        country: formData.country.trim() || null,
+                        virtual_link: formData.virtual_link.trim() || null,
+                        max_attendees: formData.max_attendees ? parseInt(formData.max_attendees) : null,
+                        is_public: formData.is_public,
+                        current_attendees: 0,
+                    })
+                    .select()
+                    .single();
+
+                if (eventError) throw eventError;
+                eventDataResult = newEvent;
+
+                // Assign creator as chairman (only for new events)
+                await supabase.from("event_roles").insert({
+                    event_id: eventDataResult.id,
+                    user_id: user.id,
+                    role: "chairman",
+                    assigned_by: user.id,
+                });
+            }
+
+            // Upload gallery images (for both create and edit)
+            if (galleryImages.length > 0) {
+                for (let i = 0; i < galleryImages.length; i++) {
+                    const img = galleryImages[i];
+                    const fileName = `${user.id}/${eventDataResult.id}/${Date.now()}_${i}.jpg`;
+
+                    try {
+                        const response = await fetch(img.uri);
+                        const blob = await response.blob();
+
+                        const { data: uploadData } = await supabase.storage
+                            .from("event-images")
+                            .upload(fileName, blob, { contentType: "image/jpeg" });
+
+                        if (uploadData) {
+                            const { data: urlData } = supabase.storage
+                                .from("event-images")
+                                .getPublicUrl(fileName);
+
+                            // Add to event_media
+                            await supabase.rpc("add_event_media", {
+                                p_event_id: eventDataResult.id,
+                                p_media_url: urlData.publicUrl,
+                                p_media_type: img.type,
+                                p_title: null,
+                                p_description: null,
+                                p_thumbnail_url: null,
+                                p_duration_seconds: null,
+                                p_is_featured: i === 0
+                            });
+                        }
+                    } catch (uploadErr) {
+                        console.log("Gallery upload error:", uploadErr);
+                    }
+                }
+            }
+
+            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Alert.alert(
+                editMode ? "Event Updated! ✨" : "Event Created! 🎉",
+                editMode
+                    ? "Your changes have been saved."
+                    : `Your event has been created${galleryImages.length > 0 ? ` with ${galleryImages.length} photos` : ""}.`,
+                [{ text: "View Event", onPress: () => navigation.replace("EventDetail", { eventId: eventDataResult.id }) }]
+            );
+        } catch (e: any) {
+            console.log(`${editMode ? "Update" : "Create"} event error:`, e);
+            Alert.alert("Error", e.message || `Could not ${editMode ? "update" : "create"} event`);
+        } finally {
+            setIsSubmitting(false);
+        }
+    };
+
+    const renderStep1 = () => (
+        <Animated.View entering={FadeInDown}>
+            <ThemedText style={styles.stepTitle}>Basic Information</ThemedText>
+
+            {/* Cover Image */}
+            <Pressable onPress={pickImage} style={styles.coverPicker}>
+                {formData.cover_image ? (
+                    <Image source={{ uri: formData.cover_image }} style={styles.coverPreview} />
+                ) : (
+                    <View style={styles.coverPlaceholder}>
+                        <ImageIcon size={40} color="#6366f1" />
+                        <ThemedText style={styles.coverText}>Add Cover Image</ThemedText>
+                        <ThemedText style={styles.coverHint}>16:9 ratio recommended</ThemedText>
+                    </View>
+                )}
+            </Pressable>
+
+            {/* Title */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Event Title *</ThemedText>
+                <TextInput
+                    style={styles.input}
+                    placeholder="Give your event a catchy name"
+                    placeholderTextColor="#6b7280"
+                    value={formData.title}
+                    onChangeText={(v) => updateField("title", v)}
+                    maxLength={100}
+                />
+            </View>
+
+            {/* Description */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Description *</ThemedText>
+                <TextInput
+                    style={[styles.input, styles.textArea]}
+                    placeholder="Tell people what your event is about..."
+                    placeholderTextColor="#6b7280"
+                    value={formData.description}
+                    onChangeText={(v) => updateField("description", v)}
+                    multiline
+                    numberOfLines={4}
+                    maxLength={1000}
+                />
+            </View>
+
+            {/* Category */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Category</ThemedText>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                    <View style={styles.categoryRow}>
+                        {CATEGORIES.map((cat) => (
+                            <Pressable
+                                key={cat}
+                                onPress={() => { triggerHaptic(); updateField("category", cat); }}
+                                style={[
+                                    styles.categoryChip,
+                                    formData.category === cat && styles.categoryChipActive,
+                                ]}
+                            >
+                                <ThemedText style={[
+                                    styles.categoryText,
+                                    formData.category === cat && styles.categoryTextActive,
+                                ]}>
+                                    {cat}
+                                </ThemedText>
+                            </Pressable>
+                        ))}
+                    </View>
+                </ScrollView>
+            </View>
+        </Animated.View>
+    );
+
+    const renderStep2 = () => (
+        <Animated.View entering={FadeInDown}>
+            <ThemedText style={styles.stepTitle}>Date & Time</ThemedText>
+
+            {/* Event Type */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Event Type</ThemedText>
+                <View style={styles.eventTypeRow}>
+                    {[
+                        { key: "in_person", label: "In Person", icon: Building2 },
+                        { key: "virtual", label: "Virtual", icon: Video },
+                        { key: "hybrid", label: "Hybrid", icon: Globe },
+                    ].map((type) => (
+                        <Pressable
+                            key={type.key}
+                            onPress={() => { triggerHaptic(); updateField("event_type", type.key); }}
+                            style={[
+                                styles.eventTypeOption,
+                                formData.event_type === type.key && styles.eventTypeActive,
+                            ]}
+                        >
+                            <type.icon
+                                size={20}
+                                color={formData.event_type === type.key ? "#FFFFFF" : "#6b7280"}
+                            />
+                            <ThemedText style={[
+                                styles.eventTypeText,
+                                formData.event_type === type.key && styles.eventTypeTextActive,
+                            ]}>
+                                {type.label}
+                            </ThemedText>
+                        </Pressable>
+                    ))}
+                </View>
+            </View>
+
+            {/* Start Date/Time */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Starts</ThemedText>
+                <View style={styles.dateTimeRow}>
+                    <Pressable
+                        style={styles.dateButton}
+                        onPress={() => setShowStartDate(true)}
+                    >
+                        <Calendar size={18} color="#6366f1" />
+                        <ThemedText style={styles.dateButtonText}>
+                            {formatDate(formData.start_date)}
+                        </ThemedText>
+                    </Pressable>
+                    <Pressable
+                        style={styles.timeButton}
+                        onPress={() => setShowStartTime(true)}
+                    >
+                        <Clock size={18} color="#a855f7" />
+                        <ThemedText style={styles.dateButtonText}>
+                            {formatTime(formData.start_date)}
+                        </ThemedText>
+                    </Pressable>
+                </View>
+            </View>
+
+            {/* End Date/Time */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Ends</ThemedText>
+                <View style={styles.dateTimeRow}>
+                    <Pressable
+                        style={styles.dateButton}
+                        onPress={() => setShowEndDate(true)}
+                    >
+                        <Calendar size={18} color="#6366f1" />
+                        <ThemedText style={styles.dateButtonText}>
+                            {formatDate(formData.end_date)}
+                        </ThemedText>
+                    </Pressable>
+                    <Pressable
+                        style={styles.timeButton}
+                        onPress={() => setShowEndTime(true)}
+                    >
+                        <Clock size={18} color="#a855f7" />
+                        <ThemedText style={styles.dateButtonText}>
+                            {formatTime(formData.end_date)}
+                        </ThemedText>
+                    </Pressable>
+                </View>
+            </View>
+
+            {/* Date Pickers */}
+            {showStartDate && (
+                <DateTimePicker
+                    value={formData.start_date}
+                    mode="date"
+                    display="spinner"
+                    onChange={(e, date) => {
+                        setShowStartDate(false);
+                        if (date) updateField("start_date", date);
+                    }}
+                    minimumDate={new Date()}
+                />
+            )}
+            {showStartTime && (
+                <DateTimePicker
+                    value={formData.start_date}
+                    mode="time"
+                    display="spinner"
+                    onChange={(e, date) => {
+                        setShowStartTime(false);
+                        if (date) updateField("start_date", date);
+                    }}
+                />
+            )}
+            {showEndDate && (
+                <DateTimePicker
+                    value={formData.end_date}
+                    mode="date"
+                    display="spinner"
+                    onChange={(e, date) => {
+                        setShowEndDate(false);
+                        if (date) updateField("end_date", date);
+                    }}
+                    minimumDate={formData.start_date}
+                />
+            )}
+            {showEndTime && (
+                <DateTimePicker
+                    value={formData.end_date}
+                    mode="time"
+                    display="spinner"
+                    onChange={(e, date) => {
+                        setShowEndTime(false);
+                        if (date) updateField("end_date", date);
+                    }}
+                />
+            )}
+        </Animated.View>
+    );
+
+    const renderStep3 = () => (
+        <Animated.View entering={FadeInDown}>
+            <ThemedText style={styles.stepTitle}>Location</ThemedText>
+
+            {formData.event_type !== "virtual" && (
+                <>
+                    <View style={styles.inputGroup}>
+                        <ThemedText style={styles.label}>Venue Name</ThemedText>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="e.g., Convention Center Hall A"
+                            placeholderTextColor="#6b7280"
+                            value={formData.venue_name}
+                            onChangeText={(v) => updateField("venue_name", v)}
+                        />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                        <ThemedText style={styles.label}>Address</ThemedText>
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Street address"
+                            placeholderTextColor="#6b7280"
+                            value={formData.address}
+                            onChangeText={(v) => updateField("address", v)}
+                        />
+                    </View>
+
+                    <View style={styles.rowInputs}>
+                        <View style={[styles.inputGroup, { flex: 1, marginRight: 8 }]}>
+                            <ThemedText style={styles.label}>City *</ThemedText>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="City"
+                                placeholderTextColor="#6b7280"
+                                value={formData.city}
+                                onChangeText={(v) => updateField("city", v)}
+                            />
+                        </View>
+                        <View style={[styles.inputGroup, { flex: 1, marginLeft: 8 }]}>
+                            <ThemedText style={styles.label}>Country</ThemedText>
+                            <TextInput
+                                style={styles.input}
+                                placeholder="Country"
+                                placeholderTextColor="#6b7280"
+                                value={formData.country}
+                                onChangeText={(v) => updateField("country", v)}
+                            />
+                        </View>
+                    </View>
+                </>
+            )}
+
+            {formData.event_type !== "in_person" && (
+                <View style={styles.inputGroup}>
+                    <ThemedText style={styles.label}>Virtual Meeting Link *</ThemedText>
+                    <TextInput
+                        style={styles.input}
+                        placeholder="https://meet.google.com/..."
+                        placeholderTextColor="#6b7280"
+                        value={formData.virtual_link}
+                        onChangeText={(v) => updateField("virtual_link", v)}
+                        autoCapitalize="none"
+                        keyboardType="url"
+                    />
+                </View>
+            )}
+        </Animated.View>
+    );
+
+    const renderStep4 = () => (
+        <Animated.View entering={FadeInDown}>
+            <ThemedText style={styles.stepTitle}>Settings</ThemedText>
+
+            {/* Max Attendees */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Max Attendees (optional)</ThemedText>
+                <TextInput
+                    style={styles.input}
+                    placeholder="Leave empty for unlimited"
+                    placeholderTextColor="#6b7280"
+                    value={formData.max_attendees}
+                    onChangeText={(v) => updateField("max_attendees", v.replace(/[^0-9]/g, ""))}
+                    keyboardType="number-pad"
+                />
+            </View>
+
+            {/* Visibility */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Visibility</ThemedText>
+                <View style={styles.visibilityRow}>
+                    <Pressable
+                        onPress={() => { triggerHaptic(); updateField("is_public", true); }}
+                        style={[styles.visibilityOption, formData.is_public && styles.visibilityActive]}
+                    >
+                        <Globe size={20} color={formData.is_public ? "#FFFFFF" : "#6b7280"} />
+                        <View style={styles.visibilityInfo}>
+                            <ThemedText style={[styles.visibilityTitle, formData.is_public && styles.visibilityTitleActive]}>
+                                Public
+                            </ThemedText>
+                            <ThemedText style={styles.visibilityDesc}>Anyone can find and join</ThemedText>
+                        </View>
+                    </Pressable>
+                    <Pressable
+                        onPress={() => { triggerHaptic(); updateField("is_public", false); }}
+                        style={[styles.visibilityOption, !formData.is_public && styles.visibilityActive]}
+                    >
+                        <Lock size={20} color={!formData.is_public ? "#FFFFFF" : "#6b7280"} />
+                        <View style={styles.visibilityInfo}>
+                            <ThemedText style={[styles.visibilityTitle, !formData.is_public && styles.visibilityTitleActive]}>
+                                Private
+                            </ThemedText>
+                            <ThemedText style={styles.visibilityDesc}>Invite only</ThemedText>
+                        </View>
+                    </Pressable>
+                </View>
+            </View>
+
+            {/* Summary */}
+            <View style={styles.summaryCard}>
+                <ThemedText style={styles.summaryTitle}>Event Summary</ThemedText>
+                <View style={styles.summaryRow}>
+                    <ThemedText style={styles.summaryLabel}>Title</ThemedText>
+                    <ThemedText style={styles.summaryValue}>{formData.title || "-"}</ThemedText>
+                </View>
+                <View style={styles.summaryRow}>
+                    <ThemedText style={styles.summaryLabel}>Type</ThemedText>
+                    <ThemedText style={styles.summaryValue}>{formData.event_type.replace("_", " ")}</ThemedText>
+                </View>
+                <View style={styles.summaryRow}>
+                    <ThemedText style={styles.summaryLabel}>Date</ThemedText>
+                    <ThemedText style={styles.summaryValue}>{formatDate(formData.start_date)}</ThemedText>
+                </View>
+                <View style={styles.summaryRow}>
+                    <ThemedText style={styles.summaryLabel}>Location</ThemedText>
+                    <ThemedText style={styles.summaryValue}>
+                        {formData.city || formData.virtual_link || "-"}
+                    </ThemedText>
+                </View>
+            </View>
+        </Animated.View>
+    );
+
+    const renderStep5 = () => (
+        <Animated.View entering={FadeInDown}>
+            <ThemedText style={styles.stepTitle}>Gallery & Media</ThemedText>
+            <ThemedText style={styles.stepSubtitle}>
+                Add posters and photos from previous events to make your event more attractive
+            </ThemedText>
+
+            {/* Event Poster */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Event Posters</ThemedText>
+                <View style={styles.mediaGrid}>
+                    {galleryImages.filter(img => img.type === "poster").map((img, idx) => (
+                        <View key={idx} style={styles.mediaThumb}>
+                            <Image source={{ uri: img.uri }} style={styles.mediaImage} />
+                            <Pressable
+                                style={styles.removeButton}
+                                onPress={() => removeGalleryImage(img.uri)}
+                            >
+                                <X size={14} color="#FFFFFF" />
+                            </Pressable>
+                        </View>
+                    ))}
+                    <Pressable
+                        style={styles.addMediaButton}
+                        onPress={() => pickGalleryImages("poster")}
+                    >
+                        <ImageIcon size={24} color="#6366f1" />
+                        <ThemedText style={styles.addMediaText}>Add Poster</ThemedText>
+                    </Pressable>
+                </View>
+            </View>
+
+            {/* Gallery Photos */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Event Gallery</ThemedText>
+                <View style={styles.mediaGrid}>
+                    {galleryImages.filter(img => img.type === "gallery").map((img, idx) => (
+                        <View key={idx} style={styles.mediaThumb}>
+                            <Image source={{ uri: img.uri }} style={styles.mediaImage} />
+                            <Pressable
+                                style={styles.removeButton}
+                                onPress={() => removeGalleryImage(img.uri)}
+                            >
+                                <X size={14} color="#FFFFFF" />
+                            </Pressable>
+                        </View>
+                    ))}
+                    <Pressable
+                        style={styles.addMediaButton}
+                        onPress={() => pickGalleryImages("gallery")}
+                    >
+                        <ImageIcon size={24} color="#6366f1" />
+                        <ThemedText style={styles.addMediaText}>Add Photos</ThemedText>
+                    </Pressable>
+                </View>
+            </View>
+
+            {/* Previous Event Photos */}
+            <View style={styles.inputGroup}>
+                <ThemedText style={styles.label}>Previous Event Photos (Optional)</ThemedText>
+                <ThemedText style={styles.inputHint}>
+                    Share memories from your previous events to build trust
+                </ThemedText>
+                <View style={styles.mediaGrid}>
+                    {galleryImages.filter(img => img.type === "previous_photo").map((img, idx) => (
+                        <View key={idx} style={styles.mediaThumb}>
+                            <Image source={{ uri: img.uri }} style={styles.mediaImage} />
+                            <Pressable
+                                style={styles.removeButton}
+                                onPress={() => removeGalleryImage(img.uri)}
+                            >
+                                <X size={14} color="#FFFFFF" />
+                            </Pressable>
+                        </View>
+                    ))}
+                    <Pressable
+                        style={styles.addMediaButton}
+                        onPress={() => pickGalleryImages("previous_photo")}
+                    >
+                        <ImageIcon size={24} color="#6366f1" />
+                        <ThemedText style={styles.addMediaText}>Add Previous</ThemedText>
+                    </Pressable>
+                </View>
+            </View>
+
+            {/* Media Summary */}
+            <View style={styles.mediaSummary}>
+                <ThemedText style={styles.mediaSummaryText}>
+                    {galleryImages.length === 0
+                        ? "No media added yet"
+                        : `${galleryImages.length} photo${galleryImages.length > 1 ? "s" : ""} ready to upload`
+                    }
+                </ThemedText>
+            </View>
+        </Animated.View>
+    );
+
+    return (
+        <KeyboardAvoidingView
+            style={styles.container}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+            <LinearGradient
+                colors={["#0f172a", "#050505", "#050505"]}
+                style={StyleSheet.absoluteFill}
+            />
+
+            {/* Header */}
+            <Animated.View
+                entering={FadeIn}
+                style={[styles.header, { paddingTop: insets.top + 8 }]}
+            >
+                <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <X size={24} color="#FFFFFF" />
+                </Pressable>
+                <ThemedText style={styles.headerTitle}>{editMode ? "Edit Event" : "Create Event"}</ThemedText>
+                <View style={{ width: 44 }} />
+            </Animated.View>
+
+            {/* Progress Indicator */}
+            <View style={styles.progressContainer}>
+                {[1, 2, 3, 4, 5].map((step) => (
+                    <View key={step} style={styles.progressStep}>
+                        <View style={[
+                            styles.progressDot,
+                            currentStep >= step && styles.progressDotActive,
+                            currentStep === step && styles.progressDotCurrent,
+                        ]}>
+                            {currentStep > step && <Check size={12} color="#FFFFFF" />}
+                        </View>
+                        {step < 5 && (
+                            <View style={[
+                                styles.progressLine,
+                                currentStep > step && styles.progressLineActive,
+                            ]} />
+                        )}
+                    </View>
+                ))}
+            </View>
+
+            {/* Form Content */}
+            <ScrollView
+                style={styles.scrollView}
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+            >
+                {currentStep === 1 && renderStep1()}
+                {currentStep === 2 && renderStep2()}
+                {currentStep === 3 && renderStep3()}
+                {currentStep === 4 && renderStep4()}
+                {currentStep === 5 && renderStep5()}
+            </ScrollView>
+
+            {/* Bottom Buttons */}
+            <Animated.View
+                entering={FadeIn}
+                style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
+            >
+                {currentStep > 1 && (
+                    <Pressable onPress={prevStep} style={styles.secondaryButton}>
+                        <ThemedText style={styles.secondaryButtonText}>Back</ThemedText>
+                    </Pressable>
+                )}
+
+                {currentStep < 5 ? (
+                    <Pressable onPress={nextStep} style={styles.primaryButton}>
+                        <LinearGradient
+                            colors={["#6366f1", "#a855f7"]}
+                            style={styles.primaryButtonGradient}
+                        >
+                            <ThemedText style={styles.primaryButtonText}>
+                                {currentStep === 4 ? "Add Media" : "Next"}
+                            </ThemedText>
+                        </LinearGradient>
+                    </Pressable>
+                ) : (
+                    <Pressable
+                        onPress={handleSubmit}
+                        style={styles.primaryButton}
+                        disabled={isSubmitting}
+                    >
+                        <LinearGradient
+                            colors={["#22c55e", "#16a34a"]}
+                            style={styles.primaryButtonGradient}
+                        >
+                            {isSubmitting ? (
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                                <ThemedText style={styles.primaryButtonText}>{editMode ? "Save Changes" : "Create Event"}</ThemedText>
+                            )}
+                        </LinearGradient>
+                    </Pressable>
+                )}
+            </Animated.View>
+        </KeyboardAvoidingView>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: "#050505",
+    },
+    header: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 16,
+        paddingBottom: 12,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    headerTitle: {
+        fontSize: 18,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    progressContainer: {
+        flexDirection: "row",
+        justifyContent: "center",
+        alignItems: "center",
+        paddingHorizontal: 40,
+        paddingVertical: 16,
+    },
+    progressStep: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    progressDot: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    progressDotActive: {
+        backgroundColor: "#6366f1",
+    },
+    progressDotCurrent: {
+        borderWidth: 2,
+        borderColor: "#a855f7",
+    },
+    progressLine: {
+        width: 40,
+        height: 2,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        marginHorizontal: 4,
+    },
+    progressLineActive: {
+        backgroundColor: "#6366f1",
+    },
+    scrollView: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 20,
+        paddingBottom: 100,
+    },
+    stepTitle: {
+        fontSize: 22,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        marginBottom: 24,
+    },
+    coverPicker: {
+        height: 180,
+        borderRadius: 16,
+        overflow: "hidden",
+        marginBottom: 24,
+        borderWidth: 2,
+        borderColor: "rgba(99, 102, 241, 0.3)",
+        borderStyle: "dashed",
+    },
+    coverPreview: {
+        width: "100%",
+        height: "100%",
+    },
+    coverPlaceholder: {
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "rgba(99, 102, 241, 0.1)",
+    },
+    coverText: {
+        fontSize: 16,
+        color: "#6366f1",
+        marginTop: 8,
+        fontWeight: "600",
+    },
+    coverHint: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 4,
+    },
+    inputGroup: {
+        marginBottom: 20,
+    },
+    label: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#9ca3af",
+        marginBottom: 8,
+    },
+    input: {
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderRadius: 12,
+        padding: 16,
+        fontSize: 16,
+        color: "#FFFFFF",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
+    },
+    textArea: {
+        minHeight: 100,
+        textAlignVertical: "top",
+    },
+    categoryRow: {
+        flexDirection: "row",
+        gap: 8,
+    },
+    categoryChip: {
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
+    },
+    categoryChipActive: {
+        backgroundColor: "#6366f1",
+        borderColor: "#6366f1",
+    },
+    categoryText: {
+        fontSize: 14,
+        color: "#9ca3af",
+    },
+    categoryTextActive: {
+        color: "#FFFFFF",
+        fontWeight: "600",
+    },
+    eventTypeRow: {
+        flexDirection: "row",
+        gap: 10,
+    },
+    eventTypeOption: {
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        padding: 14,
+        borderRadius: 12,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
+    },
+    eventTypeActive: {
+        backgroundColor: "#6366f1",
+        borderColor: "#6366f1",
+    },
+    eventTypeText: {
+        fontSize: 13,
+        color: "#9ca3af",
+    },
+    eventTypeTextActive: {
+        color: "#FFFFFF",
+        fontWeight: "600",
+    },
+    dateTimeRow: {
+        flexDirection: "row",
+        gap: 10,
+    },
+    dateButton: {
+        flex: 2,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 10,
+        padding: 14,
+        borderRadius: 12,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
+    },
+    timeButton: {
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        padding: 14,
+        borderRadius: 12,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
+    },
+    dateButtonText: {
+        fontSize: 14,
+        color: "#FFFFFF",
+    },
+    rowInputs: {
+        flexDirection: "row",
+    },
+    visibilityRow: {
+        gap: 10,
+    },
+    visibilityOption: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+        padding: 16,
+        borderRadius: 12,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
+        marginBottom: 10,
+    },
+    visibilityActive: {
+        backgroundColor: "rgba(99, 102, 241, 0.2)",
+        borderColor: "#6366f1",
+    },
+    visibilityInfo: {
+        flex: 1,
+    },
+    visibilityTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#9ca3af",
+    },
+    visibilityTitleActive: {
+        color: "#FFFFFF",
+    },
+    visibilityDesc: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    summaryCard: {
+        backgroundColor: "rgba(34, 197, 94, 0.1)",
+        borderRadius: 16,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: "rgba(34, 197, 94, 0.2)",
+        marginTop: 10,
+    },
+    summaryTitle: {
+        fontSize: 16,
+        fontWeight: "700",
+        color: "#22c55e",
+        marginBottom: 16,
+    },
+    summaryRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        paddingVertical: 8,
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(255, 255, 255, 0.06)",
+    },
+    summaryLabel: {
+        fontSize: 14,
+        color: "#6b7280",
+    },
+    summaryValue: {
+        fontSize: 14,
+        color: "#FFFFFF",
+        fontWeight: "500",
+    },
+    bottomBar: {
+        flexDirection: "row",
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        gap: 12,
+        borderTopWidth: 1,
+        borderTopColor: "rgba(255, 255, 255, 0.06)",
+    },
+    secondaryButton: {
+        flex: 1,
+        paddingVertical: 16,
+        borderRadius: 14,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        alignItems: "center",
+    },
+    secondaryButtonText: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    primaryButton: {
+        flex: 2,
+        borderRadius: 14,
+        overflow: "hidden",
+    },
+    primaryButtonGradient: {
+        paddingVertical: 16,
+        alignItems: "center",
+    },
+    primaryButtonText: {
+        fontSize: 16,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    // Step 5 - Gallery/Media styles
+    stepSubtitle: {
+        fontSize: 14,
+        color: "#6b7280",
+        marginBottom: 20,
+        lineHeight: 20,
+    },
+    inputHint: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginBottom: 12,
+    },
+    mediaGrid: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 10,
+    },
+    mediaThumb: {
+        width: 100,
+        height: 100,
+        borderRadius: 12,
+        overflow: "hidden",
+        position: "relative",
+    },
+    mediaImage: {
+        width: "100%",
+        height: "100%",
+    },
+    removeButton: {
+        position: "absolute",
+        top: 6,
+        right: 6,
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: "rgba(239, 68, 68, 0.9)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    addMediaButton: {
+        width: 100,
+        height: 100,
+        borderRadius: 12,
+        borderWidth: 2,
+        borderColor: "rgba(99, 102, 241, 0.3)",
+        borderStyle: "dashed",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+    },
+    addMediaText: {
+        fontSize: 11,
+        color: "#6366f1",
+        fontWeight: "500",
+    },
+    mediaSummary: {
+        marginTop: 20,
+        padding: 16,
+        backgroundColor: "rgba(99, 102, 241, 0.1)",
+        borderRadius: 12,
+        alignItems: "center",
+    },
+    mediaSummaryText: {
+        fontSize: 14,
+        color: "#a5b4fc",
+    },
+});

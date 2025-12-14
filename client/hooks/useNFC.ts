@@ -1,5 +1,5 @@
 import { useState, useCallback } from "react";
-import { Platform, Alert } from "react-native";
+import { Platform, Alert, Linking } from "react-native";
 import * as Haptics from "expo-haptics";
 
 // NFC Status types
@@ -41,17 +41,20 @@ interface UseNFCReturn {
  * NFC Hook - Stub version for Expo Go
  * 
  * NFC requires a development build with native modules.
- * This stub provides the interface but shows NFC as unavailable.
+ * This stub provides the interface but shows NFC as unavailable in Expo Go.
  * 
  * To enable NFC:
- * 1. Run: npx eas build --profile development --platform ios/android
- * 2. Install react-native-nfc-manager
- * 3. Update this hook to use the native module
+ * 1. Run: npx expo install react-native-nfc-manager
+ * 2. Run: npx eas build --profile development --platform ios/android
+ * 3. Install the development build on your device
  */
 export function useNFC(): UseNFCReturn {
     const [status] = useState<NFCStatus>("not_supported");
     const [error] = useState<string | null>(null);
     const [lastScannedContact] = useState<NFCContactData | null>(null);
+
+    // Check if device could have NFC hardware
+    const deviceHasNFCHardware = Platform.OS === "ios" || Platform.OS === "android";
 
     const triggerHaptic = async () => {
         if (Platform.OS === "web") return;
@@ -62,10 +65,17 @@ export function useNFC(): UseNFCReturn {
 
     const showNotAvailableAlert = () => {
         triggerHaptic();
+        const platformName = Platform.OS === "ios" ? "iPhone" : "Android device";
         Alert.alert(
-            "NFC Requires Dev Build",
-            "NFC is available on your iPhone but requires a development build to work. You're currently using Expo Go which doesn't support native NFC.\n\nPlease use QR code sharing for now, or build the app with:\nnpx eas build --profile development",
-            [{ text: "Use QR Code" }]
+            "NFC Requires Development Build",
+            `Your ${platformName} supports NFC, but it requires a development build to work.\n\nYou're currently using Expo Go which doesn't include native NFC support.\n\n📱 Use QR code sharing instead - it works great!\n\n🔧 Want NFC? Build with:\neas build --profile development`,
+            [
+                { text: "Got It", style: "default" },
+                {
+                    text: "Learn More",
+                    onPress: () => Linking.openURL("https://docs.expo.dev/develop/development-builds/introduction/")
+                }
+            ]
         );
     };
 
@@ -79,7 +89,7 @@ export function useNFC(): UseNFCReturn {
     }, []);
 
     const stopScanning = useCallback(async () => {
-        // No-op
+        // No-op in stub
     }, []);
 
     const writeContactToTag = useCallback(async (_contact: NFCContactData): Promise<boolean> => {
@@ -93,7 +103,8 @@ export function useNFC(): UseNFCReturn {
     }, []);
 
     return {
-        isSupported: false,
+        // Show hardware capability so UI can indicate NFC is possible
+        isSupported: deviceHasNFCHardware,
         isEnabled: false,
         status,
         error,

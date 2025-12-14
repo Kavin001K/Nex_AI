@@ -6,7 +6,6 @@ import {
     Dimensions,
     Platform,
     FlatList,
-    Animated,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -70,7 +69,6 @@ export default function OnboardingScreen({ navigation }: OnboardingScreenProps) 
     const insets = useSafeAreaInsets();
     const [activeIndex, setActiveIndex] = useState(0);
     const flatListRef = useRef<FlatList>(null);
-    const scrollX = useRef(new Animated.Value(0)).current;
 
     const handleNext = async () => {
         triggerHaptic();
@@ -89,7 +87,7 @@ export default function OnboardingScreen({ navigation }: OnboardingScreenProps) 
 
     const completeOnboarding = async () => {
         try {
-            await AsyncStorage.setItem("hasSeenOnboarding", "true");
+            await AsyncStorage.setItem("@nex_onboarding_complete", "true");
         } catch { }
         navigation.replace("Auth");
     };
@@ -111,88 +109,48 @@ export default function OnboardingScreen({ navigation }: OnboardingScreenProps) 
 
     const renderSlide = ({ item, index }: { item: typeof SLIDES[0]; index: number }) => {
         const Icon = item.icon;
-        const inputRange = [
-            (index - 1) * width,
-            index * width,
-            (index + 1) * width,
-        ];
-
-        const scale = scrollX.interpolate({
-            inputRange,
-            outputRange: [0.8, 1, 0.8],
-            extrapolate: "clamp",
-        });
-
-        const opacity = scrollX.interpolate({
-            inputRange,
-            outputRange: [0.5, 1, 0.5],
-            extrapolate: "clamp",
-        });
 
         return (
-            <Animated.View
-                style={[
-                    styles.slide,
-                    { width, opacity, transform: [{ scale }] },
-                ]}
-            >
-                {/* Icon Container */}
-                <View style={styles.iconContainer}>
-                    <LinearGradient
-                        colors={item.gradient as any}
-                        style={styles.iconGradient}
-                    >
-                        <Icon size={60} color="#FFFFFF" strokeWidth={1.5} />
-                    </LinearGradient>
-                    {/* Glow effect */}
-                    <View style={[styles.iconGlow, { backgroundColor: item.gradient[0] + "30" }]} />
-                </View>
+            <View style={[styles.slide, { width }]}>
+                <View style={styles.slideContent}>
+                    {/* Icon Container */}
+                    <View style={styles.iconContainer}>
+                        <LinearGradient
+                            colors={item.gradient as any}
+                            style={styles.iconGradient}
+                        >
+                            <Icon size={60} color="#FFFFFF" strokeWidth={1.5} />
+                        </LinearGradient>
+                        {/* Glow effect */}
+                        <View style={[styles.iconGlow, { backgroundColor: item.gradient[0] + "30" }]} />
+                    </View>
 
-                {/* Text Content */}
-                <View style={styles.textContainer}>
-                    <ThemedText style={styles.title}>{item.title}</ThemedText>
-                    <ThemedText style={styles.subtitle}>{item.subtitle}</ThemedText>
-                    <ThemedText style={styles.description}>{item.description}</ThemedText>
+                    {/* Text Content */}
+                    <View style={styles.textContainer}>
+                        <ThemedText style={styles.title}>{item.title}</ThemedText>
+                        <ThemedText style={styles.subtitle}>{item.subtitle}</ThemedText>
+                        <ThemedText style={styles.description}>{item.description}</ThemedText>
+                    </View>
                 </View>
-            </Animated.View>
+            </View>
         );
     };
 
     const renderPagination = () => (
         <View style={styles.pagination}>
-            {SLIDES.map((_, index) => {
-                const inputRange = [
-                    (index - 1) * width,
-                    index * width,
-                    (index + 1) * width,
-                ];
-
-                const dotWidth = scrollX.interpolate({
-                    inputRange,
-                    outputRange: [10, 28, 10],
-                    extrapolate: "clamp",
-                });
-
-                const dotOpacity = scrollX.interpolate({
-                    inputRange,
-                    outputRange: [0.3, 1, 0.3],
-                    extrapolate: "clamp",
-                });
-
-                return (
-                    <Animated.View
-                        key={index}
-                        style={[
-                            styles.dot,
-                            {
-                                width: dotWidth,
-                                opacity: dotOpacity,
-                                backgroundColor: "#6366f1",
-                            },
-                        ]}
-                    />
-                );
-            })}
+            {SLIDES.map((_, index) => (
+                <View
+                    key={index}
+                    style={[
+                        styles.dot,
+                        {
+                            width: index === activeIndex ? 28 : 10,
+                            opacity: index === activeIndex ? 1 : 0.3,
+                            backgroundColor: "#6366f1",
+                        },
+                    ]}
+                />
+            ))}
         </View>
     );
 
@@ -214,7 +172,7 @@ export default function OnboardingScreen({ navigation }: OnboardingScreenProps) 
             </Pressable>
 
             {/* Slides */}
-            <Animated.FlatList
+            <FlatList
                 ref={flatListRef}
                 data={SLIDES}
                 renderItem={renderSlide}
@@ -222,10 +180,6 @@ export default function OnboardingScreen({ navigation }: OnboardingScreenProps) 
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}
-                onScroll={Animated.event(
-                    [{ nativeEvent: { contentOffset: { x: scrollX } } }],
-                    { useNativeDriver: true }
-                )}
                 scrollEventThrottle={16}
                 onViewableItemsChanged={onViewableItemsChanged}
                 viewabilityConfig={viewabilityConfig}
@@ -281,6 +235,11 @@ const styles = StyleSheet.create({
         fontWeight: "500",
     },
     slide: {
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    slideContent: {
         flex: 1,
         alignItems: "center",
         justifyContent: "center",

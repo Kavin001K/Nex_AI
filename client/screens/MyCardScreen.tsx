@@ -151,9 +151,8 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                 .from("profiles")
                 .select("*")
                 .eq("id", user.id)
-                .single();
+                .maybeSingle(); // Use maybeSingle to avoid error when no profile exists
 
-            if (error) throw error;
             if (data) {
                 setProfile(data);
                 // Load saved theme
@@ -162,6 +161,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                     if (savedTheme) setSelectedTheme(savedTheme);
                 }
             }
+            // Don't log error for missing profile - it's expected for new users
         } catch (e) {
             console.log("Error fetching profile:", e);
         } finally {

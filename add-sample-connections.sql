@@ -19,60 +19,73 @@ BEGIN
     END IF;
 END $$;
 
--- Create sample demo users for testing (replace USER_ID with your actual user id)
--- First, get your user ID from auth.users and substitute it below
+-- ============================================================
+-- NOTE: You cannot insert fake profiles in Supabase!
+-- The profiles table has a foreign key to auth.users.
+-- Sample connections can only be made between REAL users.
+-- ============================================================
 
--- Sample connection profiles - INSERT these if they don't exist
-INSERT INTO profiles (id, full_name, headline, job_title, company_name, city, country, professional_category, avatar_url, connection_count, is_public, is_profile_complete)
-VALUES 
-    ('11111111-1111-1111-1111-111111111111', 'Alex Johnson', 'Product Designer at Google', 'Product Designer', 'Google', 'San Francisco', 'USA', 'employee', 'https://randomuser.me/api/portraits/men/32.jpg', 234, true, true),
-    ('22222222-2222-2222-2222-222222222222', 'Sarah Chen', 'Founder & CEO at TechFlow', 'CEO', 'TechFlow', 'New York', 'USA', 'founder', 'https://randomuser.me/api/portraits/women/44.jpg', 567, true, true),
-    ('33333333-3333-3333-3333-333333333333', 'Raj Patel', 'Senior Software Engineer', 'Senior Engineer', 'Microsoft', 'Seattle', 'USA', 'employee', 'https://randomuser.me/api/portraits/men/67.jpg', 189, true, true),
-    ('44444444-4444-4444-4444-444444444444', 'Emma Wilson', 'Venture Partner at Sequoia', 'Venture Partner', 'Sequoia Capital', 'San Francisco', 'USA', 'investor', 'https://randomuser.me/api/portraits/women/28.jpg', 892, true, true),
-    ('55555555-5555-5555-5555-555555555555', 'Michael Brown', 'Freelance UX Consultant', 'UX Consultant', 'Independent', 'Austin', 'USA', 'freelancer', 'https://randomuser.me/api/portraits/men/22.jpg', 156, true, true)
-ON CONFLICT (id) DO NOTHING;
+-- To test messaging/connections, you need to:
+-- 1. Create multiple real user accounts in your app
+-- 2. Or use the Supabase Dashboard > Authentication to create test users
+-- 3. Then manually connect them using the app's QR/NFC features
 
--- Function to add sample connections for a user
-CREATE OR REPLACE FUNCTION add_sample_connections(user_uuid UUID)
-RETURNS void AS $$
+-- If you want to get existing user IDs to test with:
+-- SELECT id, email FROM auth.users LIMIT 10;
+
+-- Function to connect a user to ALL other real users (for testing)
+-- This creates bi-directional connections between real users only
+CREATE OR REPLACE FUNCTION connect_user_to_others(target_user_uuid UUID)
+RETURNS TABLE(connected_to TEXT, status TEXT) AS $$
 DECLARE
-    sample_ids UUID[] := ARRAY[
-        '11111111-1111-1111-1111-111111111111'::UUID,
-        '22222222-2222-2222-2222-222222222222'::UUID,
-        '33333333-3333-3333-3333-333333333333'::UUID,
-        '44444444-4444-4444-4444-444444444444'::UUID,
-        '55555555-5555-5555-5555-555555555555'::UUID
-    ];
-    sample_id UUID;
+    other_user RECORD;
     strength INT;
 BEGIN
-    FOREACH sample_id IN ARRAY sample_ids
+    FOR other_user IN 
+        SELECT id, full_name FROM profiles 
+        WHERE id != target_user_uuid 
+        AND id IN (SELECT id FROM auth.users) -- Only real users
+        LIMIT 10 -- Limit to prevent too many connections
     LOOP
         -- Random relationship strength between 40 and 90
         strength := 40 + floor(random() * 50)::int;
         
         -- Insert connection if it doesn't exist
         INSERT INTO connections (user_id, connected_user_id, relationship_strength, connected_via, is_favorite)
-        VALUES (user_uuid, sample_id, strength, 'qr_scan', random() > 0.7)
+        VALUES (target_user_uuid, other_user.id, strength, 'qr_scan', random() > 0.7)
         ON CONFLICT DO NOTHING;
         
         -- Insert reverse connection
         INSERT INTO connections (user_id, connected_user_id, relationship_strength, connected_via, is_favorite)
-        VALUES (sample_id, user_uuid, strength, 'qr_scan', false)
+        VALUES (other_user.id, target_user_uuid, strength, 'qr_scan', false)
         ON CONFLICT DO NOTHING;
+        
+        connected_to := other_user.full_name;
+        status := 'Connected';
+        RETURN NEXT;
     END LOOP;
     
     -- Update connection count for the user
     UPDATE profiles 
-    SET connection_count = (SELECT COUNT(*) FROM connections WHERE user_id = user_uuid)
-    WHERE id = user_uuid;
+    SET connection_count = (SELECT COUNT(*) FROM connections WHERE user_id = target_user_uuid)
+    WHERE id = target_user_uuid;
 END;
-$$ LANGUAGE plpgsql;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
 
--- USAGE: Call this function with your user ID to add sample connections
--- Example: SELECT add_sample_connections('YOUR-USER-UUID-HERE');
+-- Grant execute to authenticated users
+GRANT EXECUTE ON FUNCTION connect_user_to_others TO authenticated;
 
--- If you want to add sample connections for ALL users:
--- SELECT add_sample_connections(id) FROM profiles WHERE is_profile_complete = true;
+-- ============================================================
+-- USAGE EXAMPLES:
+-- ============================================================
 
-COMMENT ON FUNCTION add_sample_connections IS 'Adds 5 sample connections for testing the network features';
+-- 1. First, find your user ID:
+--    SELECT id, email, raw_user_meta_data->>'full_name' as name FROM auth.users;
+
+-- 2. Connect yourself to all other users:
+--    SELECT * FROM connect_user_to_others('YOUR-ACTUAL-UUID-HERE');
+
+-- 3. Or connect ALL users to each other (creates a fully connected network):
+--    SELECT connect_user_to_others(id) FROM auth.users;
+
+COMMENT ON FUNCTION connect_user_to_others IS 'Connects a user to all other real users for testing network features';

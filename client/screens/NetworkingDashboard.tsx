@@ -45,6 +45,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import QRCode from "react-native-qrcode-svg";
 
 const { width } = Dimensions.get("window");
 
@@ -191,15 +192,16 @@ export default function NetworkingDashboard({
         if (!user) return;
 
         try {
-            const { data } = await supabase
+            const { data, error } = await supabase
                 .from("profiles")
                 .select("*")
                 .eq("id", user.id)
-                .single();
+                .maybeSingle(); // Use maybeSingle to avoid error when no profile exists
 
             if (data) {
                 setProfile(data);
             }
+            // Don't log error for missing profile - it's expected for new users
         } catch (e) {
             console.log("Error fetching profile:", e);
         }
@@ -432,7 +434,7 @@ export default function NetworkingDashboard({
                     </LinearGradient>
                 </Animated.View>
 
-                {/* Back Side */}
+                {/* Back Side - Real QR Code */}
                 <Animated.View style={[styles.cardFace, styles.cardBackFace, backCardStyle]}>
                     <LinearGradient
                         colors={["#0f0f23", "#16213e", "#1a1a2e"]}
@@ -447,11 +449,20 @@ export default function NetworkingDashboard({
 
                         <View style={styles.qrContainer}>
                             <View style={styles.qrBox}>
-                                <QrCode size={70} color="#6366f1" strokeWidth={1.5} />
+                                {user?.id ? (
+                                    <QRCode
+                                        value={`nex://connect/${user.id}`}
+                                        size={100}
+                                        color="#6366f1"
+                                        backgroundColor="transparent"
+                                    />
+                                ) : (
+                                    <QrCode size={80} color="#6366f1" strokeWidth={1.5} />
+                                )}
                             </View>
                             <ThemedText style={styles.qrTitle}>Scan to Connect</ThemedText>
                             <ThemedText style={styles.qrSubtitle}>
-                                Share your digital card instantly
+                                {profile?.full_name || "Your Digital Card"}
                             </ThemedText>
                         </View>
 
@@ -774,10 +785,15 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
     },
 
-    // Business Card
+    // Business Card - Traditional Premium Style
     businessCardContainer: {
-        height: 200,
+        height: 320,
         marginBottom: 24,
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.25,
+        shadowRadius: 20,
+        elevation: 15,
     },
     cardPressable: {
         flex: 1,
@@ -786,7 +802,7 @@ const styles = StyleSheet.create({
         position: "absolute",
         width: "100%",
         height: "100%",
-        borderRadius: 20,
+        borderRadius: 24,
         overflow: "hidden",
         backfaceVisibility: "hidden",
     },
@@ -795,7 +811,7 @@ const styles = StyleSheet.create({
     },
     cardGradient: {
         flex: 1,
-        padding: 18,
+        padding: 28,
         justifyContent: "space-between",
     },
     cardHeader: {
@@ -808,22 +824,22 @@ const styles = StyleSheet.create({
         alignItems: "center",
     },
     brandDot: {
-        width: 7,
-        height: 7,
-        borderRadius: 4,
+        width: 12,
+        height: 12,
+        borderRadius: 6,
         backgroundColor: "#6366f1",
-        marginRight: 7,
+        marginRight: 10,
     },
     brandText: {
-        fontSize: 12,
+        fontSize: 16,
         fontWeight: "800",
         color: "#6366f1",
-        letterSpacing: 2.5,
+        letterSpacing: 4,
     },
     qrIconSmall: {
-        width: 32,
-        height: 32,
-        borderRadius: 10,
+        width: 44,
+        height: 44,
+        borderRadius: 14,
         backgroundColor: "rgba(99, 102, 241, 0.12)",
         alignItems: "center",
         justifyContent: "center",
@@ -832,60 +848,60 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         alignItems: "center",
         flex: 1,
-        paddingVertical: 4,
+        paddingVertical: 16,
     },
     cardAvatar: {
-        width: 70,
-        height: 70,
-        borderRadius: 35,
-        borderWidth: 2.5,
+        width: 110,
+        height: 110,
+        borderRadius: 55,
+        borderWidth: 4,
         borderColor: "#6366f1",
     },
     cardAvatarPlaceholder: {
-        width: 70,
-        height: 70,
-        borderRadius: 35,
+        width: 110,
+        height: 110,
+        borderRadius: 55,
         alignItems: "center",
         justifyContent: "center",
     },
     cardAvatarText: {
-        fontSize: 28,
+        fontSize: 42,
         fontWeight: "700",
         color: "#FFFFFF",
     },
     cardInfo: {
         flex: 1,
-        marginLeft: 14,
+        marginLeft: 18,
     },
     cardName: {
-        fontSize: 20,
+        fontSize: 24,
         fontWeight: "700",
         color: "#FFFFFF",
-        letterSpacing: -0.3,
+        letterSpacing: -0.5,
     },
     cardHeadline: {
-        fontSize: 13,
+        fontSize: 15,
         color: "#d1d5db",
-        marginTop: 2,
+        marginTop: 4,
     },
     cardDetails: {
-        marginTop: 6,
-        gap: 3,
+        marginTop: 10,
+        gap: 4,
     },
     cardDetailItem: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 5,
+        gap: 6,
     },
     cardDetailText: {
-        fontSize: 11,
+        fontSize: 13,
         color: "#9ca3af",
         flex: 1,
     },
     cardFooter: {
         borderTopWidth: 1,
-        borderTopColor: "rgba(255, 255, 255, 0.08)",
-        paddingTop: 10,
+        borderTopColor: "rgba(255, 255, 255, 0.1)",
+        paddingTop: 16,
     },
     statsRow: {
         flexDirection: "row",
@@ -895,27 +911,31 @@ const styles = StyleSheet.create({
         flex: 1,
     },
     statNumber: {
-        fontSize: 20,
+        fontSize: 24,
         fontWeight: "700",
         color: "#FFFFFF",
     },
     statLabel: {
-        fontSize: 11,
+        fontSize: 12,
         color: "#6b7280",
     },
     footerDivider: {
         width: 1,
-        height: 26,
-        backgroundColor: "rgba(255, 255, 255, 0.1)",
-        marginHorizontal: 14,
+        height: 32,
+        backgroundColor: "rgba(255, 255, 255, 0.15)",
+        marginHorizontal: 18,
     },
     viewCardButton: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 3,
+        gap: 4,
+        backgroundColor: "rgba(99, 102, 241, 0.12)",
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+        borderRadius: 20,
     },
     viewCardText: {
-        fontSize: 13,
+        fontSize: 14,
         fontWeight: "600",
         color: "#6366f1",
     },
@@ -934,25 +954,25 @@ const styles = StyleSheet.create({
         justifyContent: "center",
     },
     qrBox: {
-        width: 110,
-        height: 110,
-        borderRadius: 16,
-        backgroundColor: "rgba(255, 255, 255, 0.04)",
+        width: 140,
+        height: 140,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
         alignItems: "center",
         justifyContent: "center",
-        borderWidth: 1,
-        borderColor: "rgba(99, 102, 241, 0.2)",
+        borderWidth: 2,
+        borderColor: "rgba(99, 102, 241, 0.3)",
     },
     qrTitle: {
-        fontSize: 15,
-        fontWeight: "600",
+        fontSize: 18,
+        fontWeight: "700",
         color: "#FFFFFF",
-        marginTop: 14,
+        marginTop: 16,
     },
     qrSubtitle: {
-        fontSize: 12,
-        color: "#6b7280",
-        marginTop: 3,
+        fontSize: 14,
+        color: "#9ca3af",
+        marginTop: 4,
     },
 
     // Quick Actions

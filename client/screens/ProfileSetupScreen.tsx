@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef } from "react";
 import {
     StyleSheet,
     View,
@@ -10,6 +10,7 @@ import {
     KeyboardAvoidingView,
     Image,
     Alert,
+    Switch,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -23,11 +24,6 @@ import Animated, {
     FadeOut,
     SlideInRight,
     SlideOutLeft,
-    useSharedValue,
-    useAnimatedStyle,
-    withSpring,
-    withTiming,
-    interpolate,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -56,6 +52,8 @@ import {
     MessageCircle,
     Upload,
     Search,
+    Eye,
+    EyeOff,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -126,9 +124,165 @@ interface StepData {
     // Step 6: Resume
     resumeUrl: string | null;
     resumeName: string | null;
+    resumeVisible: boolean;
 }
 
 const TOTAL_STEPS = 6;
+
+// Move these components OUTSIDE to prevent re-creation on every render
+// This fixes the keyboard dismissing issue
+const InputField = ({
+    icon: Icon,
+    placeholder,
+    value,
+    onChangeText,
+    keyboardType = "default",
+    autoCapitalize = "sentences",
+}: {
+    icon: any;
+    placeholder: string;
+    value: string;
+    onChangeText: (text: string) => void;
+    keyboardType?: "default" | "phone-pad" | "email-address" | "url";
+    autoCapitalize?: "none" | "sentences" | "words";
+}) => (
+    <View style={inputStyles.inputContainer}>
+        <Icon size={20} color="#6b7280" style={inputStyles.inputIcon} />
+        <TextInput
+            style={inputStyles.input}
+            placeholder={placeholder}
+            placeholderTextColor="#6b7280"
+            value={value}
+            onChangeText={onChangeText}
+            keyboardType={keyboardType}
+            autoCapitalize={autoCapitalize}
+        />
+    </View>
+);
+
+const SelectionChip = ({
+    label,
+    selected,
+    onPress
+}: {
+    label: string;
+    selected: boolean;
+    onPress: () => void;
+}) => (
+    <Pressable onPress={onPress}>
+        <View
+            style={[
+                inputStyles.chip,
+                selected && inputStyles.chipSelected,
+            ]}
+        >
+            <ThemedText style={[inputStyles.chipText, selected && inputStyles.chipTextSelected]}>
+                {label}
+            </ThemedText>
+            {selected && <Check size={14} color="#FFFFFF" style={{ marginLeft: 4 }} />}
+        </View>
+    </Pressable>
+);
+
+const SelectOption = ({
+    label,
+    selected,
+    onPress,
+}: {
+    label: string;
+    selected: boolean;
+    onPress: () => void;
+}) => (
+    <Pressable onPress={onPress} style={[inputStyles.selectOption, selected && inputStyles.selectOptionSelected]}>
+        <ThemedText style={[inputStyles.selectOptionText, selected && inputStyles.selectOptionTextSelected]}>
+            {label}
+        </ThemedText>
+        {selected && (
+            <View style={inputStyles.selectCheck}>
+                <Check size={14} color="#FFFFFF" />
+            </View>
+        )}
+    </Pressable>
+);
+
+// Styles for the extracted components (using a separate StyleSheet to avoid reference errors)
+const inputStyles = StyleSheet.create({
+    inputContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        borderRadius: 14,
+        marginBottom: 14,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    inputIcon: {
+        marginLeft: 16,
+    },
+    input: {
+        flex: 1,
+        paddingVertical: 16,
+        paddingHorizontal: 12,
+        fontSize: 16,
+        color: "#FFFFFF",
+    },
+    chip: {
+        flexDirection: "row",
+        alignItems: "center",
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.06)",
+        marginRight: 8,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    chipSelected: {
+        backgroundColor: "#6366f1",
+        borderColor: "#6366f1",
+    },
+    chipText: {
+        fontSize: 14,
+        color: "#9ca3af",
+    },
+    chipTextSelected: {
+        color: "#FFFFFF",
+        fontWeight: "500",
+    },
+    selectOption: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingVertical: 14,
+        paddingHorizontal: 16,
+        backgroundColor: "rgba(255, 255, 255, 0.04)",
+        borderRadius: 12,
+        marginBottom: 10,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.06)",
+    },
+    selectOptionSelected: {
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
+        borderColor: "#6366f1",
+    },
+    selectOptionText: {
+        fontSize: 15,
+        color: "#9ca3af",
+    },
+    selectOptionTextSelected: {
+        color: "#FFFFFF",
+        fontWeight: "500",
+    },
+    selectCheck: {
+        width: 22,
+        height: 22,
+        borderRadius: 11,
+        backgroundColor: "#6366f1",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+});
 
 export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenProps) {
     const insets = useSafeAreaInsets();
@@ -162,17 +316,11 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
         website: "",
         resumeUrl: null,
         resumeName: null,
+        resumeVisible: true,
     });
 
-    const progress = useSharedValue(1 / TOTAL_STEPS);
-
-    useEffect(() => {
-        progress.value = withSpring(currentStep / TOTAL_STEPS, { damping: 15 });
-    }, [currentStep]);
-
-    const progressStyle = useAnimatedStyle(() => ({
-        width: `${progress.value * 100}%`,
-    }));
+    // Simple progress calculation - no animation
+    const progressWidth = `${(currentStep / TOTAL_STEPS) * 100}%` as const;
 
     const triggerHaptic = async (type: "light" | "success" | "error" = "light") => {
         if (Platform.OS === "web") return;
@@ -206,7 +354,7 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
     const pickImage = async () => {
         triggerHaptic();
         const result = await ImagePicker.launchImageLibraryAsync({
-            mediaTypes: ImagePicker.MediaTypeOptions.Images,
+            mediaTypes: ["images"],
             allowsEditing: true,
             aspect: [1, 1],
             quality: 0.8,
@@ -272,59 +420,137 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
         }
     };
 
+    // Helper function to upload file to Supabase Storage
+    const uploadFile = async (
+        fileUri: string,
+        bucket: string,
+        fileName: string,
+        contentType: string
+    ): Promise<string | null> => {
+        try {
+            console.log(`📤 Starting ${bucket} upload...`);
+            console.log(`   URI: ${fileUri.substring(0, 50)}...`);
+            console.log(`   File: ${fileName}`);
+
+            // Fetch the file from local URI
+            const response = await fetch(fileUri);
+
+            if (!response.ok) {
+                console.log(`❌ Failed to fetch file: ${response.status}`);
+                return null;
+            }
+
+            const blob = await response.blob();
+            console.log(`   Blob size: ${blob.size} bytes`);
+
+            if (blob.size === 0) {
+                console.log(`❌ Empty blob - file may not exist`);
+                return null;
+            }
+
+            // Convert blob to ArrayBuffer for Supabase
+            const arrayBuffer = await new Response(blob).arrayBuffer();
+
+            // Upload to Supabase storage
+            const { data: uploadData, error: uploadError } = await supabase.storage
+                .from(bucket)
+                .upload(fileName, arrayBuffer, {
+                    contentType,
+                    upsert: true,
+                });
+
+            if (uploadError) {
+                console.log(`❌ ${bucket} upload error:`, JSON.stringify(uploadError));
+                // Check if it's a bucket not found error
+                if (uploadError.message?.includes("Bucket not found") || uploadError.message?.includes("does not exist")) {
+                    console.log(`⚠️ Bucket "${bucket}" may not exist. Please create it in Supabase Dashboard.`);
+                }
+                return null;
+            }
+
+            if (uploadData) {
+                const { data: urlData } = supabase.storage
+                    .from(bucket)
+                    .getPublicUrl(fileName);
+                console.log(`✅ ${bucket} upload successful!`);
+                console.log(`   URL: ${urlData.publicUrl.substring(0, 50)}...`);
+                return urlData.publicUrl;
+            }
+
+            return null;
+        } catch (err: any) {
+            console.log(`❌ ${bucket} upload exception:`, err?.message || err);
+            return null;
+        }
+    };
+
     const saveProfile = async () => {
         if (!user) return;
         setIsLoading(true);
 
         try {
-            // Upload avatar if local
-            let avatarUrl = data.avatarUrl;
-            if (avatarUrl && avatarUrl.startsWith("file://")) {
-                // Upload to Supabase storage
-                const filename = `${user.id}_avatar_${Date.now()}.jpg`;
-                const response = await fetch(avatarUrl);
-                const blob = await response.blob();
-
-                const { data: uploadData, error: uploadError } = await supabase.storage
-                    .from("avatars")
-                    .upload(filename, blob);
-
-                if (!uploadError && uploadData) {
-                    const { data: urlData } = supabase.storage
-                        .from("avatars")
-                        .getPublicUrl(filename);
-                    avatarUrl = urlData.publicUrl;
+            // Upload avatar if local file
+            let avatarUrl: string | null = data.avatarUrl;
+            if (avatarUrl && (avatarUrl.startsWith("file://") || avatarUrl.startsWith("ph://") || avatarUrl.startsWith("content://"))) {
+                console.log("Uploading avatar...");
+                const filename = `${user.id}/avatar_${Date.now()}.jpg`;
+                const uploadedUrl = await uploadFile(avatarUrl, "avatars", filename, "image/jpeg");
+                avatarUrl = uploadedUrl; // null if upload failed
+                if (uploadedUrl) {
+                    console.log("Avatar uploaded successfully:", uploadedUrl);
                 }
             }
 
-            // Save profile to Supabase
+            // Upload resume if local file
+            let resumeUrl: string | null = data.resumeUrl;
+            if (resumeUrl && (resumeUrl.startsWith("file://") || resumeUrl.startsWith("content://"))) {
+                console.log("Uploading resume...");
+                // Determine content type based on file extension
+                const extension = data.resumeName?.split('.').pop()?.toLowerCase() || 'pdf';
+                const contentType = extension === 'pdf'
+                    ? 'application/pdf'
+                    : extension === 'doc'
+                        ? 'application/msword'
+                        : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+                const filename = `${user.id}/resume_${Date.now()}.${extension}`;
+                const uploadedUrl = await uploadFile(resumeUrl, "resumes", filename, contentType);
+                resumeUrl = uploadedUrl; // null if upload failed
+                if (uploadedUrl) {
+                    console.log("Resume uploaded successfully:", uploadedUrl);
+                }
+            }
+
+            // Save profile to Supabase - use only columns that exist in the schema
             const { error } = await supabase
                 .from("profiles")
                 .upsert({
                     id: user.id,
                     full_name: data.fullName,
-                    gender: data.gender,
-                    age_range: data.ageRange,
-                    location: data.location,
-                    phone: data.phone,
-                    whatsapp: data.whatsapp,
                     avatar_url: avatarUrl,
+                    phone: data.phone,
+                    // Location - using city column
+                    city: data.location,
+                    // Professional info
                     job_title: data.jobTitle,
                     company_name: data.company,
                     industry: data.industry,
-                    job_level: data.jobLevel,
-                    years_experience: data.yearsExperience,
-                    education: data.education,
-                    interests: data.interests,
+                    years_of_experience: parseInt(data.yearsExperience) || 0,
+                    headline: data.bio?.substring(0, 120) || `${data.jobTitle} at ${data.company}`,
                     bio: data.bio,
+                    // Skills & Interests
                     skills: [...data.skills, ...data.customSkills],
+                    interests: data.interests,
+                    // Social links
                     linkedin_url: data.linkedin,
                     twitter_url: data.twitter,
                     github_url: data.github,
-                    instagram_url: data.instagram,
                     website_url: data.website,
-                    resume_url: data.resumeUrl,
-                    profile_completed: true,
+                    // Resume
+                    resume_url: resumeUrl,
+                    resume_visible: data.resumeVisible,
+                    // Mark profile as complete
+                    is_profile_complete: true,
                     updated_at: new Date().toISOString(),
                 });
 
@@ -333,14 +559,16 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
             // Also create/update business card
             await supabase.from("business_cards").upsert({
                 user_id: user.id,
-                card_style: "modern",
+                template_id: "modern",
                 primary_color: "#6366f1",
+                secondary_color: "#a855f7",
                 updated_at: new Date().toISOString(),
             });
 
             triggerHaptic("success");
             clearNewSignupFlag();
-            navigation.replace("NetworkingDashboard");
+            // Navigate to AppTour for new users to learn about the app
+            navigation.replace("AppTour");
         } catch (e: any) {
             console.log("Save profile error:", e);
             Alert.alert("Error", "Failed to save profile. Please try again.");
@@ -349,84 +577,6 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
             setIsLoading(false);
         }
     };
-
-    // Render selection chip
-    const SelectionChip = ({
-        label,
-        selected,
-        onPress
-    }: {
-        label: string;
-        selected: boolean;
-        onPress: () => void;
-    }) => (
-        <Pressable onPress={onPress}>
-            <Animated.View
-                entering={FadeIn.duration(200)}
-                style={[
-                    styles.chip,
-                    selected && styles.chipSelected,
-                ]}
-            >
-                <ThemedText style={[styles.chipText, selected && styles.chipTextSelected]}>
-                    {label}
-                </ThemedText>
-                {selected && <Check size={14} color="#FFFFFF" style={{ marginLeft: 4 }} />}
-            </Animated.View>
-        </Pressable>
-    );
-
-    // Render single select option
-    const SelectOption = ({
-        label,
-        selected,
-        onPress,
-    }: {
-        label: string;
-        selected: boolean;
-        onPress: () => void;
-    }) => (
-        <Pressable onPress={onPress} style={[styles.selectOption, selected && styles.selectOptionSelected]}>
-            <ThemedText style={[styles.selectOptionText, selected && styles.selectOptionTextSelected]}>
-                {label}
-            </ThemedText>
-            {selected && (
-                <View style={styles.selectCheck}>
-                    <Check size={14} color="#FFFFFF" />
-                </View>
-            )}
-        </Pressable>
-    );
-
-    // Render input field
-    const InputField = ({
-        icon: Icon,
-        placeholder,
-        value,
-        onChangeText,
-        keyboardType = "default",
-        autoCapitalize = "sentences",
-    }: {
-        icon: any;
-        placeholder: string;
-        value: string;
-        onChangeText: (text: string) => void;
-        keyboardType?: "default" | "phone-pad" | "email-address" | "url";
-        autoCapitalize?: "none" | "sentences" | "words";
-    }) => (
-        <View style={styles.inputContainer}>
-            <Icon size={20} color="#6b7280" style={styles.inputIcon} />
-            <TextInput
-                style={styles.input}
-                placeholder={placeholder}
-                placeholderTextColor="#6b7280"
-                value={value}
-                onChangeText={onChangeText}
-                keyboardType={keyboardType}
-                autoCapitalize={autoCapitalize}
-            />
-        </View>
-    );
 
     // Step 1: Personal Information
     const renderStep1 = () => (
@@ -797,12 +947,45 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
                                 Tap to upload resume
                             </ThemedText>
                             <ThemedText style={styles.resumeFormats}>
-                                PDF, DOC, DOCX (Max 5MB)
+                                PDF, DOC, DOCX (Max 10MB)
                             </ThemedText>
                         </>
                     )}
                 </LinearGradient>
             </Pressable>
+
+            {/* Resume Visibility Toggle */}
+            {data.resumeUrl && (
+                <View style={styles.visibilityToggle}>
+                    <View style={styles.visibilityInfo}>
+                        {data.resumeVisible ? (
+                            <Eye size={20} color="#22c55e" />
+                        ) : (
+                            <EyeOff size={20} color="#6b7280" />
+                        )}
+                        <View style={styles.visibilityText}>
+                            <ThemedText style={styles.visibilityTitle}>
+                                {data.resumeVisible ? "Resume Visible" : "Resume Hidden"}
+                            </ThemedText>
+                            <ThemedText style={styles.visibilitySubtitle}>
+                                {data.resumeVisible
+                                    ? "Visitors can view & download your resume"
+                                    : "Your resume is private"}
+                            </ThemedText>
+                        </View>
+                    </View>
+                    <Switch
+                        value={data.resumeVisible}
+                        onValueChange={(val) => {
+                            triggerHaptic();
+                            updateData("resumeVisible", val);
+                        }}
+                        trackColor={{ false: "#252525", true: "rgba(34, 197, 94, 0.5)" }}
+                        thumbColor={data.resumeVisible ? "#22c55e" : "#757575"}
+                        ios_backgroundColor="#252525"
+                    />
+                </View>
+            )}
 
             <View style={styles.completionCard}>
                 <LinearGradient
@@ -861,14 +1044,14 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
 
                     {/* Progress Bar */}
                     <View style={styles.progressBar}>
-                        <Animated.View style={[styles.progressFill, progressStyle]}>
+                        <View style={[styles.progressFill, { width: progressWidth }]}>
                             <LinearGradient
                                 colors={["#6366f1", "#a855f7"]}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 0 }}
                                 style={StyleSheet.absoluteFill}
                             />
-                        </Animated.View>
+                        </View>
                     </View>
 
                     {/* Step Indicators */}
@@ -1342,5 +1525,35 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: "600",
         color: "#FFFFFF",
+    },
+    visibilityToggle: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: "rgba(255, 255, 255, 0.04)",
+        borderRadius: 14,
+        padding: 16,
+        marginTop: 16,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    visibilityInfo: {
+        flexDirection: "row",
+        alignItems: "center",
+        flex: 1,
+        gap: 12,
+    },
+    visibilityText: {
+        flex: 1,
+    },
+    visibilityTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    visibilitySubtitle: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: 2,
     },
 });

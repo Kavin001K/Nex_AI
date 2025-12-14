@@ -40,6 +40,7 @@ import {
     CreditCard,
     Star,
     Database,
+    RotateCcw,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -47,6 +48,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { addSampleConnections } from "@/lib/sampleData";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const { width } = Dimensions.get("window");
 
@@ -417,6 +419,34 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                                 } else {
                                     Alert.alert("Error", result.error || "Failed to add connections");
                                 }
+                            }
+                        )}
+                        {renderSettingItem(
+                            <RotateCcw size={20} color="#f59e0b" />,
+                            "Reset App State",
+                            "Clear onboarding & tour flags (for testing)",
+                            undefined,
+                            async () => {
+                                triggerHaptic();
+                                Alert.alert(
+                                    "Reset App State",
+                                    "This will clear all onboarding flags. You'll need to sign out and sign back in to see the full flow again.",
+                                    [
+                                        { text: "Cancel", style: "cancel" },
+                                        {
+                                            text: "Reset",
+                                            style: "destructive",
+                                            onPress: async () => {
+                                                await AsyncStorage.multiRemove([
+                                                    "@nex_onboarding_complete",
+                                                    "@nex_app_tour_complete",
+                                                    "@nex_just_signed_up",
+                                                ]);
+                                                Alert.alert("Success", "App state has been reset. Sign out and sign back in to test the flow.");
+                                            },
+                                        },
+                                    ]
+                                );
                             }
                         )}
                     </View>

@@ -272,9 +272,42 @@ export default function ConnectionsScreen({
                             )}
                         </Pressable>
                         <Pressable
-                            onPress={() => {
+                            onPress={async () => {
                                 triggerHaptic();
-                                navigation.navigate("ChatRoom", { chatId: item.connected_user_id });
+                                if (!user) return;
+
+                                try {
+                                    // Check for existing chat
+                                    const { data: existingChat } = await supabase
+                                        .from("chats")
+                                        .select("id")
+                                        .or(
+                                            `and(user1_id.eq.${user.id},user2_id.eq.${item.connected_user_id}),and(user1_id.eq.${item.connected_user_id},user2_id.eq.${user.id})`
+                                        )
+                                        .single();
+
+                                    if (existingChat) {
+                                        navigation.navigate("ChatRoom", { chatId: existingChat.id });
+                                        return;
+                                    }
+
+                                    // Create new chat
+                                    const { data: newChat, error } = await supabase
+                                        .from("chats")
+                                        .insert({
+                                            user1_id: user.id,
+                                            user2_id: item.connected_user_id,
+                                        })
+                                        .select("id")
+                                        .single();
+
+                                    if (error) throw error;
+                                    if (newChat) {
+                                        navigation.navigate("ChatRoom", { chatId: newChat.id });
+                                    }
+                                } catch (e) {
+                                    console.log("Error opening chat:", e);
+                                }
                             }}
                             style={styles.actionButton}
                         >

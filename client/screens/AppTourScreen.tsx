@@ -33,6 +33,10 @@ import {
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import PagerView from "react-native-pager-view";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
+// AsyncStorage key for tour completion
+const APP_TOUR_COMPLETE_KEY = "@nex_app_tour_complete";
 
 import { ThemedText } from "@/components/ThemedText";
 import { useAuth } from "@/hooks/useAuth";
@@ -118,14 +122,23 @@ export default function AppTourScreen({ navigation }: AppTourScreenProps) {
         }
     };
 
-    const handleSkip = () => {
+    const handleSkip = async () => {
         triggerHaptic();
-        navigation.goBack();
+        // Mark tour as complete so user doesn't see it again
+        try {
+            await AsyncStorage.setItem(APP_TOUR_COMPLETE_KEY, "true");
+        } catch { }
+        navigation.replace("Dashboard");
     };
 
     const handleFinish = async () => {
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        navigation.replace("ProfileSetup");
+        // Mark tour as complete
+        try {
+            await AsyncStorage.setItem(APP_TOUR_COMPLETE_KEY, "true");
+        } catch { }
+        // Navigate to Dashboard - user has completed the full onboarding flow
+        navigation.replace("Dashboard");
     };
 
     const onPageSelected = (e: any) => {

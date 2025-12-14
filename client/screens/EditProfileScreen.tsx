@@ -10,6 +10,7 @@ import {
     TextInput,
     Alert,
     ActivityIndicator,
+    Switch,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -30,6 +31,9 @@ import {
     Link,
     Linkedin,
     Globe,
+    FileText,
+    Eye,
+    EyeOff,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -60,6 +64,8 @@ interface Profile {
     phone: string;
     professional_category: string;
     skills: string[];
+    resume_url: string | null;
+    resume_visible: boolean;
 }
 
 export default function EditProfileScreen({ navigation }: EditProfileScreenProps) {
@@ -80,6 +86,8 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         linkedin_url: "",
         website_url: "",
         phone: "",
+        resume_url: null as string | null,
+        resume_visible: true,
     });
 
     useEffect(() => {
@@ -94,9 +102,8 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                 .from("profiles")
                 .select("*")
                 .eq("id", user.id)
-                .single();
+                .maybeSingle(); // Use maybeSingle to avoid error when no profile exists
 
-            if (error) throw error;
             if (data) {
                 setProfile(data);
                 setFormData({
@@ -111,8 +118,11 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                     linkedin_url: data.linkedin_url || "",
                     website_url: data.website_url || "",
                     phone: data.phone || "",
+                    resume_url: data.resume_url || null,
+                    resume_visible: data.resume_visible ?? true,
                 });
             }
+            // Don't log error for missing profile - it's expected for new users
         } catch (e) {
             console.log("Error fetching profile:", e);
         } finally {
@@ -162,6 +172,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                     linkedin_url: formData.linkedin_url,
                     website_url: formData.website_url,
                     phone: formData.phone,
+                    resume_visible: formData.resume_visible,
                     updated_at: new Date().toISOString(),
                 })
                 .eq("id", user.id);
@@ -366,6 +377,54 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                     )}
                 </Animated.View>
 
+                {/* Resume Settings */}
+                {formData.resume_url && (
+                    <Animated.View entering={FadeInDown.delay(550)} style={styles.section}>
+                        <ThemedText style={styles.sectionTitle}>Resume Settings</ThemedText>
+
+                        <View style={styles.resumeCard}>
+                            <View style={styles.resumeInfo}>
+                                <View style={styles.resumeIcon}>
+                                    <FileText size={24} color="#6366f1" />
+                                </View>
+                                <View style={styles.resumeDetails}>
+                                    <ThemedText style={styles.resumeTitle}>Resume Uploaded</ThemedText>
+                                    <ThemedText style={styles.resumeSubtitle}>
+                                        {formData.resume_visible ? "Visible to profile visitors" : "Hidden from visitors"}
+                                    </ThemedText>
+                                </View>
+                            </View>
+                        </View>
+
+                        <View style={styles.visibilityToggle}>
+                            <View style={styles.visibilityInfo}>
+                                {formData.resume_visible ? (
+                                    <Eye size={20} color="#22c55e" />
+                                ) : (
+                                    <EyeOff size={20} color="#6b7280" />
+                                )}
+                                <View style={styles.visibilityText}>
+                                    <ThemedText style={styles.visibilityTitle}>
+                                        {formData.resume_visible ? "Resume Visible" : "Resume Hidden"}
+                                    </ThemedText>
+                                    <ThemedText style={styles.visibilitySubtitle}>
+                                        {formData.resume_visible
+                                            ? "Others can view and download your resume"
+                                            : "Your resume is private"}
+                                    </ThemedText>
+                                </View>
+                            </View>
+                            <Switch
+                                value={formData.resume_visible}
+                                onValueChange={(val) => setFormData(prev => ({ ...prev, resume_visible: val }))}
+                                trackColor={{ false: "#252525", true: "rgba(34, 197, 94, 0.5)" }}
+                                thumbColor={formData.resume_visible ? "#22c55e" : "#757575"}
+                                ios_backgroundColor="#252525"
+                            />
+                        </View>
+                    </Animated.View>
+                )}
+
                 {/* Save Button */}
                 <Animated.View entering={FadeInDown.delay(600)} style={styles.saveSection}>
                     <Pressable onPress={handleSave} style={styles.saveButtonLarge} disabled={isSaving}>
@@ -544,5 +603,70 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: "600",
         color: "#FFFFFF",
+    },
+
+    // Resume Settings
+    resumeCard: {
+        backgroundColor: "rgba(99, 102, 241, 0.1)",
+        borderRadius: 14,
+        padding: 16,
+        marginBottom: 16,
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.2)",
+    },
+    resumeInfo: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 14,
+    },
+    resumeIcon: {
+        width: 48,
+        height: 48,
+        borderRadius: 12,
+        backgroundColor: "rgba(99, 102, 241, 0.2)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    resumeDetails: {
+        flex: 1,
+    },
+    resumeTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    resumeSubtitle: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    visibilityToggle: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: "rgba(255, 255, 255, 0.04)",
+        borderRadius: 14,
+        padding: 16,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    visibilityInfo: {
+        flexDirection: "row",
+        alignItems: "center",
+        flex: 1,
+        gap: 12,
+    },
+    visibilityText: {
+        flex: 1,
+    },
+    visibilityTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    visibilitySubtitle: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: 2,
     },
 });

@@ -121,13 +121,24 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     }, [filter, user?.id]);
 
     const checkEventHostStatus = async () => {
-        if (!user) return;
-        const { data } = await supabase
-            .from("profiles")
-            .select("is_event_host")
-            .eq("id", user.id)
-            .single();
-        setIsEventHost(data?.is_event_host || false);
+        if (!user) {
+            setIsEventHost(false);
+            return;
+        }
+        try {
+            const { data, error } = await supabase
+                .from("profiles")
+                .select("is_event_organizer")
+                .eq("id", user.id)
+                .single();
+
+            const canCreate = data?.is_event_organizer === true;
+            console.log("Event host check:", { userId: user.id, isEventOrganizer: data?.is_event_organizer, canCreate });
+            setIsEventHost(canCreate);
+        } catch (e) {
+            console.log("Error checking event host status:", e);
+            setIsEventHost(false);
+        }
     };
 
     const fetchMyApplications = async () => {
@@ -294,13 +305,24 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
         const isRegistered = !!application;
         const hasEntryPass = application?.entry_pass_code;
 
+        // Calculate urgency indicators
+        const eventDate = new Date(item.start_date);
+        const now = new Date();
+        const daysUntil = Math.ceil((eventDate.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
+        const spotsLeft = item.max_attendees ? item.max_attendees - (item.current_attendees || 0) : null;
+        const isAlmostFull = spotsLeft !== null && spotsLeft <= 10 && spotsLeft > 0;
+        const isHappeningSoon = daysUntil > 0 && daysUntil <= 3;
+
         return (
             <Animated.View entering={SlideInRight.delay(index * 50)}>
                 <Pressable
-                    style={styles.eventCard}
+                    style={[
+                        styles.eventCard,
+                        isRegistered && { borderColor: "rgba(34, 197, 94, 0.3)" }
+                    ]}
                     onPress={() => {
                         triggerHaptic();
-                        // Navigate to event detail when implemented
+                        navigation.navigate("EventDetail", { eventId: item.id });
                     }}
                 >
                     {/* Cover Image */}
@@ -318,10 +340,28 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                         </LinearGradient>
                     )}
 
-                    {/* Registered Badge */}
+                    {/* Urgency Badges - Top Left */}
+                    <View style={styles.urgencyBadges}>
+                        {isHappeningSoon && !isRegistered && (
+                            <View style={styles.soonBadge}>
+                                <ThemedText style={styles.soonBadgeText}>
+                                    {daysUntil === 0 ? "TODAY!" : daysUntil === 1 ? "Tomorrow" : `${daysUntil} days left`}
+                                </ThemedText>
+                            </View>
+                        )}
+                        {isAlmostFull && !isRegistered && (
+                            <View style={styles.almostFullBadge}>
+                                <ThemedText style={styles.almostFullText}>
+                                    Only {spotsLeft} spots!
+                                </ThemedText>
+                            </View>
+                        )}
+                    </View>
+
+                    {/* Registered Badge - Top Right */}
                     {isRegistered && (
                         <View style={styles.registeredBadge}>
-                            <CheckCircle size={14} color="#22c55e" />
+                            <CheckCircle size={14} color="#FFFFFF" />
                             <ThemedText style={styles.registeredText}>Registered</ThemedText>
                         </View>
                     )}
@@ -375,7 +415,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
 
                         {/* Footer */}
                         <View style={styles.eventFooter}>
-                            {/* Attendees */}
+                            {/* Attendees - Social Proof */}
                             <View style={styles.attendeesContainer}>
                                 <Users size={14} color="#757575" />
                                 <ThemedText style={styles.attendeesText}>
@@ -406,11 +446,14 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                             ) : (
                                 <Pressable
                                     onPress={() => handleApplyToEvent(item)}
-                                    style={styles.registerButton}
+                                    style={[
+                                        styles.registerButton,
+                                        isAlmostFull && { backgroundColor: "#f59e0b" }
+                                    ]}
                                     disabled={applyingEventId === item.id}
                                 >
                                     <ThemedText style={styles.registerButtonText}>
-                                        {applyingEventId === item.id ? "Registering..." : "Register"}
+                                        {applyingEventId === item.id ? "..." : isAlmostFull ? "Quick!" : "Register"}
                                     </ThemedText>
                                 </Pressable>
                             )}
@@ -541,19 +584,18 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     <ArrowLeft size={24} color="#FFFFFF" />
                 </Pressable>
                 <ThemedText style={styles.headerTitle}>Events</ThemedText>
-                {isEventHost ? (
+                {isEventHost && (
                     <Pressable
                         style={styles.addButton}
                         onPress={() => {
                             triggerHaptic();
-                            Alert.alert("Create Event", "Event creation coming soon!");
+                            navigation.navigate("CreateEvent");
                         }}
                     >
                         <Plus size={24} color="#6366f1" />
                     </Pressable>
-                ) : (
-                    <View style={styles.addButton} />
                 )}
+                {!isEventHost && <View style={styles.headerPlaceholder} />}
             </Animated.View>
 
             {/* Filters */}
@@ -667,6 +709,9 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "center",
     },
+    headerPlaceholder: {
+        width: 48,
+    },
     filtersContainer: {
         flexDirection: "row",
         paddingHorizontal: 16,
@@ -714,6 +759,35 @@ const styles = StyleSheet.create({
         height: 140,
         alignItems: "center",
         justifyContent: "center",
+    },
+    urgencyBadges: {
+        position: "absolute",
+        top: 12,
+        left: 12,
+        flexDirection: "column",
+        gap: 6,
+    },
+    soonBadge: {
+        backgroundColor: "rgba(239, 68, 68, 0.95)",
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 8,
+    },
+    soonBadgeText: {
+        fontSize: 11,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    almostFullBadge: {
+        backgroundColor: "rgba(245, 158, 14, 0.95)",
+        paddingHorizontal: 10,
+        paddingVertical: 4,
+        borderRadius: 8,
+    },
+    almostFullText: {
+        fontSize: 11,
+        fontWeight: "700",
+        color: "#FFFFFF",
     },
     registeredBadge: {
         position: "absolute",
