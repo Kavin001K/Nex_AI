@@ -144,16 +144,26 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     const fetchMyApplications = async () => {
         if (!user) return;
 
-        const { data } = await supabase
-            .from("event_applications")
-            .select("event_id, status, entry_pass_code")
-            .eq("user_id", user.id);
+        try {
+            const { data, error } = await supabase
+                .from("event_applications")
+                .select("event_id, status, entry_pass_code")
+                .eq("user_id", user.id);
 
-        const appMap = new Map<string, EventApplication>();
-        (data || []).forEach(app => {
-            appMap.set(app.event_id, app);
-        });
-        setMyApplications(appMap);
+            if (error) {
+                console.log("Error fetching applications:", error);
+                return;
+            }
+
+            const appMap = new Map<string, EventApplication>();
+            (data || []).forEach(app => {
+                appMap.set(app.event_id, app);
+            });
+            console.log("My applications loaded:", appMap.size, "events");
+            setMyApplications(appMap);
+        } catch (e) {
+            console.log("Exception fetching applications:", e);
+        }
     };
 
     const fetchEvents = async () => {
@@ -303,7 +313,10 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
         const isFull = isEventFull(item);
         const application = myApplications.get(item.id);
         const isRegistered = !!application;
+        const isApproved = application?.status === "approved";
         const hasEntryPass = application?.entry_pass_code;
+        const isPending = application?.status === "pending";
+        const isWaitlisted = application?.status === "waitlisted";
 
         // Calculate urgency indicators
         const eventDate = new Date(item.start_date);
@@ -425,20 +438,41 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                             </View>
 
                             {/* Action Button */}
-                            {isRegistered && hasEntryPass ? (
+                            {isApproved || hasEntryPass ? (
                                 <Pressable
-                                    onPress={() => showEntryPass(item, application.entry_pass_code!)}
+                                    onPress={() => {
+                                        triggerHaptic();
+                                        if (hasEntryPass) {
+                                            showEntryPass(item, application!.entry_pass_code!);
+                                        } else {
+                                            // Navigate to event detail to view pass
+                                            navigation.navigate("EventDetail", { eventId: item.id });
+                                        }
+                                    }}
                                     style={styles.ticketButton}
                                 >
                                     <Ticket size={16} color="#22c55e" />
                                     <ThemedText style={styles.ticketButtonText}>View Pass</ThemedText>
                                 </Pressable>
-                            ) : isRegistered ? (
+                            ) : isPending ? (
                                 <View style={styles.pendingBadge}>
-                                    <ThemedText style={styles.pendingText}>
-                                        {application?.status === "waitlisted" ? "Waitlisted" : "Pending"}
-                                    </ThemedText>
+                                    <ThemedText style={styles.pendingText}>Pending</ThemedText>
                                 </View>
+                            ) : isWaitlisted ? (
+                                <View style={[styles.pendingBadge, { backgroundColor: "rgba(245, 158, 11, 0.15)" }]}>
+                                    <ThemedText style={[styles.pendingText, { color: "#f59e0b" }]}>Waitlisted</ThemedText>
+                                </View>
+                            ) : isRegistered ? (
+                                <Pressable
+                                    onPress={() => {
+                                        triggerHaptic();
+                                        navigation.navigate("EventDetail", { eventId: item.id });
+                                    }}
+                                    style={styles.ticketButton}
+                                >
+                                    <Ticket size={16} color="#22c55e" />
+                                    <ThemedText style={styles.ticketButtonText}>View Pass</ThemedText>
+                                </Pressable>
                             ) : isFull ? (
                                 <View style={styles.fullBadge}>
                                     <ThemedText style={styles.fullText}>Full</ThemedText>

@@ -38,6 +38,7 @@ import {
     MapPin,
     Building2,
     GitBranch,
+    Crown,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
@@ -121,6 +122,8 @@ export default function NetworkingDashboard({
     const [unreadNotifications, setUnreadNotifications] = useState(0);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isCardFlipped, setIsCardFlipped] = useState(false);
+    const [eventStaffRole, setEventStaffRole] = useState<string | null>(null);
+    const [myEventId, setMyEventId] = useState<string | null>(null);
 
     // Use reanimated for smooth flip
     const flipProgress = useSharedValue(0);
@@ -185,7 +188,42 @@ export default function NetworkingDashboard({
             fetchProfile(),
             fetchRecentConnections(),
             fetchUnreadNotifications(),
+            fetchEventStaffRole(),
         ]);
+    };
+
+    const fetchEventStaffRole = async () => {
+        if (!user) return;
+        try {
+            // Get the user's active event role (upcoming event where they are staff)
+            const { data } = await supabase
+                .from("event_roles")
+                .select(`
+                    role,
+                    event_id,
+                    events:event_id(id, title, start_date, end_date)
+                `)
+                .eq("user_id", user.id)
+                .order("created_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+
+            if (data && data.events) {
+                // Check if event is upcoming or ongoing
+                const event = data.events as any;
+                const now = new Date();
+                const endDate = new Date(event.end_date || event.start_date);
+                if (endDate >= now) {
+                    setEventStaffRole(data.role);
+                    setMyEventId(data.event_id);
+                } else {
+                    setEventStaffRole(null);
+                    setMyEventId(null);
+                }
+            }
+        } catch (e) {
+            console.log("Error fetching event staff role:", e);
+        }
     };
 
     const fetchProfile = async () => {
@@ -284,6 +322,13 @@ export default function NetworkingDashboard({
         switch (actionId) {
             case "scan":
                 navigation.navigate("Scanner");
+                break;
+            case "manage":
+                if (myEventId && eventStaffRole) {
+                    navigation.navigate("EventManagement", { eventId: myEventId, role: eventStaffRole });
+                } else {
+                    navigation.navigate("Events");
+                }
                 break;
             case "mycard":
                 navigation.navigate("MyCard");
@@ -473,36 +518,54 @@ export default function NetworkingDashboard({
         </Animated.View>
     );
 
-    const renderQuickActions = () => (
-        <Animated.View entering={FadeInDown.delay(300)} style={styles.quickActionsContainer}>
-            <View style={styles.quickActionsGrid}>
-                {QUICK_ACTIONS.map((action, index) => {
-                    const Icon = action.icon;
-                    return (
-                        <Animated.View
-                            key={action.id}
-                            entering={FadeInDown.delay(300 + index * 60)}
-                        >
-                            <Pressable
-                                onPress={() => handleQuickAction(action.id)}
-                                style={styles.quickActionButton}
+    const renderQuickActions = () => {
+        // Build dynamic quick actions based on user role
+        const dynamicActions = QUICK_ACTIONS.map(action => {
+            // Replace Scan with Event Management for event staff
+            if (action.id === "scan" && eventStaffRole) {
+                return {
+                    id: "manage",
+                    icon: Crown,
+                    label: eventStaffRole === "chairman" ? "Chairman" :
+                        eventStaffRole === "coordinator" ? "Coordinator" :
+                            eventStaffRole === "organizer" ? "Organizer" : "Volunteer",
+                    gradient: ["#f59e0b", "#d97706"] as string[],
+                };
+            }
+            return action;
+        });
+
+        return (
+            <Animated.View entering={FadeInDown.delay(300)} style={styles.quickActionsContainer}>
+                <View style={styles.quickActionsGrid}>
+                    {dynamicActions.map((action, index) => {
+                        const Icon = action.icon;
+                        return (
+                            <Animated.View
+                                key={action.id}
+                                entering={FadeInDown.delay(300 + index * 60)}
                             >
-                                <LinearGradient
-                                    colors={action.gradient as any}
-                                    style={styles.quickActionGradient}
+                                <Pressable
+                                    onPress={() => handleQuickAction(action.id)}
+                                    style={styles.quickActionButton}
                                 >
-                                    <Icon size={24} color="#FFFFFF" />
-                                </LinearGradient>
-                                <ThemedText style={styles.quickActionLabel}>
-                                    {action.label}
-                                </ThemedText>
-                            </Pressable>
-                        </Animated.View>
-                    );
-                })}
-            </View>
-        </Animated.View>
-    );
+                                    <LinearGradient
+                                        colors={action.gradient as any}
+                                        style={styles.quickActionGradient}
+                                    >
+                                        <Icon size={24} color="#FFFFFF" />
+                                    </LinearGradient>
+                                    <ThemedText style={styles.quickActionLabel}>
+                                        {action.label}
+                                    </ThemedText>
+                                </Pressable>
+                            </Animated.View>
+                        );
+                    })}
+                </View>
+            </Animated.View>
+        );
+    };
 
     const renderRecentConnections = () => (
         <Animated.View entering={FadeInDown.delay(400)} style={styles.sectionContainer}>
