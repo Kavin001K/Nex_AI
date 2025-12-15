@@ -3,11 +3,11 @@ import {
     StyleSheet,
     View,
     Pressable,
-    FlatList,
     Dimensions,
     Platform,
     RefreshControl,
 } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -323,15 +323,12 @@ export default function NotificationsScreen({
                 </Animated.View>
             )}
 
-            {/* Notifications List */}
-            <FlatList
+            {/* Notifications List - FlashList for performance */}
+            <FlashList
                 data={notifications}
                 renderItem={renderNotification}
                 keyExtractor={(item) => item.id}
-                contentContainerStyle={[
-                    styles.listContent,
-                    notifications.length === 0 && styles.listContentEmpty,
-                ]}
+                contentContainerStyle={styles.listContent}
                 ListEmptyComponent={renderEmpty}
                 showsVerticalScrollIndicator={false}
                 refreshControl={

@@ -3,13 +3,13 @@ import {
     StyleSheet,
     View,
     Pressable,
-    FlatList,
     TextInput,
     Dimensions,
     Platform,
     Image,
     RefreshControl,
 } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -344,15 +344,12 @@ export default function ChatScreen({ navigation }: ChatScreenProps) {
                 </View>
             </Animated.View>
 
-            {/* Chat List */}
-            <FlatList
+            {/* Chat List - FlashList for performance */}
+            <FlashList
                 data={filteredChats}
                 renderItem={renderChat}
                 keyExtractor={(item) => item.id}
-                contentContainerStyle={[
-                    styles.listContent,
-                    filteredChats.length === 0 && styles.listContentEmpty,
-                ]}
+                contentContainerStyle={styles.listContent}
                 ListEmptyComponent={renderEmpty}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
