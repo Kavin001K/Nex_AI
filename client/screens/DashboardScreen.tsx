@@ -160,7 +160,7 @@ export default function DashboardScreen() {
           await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
           break;
       }
-    } catch (e) {}
+    } catch (e) { }
   };
 
   const handleGenerate = async () => {
@@ -346,6 +346,14 @@ export default function DashboardScreen() {
                 javaScriptEnabled
                 scalesPageToFit
                 originWhitelist={["*"]}
+                // Security hardening
+                allowFileAccess={false}
+                allowFileAccessFromFileURLs={false}
+                allowUniversalAccessFromFileURLs={false}
+                mixedContentMode="never"
+                domStorageEnabled={false}
+                thirdPartyCookiesEnabled={false}
+                cacheEnabled={false}
               />
               <Pressable
                 style={[styles.fullscreenButton, { bottom: insets.bottom + Spacing.lg }]}

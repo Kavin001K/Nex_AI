@@ -20,7 +20,16 @@ export default function App() {
   const navigationRef = useNavigationContainerRef();
 
   useEffect(() => {
-    pushNotificationService.initialize(navigationRef);
+    const initNotifications = async () => {
+      try {
+        await pushNotificationService.initialize(navigationRef);
+      } catch (error) {
+        // Fail silently - notifications are non-critical
+        // In production, log to error tracking service (e.g., Sentry)
+        console.warn('Push notification initialization failed:', error);
+      }
+    };
+    initNotifications();
   }, [navigationRef]);
 
   return (

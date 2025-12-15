@@ -21,7 +21,7 @@ export default function FullscreenWebViewScreen() {
     if (Platform.OS !== "web") {
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      } catch (e) {}
+      } catch (e) { }
     }
     navigation.goBack();
   };
@@ -39,6 +39,14 @@ export default function FullscreenWebViewScreen() {
         javaScriptEnabled
         scalesPageToFit
         originWhitelist={["*"]}
+        // Security hardening
+        allowFileAccess={false}
+        allowFileAccessFromFileURLs={false}
+        allowUniversalAccessFromFileURLs={false}
+        mixedContentMode="never"
+        domStorageEnabled={false}
+        thirdPartyCookiesEnabled={false}
+        cacheEnabled={false}
       />
     </View>
   );
