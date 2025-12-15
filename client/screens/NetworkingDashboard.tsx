@@ -679,53 +679,78 @@ export default function NetworkingDashboard({
         </Animated.View>
     );
 
-    const renderBottomNav = () => (
-        <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 12) }]}>
-            {/* Top border line */}
-            <View style={styles.navTopLine} />
+    const renderBottomNav = () => {
+        // Determine center button behavior based on user role
+        const isEventManager = !!eventStaffRole;
 
-            <View style={styles.bottomNavContent}>
-                {/* Home */}
-                <Pressable style={styles.navItem} onPress={() => { }}>
-                    <Network size={22} color="#6366f1" strokeWidth={2} />
-                    <ThemedText style={styles.navLabelActive}>Home</ThemedText>
-                </Pressable>
+        const handleCenterPress = () => {
+            triggerHaptic();
+            if (isEventManager && myEventId) {
+                navigation.navigate("EventManagement", { eventId: myEventId, role: eventStaffRole });
+            } else {
+                navigation.navigate("Scanner");
+            }
+        };
 
-                {/* Network */}
-                <Pressable style={styles.navItem} onPress={() => navigation.navigate("Connections")}>
-                    <Users size={22} color="#9ca3af" strokeWidth={1.5} />
-                    <ThemedText style={styles.navLabel}>Network</ThemedText>
-                </Pressable>
+        return (
+            <View style={[styles.bottomNav, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+                {/* Top border line */}
+                <View style={styles.navTopLine} />
 
-                {/* Center Scan Button - Raised with glow */}
-                <Pressable
-                    style={styles.navItemCenter}
-                    onPress={() => navigation.navigate("Scanner")}
-                >
-                    {/* Outer glow ring */}
-                    <View style={styles.centerButtonGlow} />
-                    <LinearGradient
-                        colors={["#6366f1", "#8b5cf6"]}
-                        style={styles.navItemCenterButton}
+                <View style={styles.bottomNavContent}>
+                    {/* Home */}
+                    <Pressable style={styles.navItem} onPress={() => { }}>
+                        <Network size={22} color="#6366f1" strokeWidth={2} />
+                        <ThemedText style={styles.navLabelActive}>Home</ThemedText>
+                    </Pressable>
+
+                    {/* Network */}
+                    <Pressable style={styles.navItem} onPress={() => navigation.navigate("Connections")}>
+                        <Users size={22} color="#9ca3af" strokeWidth={1.5} />
+                        <ThemedText style={styles.navLabel}>Network</ThemedText>
+                    </Pressable>
+
+                    {/* Center Button - Scan or Manager */}
+                    <Pressable
+                        style={styles.navItemCenter}
+                        onPress={handleCenterPress}
                     >
-                        <Scan size={26} color="#FFFFFF" strokeWidth={2} />
-                    </LinearGradient>
-                </Pressable>
+                        {/* Outer glow ring */}
+                        <View style={[
+                            styles.centerButtonGlow,
+                            isEventManager && styles.centerButtonGlowManager
+                        ]} />
+                        <LinearGradient
+                            colors={isEventManager ? ["#f59e0b", "#d97706"] : ["#6366f1", "#8b5cf6"]}
+                            style={styles.navItemCenterButton}
+                        >
+                            {isEventManager ? (
+                                <Crown size={26} color="#FFFFFF" strokeWidth={2} />
+                            ) : (
+                                <Scan size={26} color="#FFFFFF" strokeWidth={2} />
+                            )}
+                        </LinearGradient>
+                        {/* Label below button */}
+                        {isEventManager && (
+                            <ThemedText style={styles.managerLabel}>Manager</ThemedText>
+                        )}
+                    </Pressable>
 
-                {/* Chat */}
-                <Pressable style={styles.navItem} onPress={() => navigation.navigate("Chat")}>
-                    <MessageSquare size={22} color="#9ca3af" strokeWidth={1.5} />
-                    <ThemedText style={styles.navLabel}>Chat</ThemedText>
-                </Pressable>
+                    {/* Chat */}
+                    <Pressable style={styles.navItem} onPress={() => navigation.navigate("Chat")}>
+                        <MessageSquare size={22} color="#9ca3af" strokeWidth={1.5} />
+                        <ThemedText style={styles.navLabel}>Chat</ThemedText>
+                    </Pressable>
 
-                {/* Settings */}
-                <Pressable style={styles.navItem} onPress={() => navigation.navigate("Settings")}>
-                    <Settings size={22} color="#9ca3af" strokeWidth={1.5} />
-                    <ThemedText style={styles.navLabel}>Settings</ThemedText>
-                </Pressable>
+                    {/* Settings */}
+                    <Pressable style={styles.navItem} onPress={() => navigation.navigate("Settings")}>
+                        <Settings size={22} color="#9ca3af" strokeWidth={1.5} />
+                        <ThemedText style={styles.navLabel}>Settings</ThemedText>
+                    </Pressable>
+                </View>
             </View>
-        </View>
-    );
+        );
+    };
 
     return (
         <View style={styles.container}>
@@ -1252,5 +1277,14 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.45,
         shadowRadius: 12,
         elevation: 8,
+    },
+    centerButtonGlowManager: {
+        backgroundColor: "rgba(245, 158, 11, 0.25)",
+    },
+    managerLabel: {
+        fontSize: 10,
+        color: "#f59e0b",
+        marginTop: 4,
+        fontWeight: "600",
     },
 });

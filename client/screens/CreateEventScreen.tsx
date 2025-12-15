@@ -32,6 +32,10 @@ import {
     Video,
     Building2,
     Info,
+    DollarSign,
+    ToggleLeft,
+    ToggleRight,
+    ShieldCheck,
 } from "lucide-react-native";
 
 import { ThemedText } from "@/components/ThemedText";
@@ -54,6 +58,14 @@ interface EventFormData {
     max_attendees: string;
     is_public: boolean;
     registration_deadline: Date | null;
+    // New fields for enhanced event management
+    registration_start_date: Date | null;
+    is_paid: boolean;
+    ticket_price: string;
+    currency: string;
+    auto_approve: boolean;
+    requires_approval: boolean;
+    enable_waitlist: boolean;
 }
 
 interface GalleryImage {
@@ -107,6 +119,14 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                 max_attendees: eventData.max_attendees?.toString() || "",
                 is_public: eventData.is_public !== false,
                 registration_deadline: eventData.registration_deadline ? new Date(eventData.registration_deadline) : null,
+                // New fields
+                registration_start_date: eventData.registration_start_date ? new Date(eventData.registration_start_date) : null,
+                is_paid: eventData.is_paid || false,
+                ticket_price: eventData.ticket_price?.toString() || "",
+                currency: eventData.currency || "INR",
+                auto_approve: eventData.auto_approve !== false,
+                requires_approval: eventData.requires_approval || false,
+                enable_waitlist: eventData.enable_waitlist !== false,
             };
         }
         return {
@@ -125,6 +145,14 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
             max_attendees: "",
             is_public: true,
             registration_deadline: null,
+            // New fields defaults
+            registration_start_date: null,
+            is_paid: false,
+            ticket_price: "",
+            currency: "INR",
+            auto_approve: true,
+            requires_approval: false,
+            enable_waitlist: true,
         };
     };
 
@@ -304,6 +332,16 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                         virtual_link: formData.virtual_link.trim() || null,
                         max_attendees: formData.max_attendees ? parseInt(formData.max_attendees) : null,
                         is_public: formData.is_public,
+                        // Enhanced fields
+                        registration_start_date: formData.registration_start_date?.toISOString() || null,
+                        registration_deadline: formData.registration_deadline?.toISOString() || null,
+                        is_paid: formData.is_paid,
+                        ticket_price: formData.is_paid && formData.ticket_price ? parseFloat(formData.ticket_price) : 0,
+                        currency: formData.currency,
+                        auto_approve: formData.auto_approve,
+                        requires_approval: formData.requires_approval,
+                        enable_waitlist: formData.enable_waitlist,
+                        status: 'published',
                     })
                     .eq("id", eventId)
                     .select()
@@ -332,6 +370,16 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                         max_attendees: formData.max_attendees ? parseInt(formData.max_attendees) : null,
                         is_public: formData.is_public,
                         current_attendees: 0,
+                        // Enhanced fields
+                        registration_start_date: formData.registration_start_date?.toISOString() || null,
+                        registration_deadline: formData.registration_deadline?.toISOString() || null,
+                        is_paid: formData.is_paid,
+                        ticket_price: formData.is_paid && formData.ticket_price ? parseFloat(formData.ticket_price) : 0,
+                        currency: formData.currency,
+                        auto_approve: formData.auto_approve,
+                        requires_approval: formData.requires_approval,
+                        enable_waitlist: formData.enable_waitlist,
+                        status: 'published',
                     })
                     .select()
                     .single();
@@ -850,6 +898,138 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
         </Animated.View>
     );
 
+    const renderStep6 = () => (
+        <Animated.View entering={FadeInDown}>
+            <ThemedText style={styles.stepTitle}>Advanced Settings</ThemedText>
+            <ThemedText style={styles.stepSubtitle}>
+                Configure registration, payments, and approval settings
+            </ThemedText>
+
+            {/* Paid Event Toggle */}
+            <View style={styles.inputGroup}>
+                <Pressable
+                    style={styles.toggleRow}
+                    onPress={() => updateField("is_paid", !formData.is_paid)}
+                >
+                    <View style={styles.toggleInfo}>
+                        <DollarSign size={20} color="#22c55e" />
+                        <View style={styles.toggleTextContainer}>
+                            <ThemedText style={styles.toggleLabel}>Paid Event</ThemedText>
+                            <ThemedText style={styles.toggleHint}>Charge for attendance</ThemedText>
+                        </View>
+                    </View>
+                    {formData.is_paid ? (
+                        <ToggleRight size={32} color="#6366f1" />
+                    ) : (
+                        <ToggleLeft size={32} color="#6b7280" />
+                    )}
+                </Pressable>
+
+                {formData.is_paid && (
+                    <View style={styles.nestedInput}>
+                        <ThemedText style={styles.label}>Ticket Price</ThemedText>
+                        <View style={styles.priceRow}>
+                            <TextInput
+                                style={[styles.input, styles.priceInput]}
+                                value={formData.ticket_price}
+                                onChangeText={(v) => updateField("ticket_price", v.replace(/[^0-9.]/g, ""))}
+                                placeholder="0.00"
+                                placeholderTextColor="#6b7280"
+                                keyboardType="decimal-pad"
+                            />
+                            <View style={styles.currencyBadge}>
+                                <ThemedText style={styles.currencyText}>{formData.currency}</ThemedText>
+                            </View>
+                        </View>
+                    </View>
+                )}
+            </View>
+
+            {/* Require Approval Toggle */}
+            <View style={styles.inputGroup}>
+                <Pressable
+                    style={styles.toggleRow}
+                    onPress={() => {
+                        updateField("requires_approval", !formData.requires_approval);
+                        if (!formData.requires_approval) {
+                            updateField("auto_approve", false);
+                        }
+                    }}
+                >
+                    <View style={styles.toggleInfo}>
+                        <ShieldCheck size={20} color="#f59e0b" />
+                        <View style={styles.toggleTextContainer}>
+                            <ThemedText style={styles.toggleLabel}>Require Approval</ThemedText>
+                            <ThemedText style={styles.toggleHint}>Manually approve each registration</ThemedText>
+                        </View>
+                    </View>
+                    {formData.requires_approval ? (
+                        <ToggleRight size={32} color="#6366f1" />
+                    ) : (
+                        <ToggleLeft size={32} color="#6b7280" />
+                    )}
+                </Pressable>
+            </View>
+
+            {/* Enable Waitlist Toggle */}
+            <View style={styles.inputGroup}>
+                <Pressable
+                    style={styles.toggleRow}
+                    onPress={() => updateField("enable_waitlist", !formData.enable_waitlist)}
+                >
+                    <View style={styles.toggleInfo}>
+                        <Users size={20} color="#6366f1" />
+                        <View style={styles.toggleTextContainer}>
+                            <ThemedText style={styles.toggleLabel}>Enable Waitlist</ThemedText>
+                            <ThemedText style={styles.toggleHint}>Allow signups when event is full</ThemedText>
+                        </View>
+                    </View>
+                    {formData.enable_waitlist ? (
+                        <ToggleRight size={32} color="#6366f1" />
+                    ) : (
+                        <ToggleLeft size={32} color="#6b7280" />
+                    )}
+                </Pressable>
+            </View>
+
+            {/* Registration Window Info */}
+            <View style={styles.infoCard}>
+                <Info size={18} color="#6366f1" />
+                <View style={styles.infoContent}>
+                    <ThemedText style={styles.infoTitle}>Registration Window</ThemedText>
+                    <ThemedText style={styles.infoText}>
+                        Registrations open: Now{'\n'}
+                        Registrations close: When event starts{'\n'}
+                        {formData.registration_deadline && `Deadline: ${formatDate(formData.registration_deadline)}`}
+                    </ThemedText>
+                </View>
+            </View>
+
+            {/* Summary */}
+            <View style={styles.settingsSummary}>
+                <ThemedText style={styles.summaryTitle}>Settings Summary</ThemedText>
+                <View style={styles.summaryItem}>
+                    <ThemedText style={styles.summaryLabel}>Event Type</ThemedText>
+                    <ThemedText style={styles.summaryValue}>
+                        {formData.is_paid ? `Paid (${formData.currency} ${formData.ticket_price || '0'})` : 'Free'}
+                    </ThemedText>
+                </View>
+                <View style={styles.summaryItem}>
+                    <ThemedText style={styles.summaryLabel}>Approval</ThemedText>
+                    <ThemedText style={styles.summaryValue}>
+                        {formData.requires_approval ? 'Manual' : 'Automatic'}
+                    </ThemedText>
+                </View>
+                <View style={styles.summaryItem}>
+                    <ThemedText style={styles.summaryLabel}>Waitlist</ThemedText>
+                    <ThemedText style={styles.summaryValue}>
+                        {formData.enable_waitlist ? 'Enabled' : 'Disabled'}
+                    </ThemedText>
+                </View>
+            </View>
+        </Animated.View>
+    );
+
     return (
         <KeyboardAvoidingView
             style={styles.container}
@@ -874,7 +1054,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
 
             {/* Progress Indicator */}
             <View style={styles.progressContainer}>
-                {[1, 2, 3, 4, 5].map((step) => (
+                {[1, 2, 3, 4, 5, 6].map((step) => (
                     <View key={step} style={styles.progressStep}>
                         <View style={[
                             styles.progressDot,
@@ -883,7 +1063,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                         ]}>
                             {currentStep > step && <Check size={12} color="#FFFFFF" />}
                         </View>
-                        {step < 5 && (
+                        {step < 6 && (
                             <View style={[
                                 styles.progressLine,
                                 currentStep > step && styles.progressLineActive,
@@ -905,6 +1085,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                 {currentStep === 3 && renderStep3()}
                 {currentStep === 4 && renderStep4()}
                 {currentStep === 5 && renderStep5()}
+                {currentStep === 6 && renderStep6()}
             </ScrollView>
 
             {/* Bottom Buttons */}
@@ -918,14 +1099,14 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                     </Pressable>
                 )}
 
-                {currentStep < 5 ? (
+                {currentStep < 6 ? (
                     <Pressable onPress={nextStep} style={styles.primaryButton}>
                         <LinearGradient
                             colors={["#6366f1", "#a855f7"]}
                             style={styles.primaryButtonGradient}
                         >
                             <ThemedText style={styles.primaryButtonText}>
-                                {currentStep === 4 ? "Add Media" : "Next"}
+                                {currentStep === 5 ? "Settings" : "Next"}
                             </ThemedText>
                         </LinearGradient>
                     </Pressable>
@@ -1325,5 +1506,93 @@ const styles = StyleSheet.create({
     mediaSummaryText: {
         fontSize: 14,
         color: "#a5b4fc",
+    },
+    // Step 6 - Advanced Settings Styles
+    toggleRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        backgroundColor: "#1E1E1E",
+        borderRadius: 12,
+        padding: 16,
+    },
+    toggleInfo: {
+        flexDirection: "row",
+        alignItems: "center",
+        flex: 1,
+        gap: 12,
+    },
+    toggleTextContainer: {
+        flex: 1,
+    },
+    toggleLabel: {
+        fontSize: 15,
+        color: "#FFFFFF",
+        fontWeight: "600",
+    },
+    toggleHint: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    nestedInput: {
+        marginTop: 12,
+        paddingLeft: 16,
+        borderLeftWidth: 2,
+        borderLeftColor: "rgba(99, 102, 241, 0.3)",
+    },
+    priceRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+    },
+    priceInput: {
+        flex: 1,
+    },
+    currencyBadge: {
+        backgroundColor: "rgba(99, 102, 241, 0.2)",
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderRadius: 12,
+    },
+    currencyText: {
+        fontSize: 14,
+        color: "#6366f1",
+        fontWeight: "600",
+    },
+    infoCard: {
+        flexDirection: "row",
+        backgroundColor: "rgba(99, 102, 241, 0.1)",
+        borderRadius: 12,
+        padding: 16,
+        gap: 12,
+        marginVertical: 8,
+    },
+    infoContent: {
+        flex: 1,
+    },
+    infoTitle: {
+        fontSize: 14,
+        color: "#FFFFFF",
+        fontWeight: "600",
+        marginBottom: 4,
+    },
+    infoText: {
+        fontSize: 13,
+        color: "#9ca3af",
+        lineHeight: 20,
+    },
+    settingsSummary: {
+        backgroundColor: "#1E1E1E",
+        borderRadius: 12,
+        padding: 16,
+        marginTop: 16,
+    },
+    summaryItem: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        paddingVertical: 8,
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(255, 255, 255, 0.05)",
     },
 });

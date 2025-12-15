@@ -79,12 +79,14 @@ export default function EventManagementScreen({ navigation, route }: { navigatio
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [showAddStaffModal, setShowAddStaffModal] = useState(false);
+    const [eventTitle, setEventTitle] = useState("");
     const [eventSettings, setEventSettings] = useState({
         exit_pass_required: false,
     });
 
     const isChairman = role === "chairman";
     const isCoordinator = role === "coordinator" || isChairman;
+    const isOrganizer = role === "organizer" || isCoordinator;
 
     useEffect(() => {
         fetchData();
@@ -137,11 +139,12 @@ export default function EventManagementScreen({ navigation, route }: { navigatio
             // Fetch event settings
             const { data: eventData } = await supabase
                 .from("events")
-                .select("exit_pass_required")
+                .select("title, exit_pass_required")
                 .eq("id", eventId)
                 .single();
 
             if (eventData) {
+                setEventTitle(eventData.title || "Event");
                 setEventSettings({
                     exit_pass_required: eventData.exit_pass_required || false,
                 });
@@ -447,11 +450,24 @@ export default function EventManagementScreen({ navigation, route }: { navigatio
                 <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
                     <ArrowLeft size={24} color="#FFFFFF" />
                 </Pressable>
-                <ThemedText style={styles.headerTitle}>Event Management</ThemedText>
-                <Pressable onPress={downloadAttendeesList} style={styles.downloadButton}>
-                    <Download size={22} color="#6366f1" />
+                <View style={styles.headerCenter}>
+                    <ThemedText style={styles.headerTitle} numberOfLines={1}>
+                        {eventTitle || "Event Management"}
+                    </ThemedText>
+                    <View style={styles.roleBadge}>
+                        <ThemedText style={styles.roleBadgeText}>
+                            {role.charAt(0).toUpperCase() + role.slice(1)}
+                        </ThemedText>
+                    </View>
+                </View>
+                <Pressable
+                    onPress={() => navigation.navigate("EventScanner", { eventId, mode: "entry" })}
+                    style={styles.scanButton}
+                >
+                    <QrCode size={22} color="#FFFFFF" />
                 </Pressable>
             </Animated.View>
+
 
             {/* Stats */}
             <View style={styles.statsRow}>
@@ -635,9 +651,35 @@ const styles = StyleSheet.create({
         justifyContent: "center",
     },
     headerTitle: {
-        fontSize: 18,
+        fontSize: 16,
         fontWeight: "700",
         color: "#FFFFFF",
+        maxWidth: 180,
+    },
+    headerCenter: {
+        flex: 1,
+        alignItems: "center",
+        marginHorizontal: 12,
+    },
+    roleBadge: {
+        backgroundColor: "rgba(99, 102, 241, 0.2)",
+        paddingHorizontal: 10,
+        paddingVertical: 3,
+        borderRadius: 10,
+        marginTop: 4,
+    },
+    roleBadgeText: {
+        fontSize: 11,
+        fontWeight: "600",
+        color: "#6366f1",
+    },
+    scanButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: "#6366f1",
+        alignItems: "center",
+        justifyContent: "center",
     },
     downloadButton: {
         width: 44,

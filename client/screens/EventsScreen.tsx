@@ -97,7 +97,12 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     const [applyingEventId, setApplyingEventId] = useState<string | null>(null);
 
     useEffect(() => {
-        fetchEvents();
+        // Fetch applications first, then events
+        const loadData = async () => {
+            await fetchMyApplications();
+            await fetchEvents();
+        };
+        loadData();
         checkEventHostStatus();
 
         // Real-time subscription for events
@@ -111,7 +116,10 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
             .on(
                 'postgres_changes',
                 { event: '*', schema: 'public', table: 'event_applications', filter: `user_id=eq.${user?.id}` },
-                () => fetchMyApplications()
+                () => {
+                    fetchMyApplications();
+                    fetchEvents();
+                }
             )
             .subscribe();
 
@@ -245,16 +253,85 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     };
 
     const handleApplyToEvent = async (event: Event) => {
-        if (!user) return;
+        if (!user) {
+            Alert.alert("Login Required", "Please login to register for events");
+            return;
+        }
 
         triggerHaptic();
         setApplyingEventId(event.id);
 
         try {
-            const { data, error } = await supabase.rpc("apply_to_event", {
+            // First check registration status
+            const { data: statusData, error: statusError } = await supabase.rpc("check_registration_status", {
                 p_event_id: event.id,
-                p_message: null,
-                p_answers: {}
+            });
+
+            if (statusError) throw statusError;
+
+            // Handle different scenarios
+            if (statusData?.is_registered) {
+                // Already registered - show ticket
+                const ticket = statusData.ticket;
+                if (ticket?.entry_pass) {
+                    setSelectedTicket({ event, pass: ticket.entry_pass });
+                    setShowTicketModal(true);
+                } else {
+                    Alert.alert("Already Registered", "You're already registered for this event!");
+                }
+                return;
+            }
+
+            if (!statusData?.can_register) {
+                // Cannot register - show reason
+                const reasons: Record<string, string> = {
+                    EVENT_ENDED: "This event has already ended",
+                    EVENT_CANCELLED: "This event has been cancelled",
+                    REGISTRATION_CLOSED: "Registration has closed",
+                    REGISTRATION_NOT_STARTED: "Registration hasn't started yet",
+                    EVENT_FULL: "Sorry, this event is full",
+                    EVENT_NOT_FOUND: "Event not found",
+                };
+                Alert.alert("Cannot Register", reasons[statusData?.reason] || "Registration not available");
+                return;
+            }
+
+            // Check if paid event
+            if (statusData?.is_paid) {
+                // TODO: Integrate payment gateway
+                Alert.alert(
+                    "Payment Required",
+                    `This is a paid event.\nPrice: ${statusData.currency} ${statusData.price}\n\nPayment integration coming soon!`,
+                    [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                            text: "Mock Payment",
+                            onPress: async () => {
+                                // Mock payment success
+                                await completeRegistration(event.id, "MOCK_PAYMENT_" + Date.now());
+                            }
+                        }
+                    ]
+                );
+                return;
+            }
+
+            // Free event - register directly
+            await completeRegistration(event.id, null);
+
+        } catch (e: any) {
+            console.log("Registration error:", e);
+            Alert.alert("Registration Failed", e.message || "Could not complete registration. Please try again.");
+        } finally {
+            setApplyingEventId(null);
+        }
+    };
+
+    const completeRegistration = async (eventId: string, paymentId: string | null) => {
+        try {
+            const { data, error } = await supabase.rpc("register_for_event", {
+                p_event_id: eventId,
+                p_payment_id: paymentId,
             });
 
             if (error) throw error;
@@ -262,26 +339,22 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
             if (data?.success) {
                 await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
 
-                if (data.entry_pass) {
+                // Find event for ticket display
+                const event = events.find(e => e.id === eventId);
+                if (event && data.entry_pass) {
                     setSelectedTicket({ event, pass: data.entry_pass });
                     setShowTicketModal(true);
                 } else {
-                    Alert.alert(
-                        data.status === "waitlisted" ? "Added to Waitlist" : "Registration Successful!",
-                        data.status === "waitlisted"
-                            ? "The event is full but you've been added to the waitlist."
-                            : "You're registered for this event!"
-                    );
+                    Alert.alert("🎉 Success!", data.message || "You're registered for this event!");
                 }
 
-                fetchEvents();
+                // Refresh the events list
+                await fetchEvents();
             } else {
-                throw new Error(data?.error || "Failed to apply");
+                throw new Error(data?.message || data?.error || "Registration failed");
             }
         } catch (e: any) {
-            Alert.alert("Error", e.message || "Could not register for event");
-        } finally {
-            setApplyingEventId(null);
+            Alert.alert("Error", e.message || "Could not complete registration");
         }
     };
 

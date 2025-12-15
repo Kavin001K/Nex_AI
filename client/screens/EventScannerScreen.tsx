@@ -46,8 +46,7 @@ import { useAuth } from "@/hooks/useAuth";
 const { width, height } = Dimensions.get("window");
 const SCAN_AREA_SIZE = width * 0.7;
 
-
-type ScanMode = "entry" | "attendance";
+type ScanMode = "entry" | "exit" | "attendance";
 
 interface ScanResult {
     success: boolean;
@@ -63,18 +62,19 @@ interface ScanResult {
 }
 
 export default function EventScannerScreen({ navigation, route }: { navigation: any; route: any }) {
-    const { eventId } = route.params;
+    const { eventId, mode = "entry" } = route.params;
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
     const [permission, requestPermission] = useCameraPermissions();
 
-    const [scanMode, setScanMode] = useState<ScanMode>("entry");
+    const [scanMode, setScanMode] = useState<ScanMode>(mode === "exit" ? "attendance" : "entry");
     const [isScanning, setIsScanning] = useState(true);
     const [showResult, setShowResult] = useState(false);
     const [scanResult, setScanResult] = useState<ScanResult | null>(null);
     const [eventTitle, setEventTitle] = useState("");
     const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
     const [scanCount, setScanCount] = useState({ entry: 0, exit: 0, attendance: 0 });
+    const [exitPassRequired, setExitPassRequired] = useState(false);
 
     // Animation values
     const pulseScale = useSharedValue(1);
@@ -87,10 +87,13 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
     const fetchEventInfo = async () => {
         const { data } = await supabase
             .from("events")
-            .select("title")
+            .select("title, exit_pass_required")
             .eq("id", eventId)
             .single();
-        if (data) setEventTitle(data.title);
+        if (data) {
+            setEventTitle(data.title);
+            setExitPassRequired(data.exit_pass_required || false);
+        }
     };
 
     const triggerHaptic = async (type: "success" | "error" | "light" = "light") => {
@@ -187,7 +190,30 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
 
     const toggleScanMode = () => {
         triggerHaptic("light");
-        setScanMode(prev => prev === "entry" ? "attendance" : "entry");
+        setScanMode(prev => {
+            if (prev === "entry") {
+                return exitPassRequired ? "exit" : "attendance";
+            } else if (prev === "exit") {
+                return "attendance";
+            }
+            return "entry";
+        });
+    };
+
+    const getModeLabel = () => {
+        switch (scanMode) {
+            case "entry": return "Entry Pass";
+            case "exit": return "Exit Pass";
+            case "attendance": return "Attendance";
+        }
+    };
+
+    const getModeColor = () => {
+        switch (scanMode) {
+            case "entry": return "#22c55e";
+            case "exit": return "#f59e0b";
+            case "attendance": return "#6366f1";
+        }
     };
 
     if (!permission?.granted) {
