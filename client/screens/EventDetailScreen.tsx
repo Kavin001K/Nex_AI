@@ -56,6 +56,8 @@ import {
     Edit3,
     MoreVertical,
     Settings,
+    AlertCircle,
+    Check,
 } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 
@@ -63,7 +65,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
-const { width } = Dimensions.get("window");
+const { width, height } = Dimensions.get("window");
 
 interface MediaItem {
     id: string;
@@ -91,6 +93,9 @@ interface EventData {
     max_attendees: number | null;
     current_attendees: number;
     is_public: boolean;
+    is_paid: boolean;
+    price: number | null;
+    status?: string;
 }
 
 interface Organizer {
@@ -148,6 +153,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
     const [showQRModal, setShowQRModal] = useState(false);
     const [showGalleryModal, setShowGalleryModal] = useState(false);
     const [selectedMediaIndex, setSelectedMediaIndex] = useState(0);
+    const [showTicketReveal, setShowTicketReveal] = useState(false);
 
     // Animation values
     const pulseAnim = useSharedValue(1);
@@ -183,6 +189,8 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                 setEvent({
                     ...eventInfo,
                     cover_image: eventInfo.cover_image_url || eventInfo.cover_image || null,
+                    is_paid: eventInfo.is_paid,
+                    price: eventInfo.price,
                 });
 
                 // Map organizer
@@ -274,6 +282,9 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                 max_attendees: eventData.max_attendees,
                 current_attendees: eventData.current_attendees,
                 is_public: eventData.is_public,
+                is_paid: eventData.is_paid,
+                price: eventData.price,
+                status: eventData.status,
             });
 
             // Get organizer
@@ -376,6 +387,23 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         } catch { }
     };
 
+    const initiatePayment = async (amount: number): Promise<{ success: boolean; paymentId?: string }> => {
+        return new Promise((resolve) => {
+            // Mock payment delay
+            setTimeout(() => {
+                const isSuccess = true; // Simulate success
+                if (isSuccess) {
+                    resolve({
+                        success: true,
+                        paymentId: `pay_${Math.random().toString(36).substring(7)}`,
+                    });
+                } else {
+                    resolve({ success: false });
+                }
+            }, 2000);
+        });
+    };
+
     const handleRegister = async () => {
         if (!user || !event) return;
 
@@ -383,39 +411,56 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         setIsRegistering(true);
 
         try {
+            let paymentId = null;
+
+            // Payment Logic
+            // Check both is_paid flag and price > 0 to be safe
+            if ((event.is_paid || event.price) && Number(event.price) > 0) {
+                const price = typeof event.price === 'string' ? parseFloat(event.price) : event.price;
+
+                // console.log("Initiating payment for:", price);
+                // Trigger Mock Payment
+                const paymentResult = await initiatePayment(price || 0);
+
+                if (!paymentResult.success) {
+                    Alert.alert("Payment Failed", "The transaction could not be completed.");
+                    setIsRegistering(false);
+                    return;
+                }
+
+                paymentId = paymentResult.paymentId;
+            }
+
             // Try RPC first
             const { data, error } = await supabase.rpc("register_for_event", {
                 p_event_id: event.id,
-                p_message: null
+                p_payment_id: paymentId
             });
 
             if (!error && data?.success) {
                 triggerHaptic("success");
-                setMyRegistration({
-                    id: data.application_id,
-                    status: data.status,
-                    entry_pass: data.entry_pass,
+
+                // Normalizing response data
+                const newReg: MyRegistration = {
+                    id: data.ticket?.id || data.application_id,
+                    status: data.ticket?.status || data.status || "approved",
+                    entry_pass: data.ticket?.entry_pass || data.entry_pass,
                     entry_time: null,
                     attendance_marked: false,
                     applied_at: new Date().toISOString(),
-                });
+                };
+
+                setMyRegistration(newReg);
                 setMyRole("participant");
 
-                if (data.entry_pass) {
-                    Alert.alert(
-                        "Registered! 🎉",
-                        data.message,
-                        [{ text: "View Entry Pass", onPress: () => setShowQRModal(true) }]
-                    );
-                } else {
-                    Alert.alert("Registration", data.message);
-                }
+                // Trigger Reveal Animation
+                setShowTicketReveal(true);
 
                 // Refresh to get updated stats
                 fetchEventDetails();
             } else {
                 // Fallback: Direct insert
-                await registerDirectly();
+                await registerDirectly(paymentId);
             }
         } catch (e: any) {
             console.log("RPC error, trying fallback:", e);
@@ -425,7 +470,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         }
     };
 
-    const registerDirectly = async () => {
+    const registerDirectly = async (paymentId: string | null = null) => {
         if (!user || !event) return;
 
         try {
@@ -445,16 +490,24 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
             // Generate entry pass
             const passCode = `NEX-${Math.random().toString(36).substring(2, 10).toUpperCase()}`;
 
+            const insertPayload: any = {
+                event_id: event.id,
+                user_id: user.id,
+                status: "approved",
+                entry_pass_code: passCode,
+                applied_at: new Date().toISOString(),
+                payment_status: paymentId ? 'completed' : 'not_required'
+            };
+
+            if (paymentId) {
+                insertPayload.payment_id = paymentId;
+                insertPayload.payment_amount = event.price;
+            }
+
             // Create application
             const { data: appData, error: appError } = await supabase
                 .from("event_applications")
-                .insert({
-                    event_id: event.id,
-                    user_id: user.id,
-                    status: "approved",
-                    entry_pass_code: passCode,
-                    applied_at: new Date().toISOString(),
-                })
+                .insert(insertPayload)
                 .select()
                 .single();
 
@@ -476,12 +529,6 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                 applied_at: new Date().toISOString(),
             });
             setMyRole("participant");
-
-            Alert.alert(
-                "Registered! 🎉",
-                "You're all set! Your entry pass is ready.",
-                [{ text: "View Entry Pass", onPress: () => setShowQRModal(true) }]
-            );
 
             fetchEventDetails();
         } catch (e: any) {
@@ -546,6 +593,96 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         }
     };
 
+
+
+    const renderTicketReveal = () => {
+        if (!showTicketReveal || !myRegistration) return null;
+
+        return (
+            <Modal
+                visible={showTicketReveal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowTicketReveal(false)}
+            >
+                <View style={styles.revealContainer}>
+                    <LinearGradient
+                        colors={["rgba(5, 5, 5, 0.95)", "rgba(15, 23, 42, 0.98)"]}
+                        style={StyleSheet.absoluteFill}
+                    />
+
+                    <Animated.View
+                        entering={FadeInDown.springify()}
+                        style={styles.revealContent}
+                    >
+                        {/* Success Header */}
+                        <View style={styles.revealHeader}>
+                            <View style={styles.revealIconContainer}>
+                                <LinearGradient
+                                    colors={["#22c55e", "#16a34a"]}
+                                    style={StyleSheet.absoluteFill}
+                                />
+                                <Check size={40} color="#FFFFFF" strokeWidth={4} />
+                            </View>
+                            <ThemedText style={styles.revealTitle}>You're In!</ThemedText>
+                            <ThemedText style={styles.revealSubtitle}>
+                                Registration Successful
+                            </ThemedText>
+                        </View>
+
+                        {/* Ticket Card */}
+                        <Animated.View
+                            entering={ZoomIn.delay(500).springify()}
+                            style={styles.revealCard}
+                        >
+                            <LinearGradient
+                                colors={["#1e1b4b", "#312e81"]}
+                                style={StyleSheet.absoluteFill}
+                            />
+
+                            <View style={styles.revealCardHeader}>
+                                <ThemedText style={styles.revealEventTitle}>{event?.title}</ThemedText>
+                                <ThemedText style={styles.revealDate}>
+                                    {event?.start_date && new Date(event.start_date).toDateString()}
+                                </ThemedText>
+                            </View>
+
+                            <View style={styles.revealDivider}>
+                                <View style={[styles.punchHole, styles.punchLeft]} />
+                                <View style={styles.dashedLine} />
+                                <View style={[styles.punchHole, styles.punchRight]} />
+                            </View>
+
+                            <View style={styles.revealQrSection}>
+                                <View style={styles.qrContainer}>
+                                    <QRCode
+                                        value={myRegistration.entry_pass || "PENDING"}
+                                        size={140}
+                                        backgroundColor="transparent"
+                                        color="#FFFFFF"
+                                    />
+                                </View>
+                                <ThemedText style={styles.revealPassCode}>
+                                    {myRegistration.entry_pass}
+                                </ThemedText>
+                                <ThemedText style={styles.revealHint}>
+                                    Show this at the entrance
+                                </ThemedText>
+                            </View>
+                        </Animated.View>
+
+                        <Pressable
+                            style={styles.revealCloseButton}
+                            onPress={() => setShowTicketReveal(false)}
+                        >
+                            <ThemedText style={styles.revealCloseText}>Done</ThemedText>
+                        </Pressable>
+                    </Animated.View>
+                </View>
+            </Modal>
+        );
+    };
+
     if (isLoading || !event) {
         return (
             <View style={[styles.container, styles.loadingContainer]}>
@@ -570,9 +707,23 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
     return (
         <View style={styles.container}>
             <LinearGradient
-                colors={["#0f172a", "#050510", "#050505"]}
+                colors={["#050505", "#050505", "#050505"]}
                 style={StyleSheet.absoluteFill}
             />
+
+
+
+            {renderTicketReveal()}
+
+            {/* Cancelled Banner */}
+            {event.status === 'cancelled' && (
+                <Animated.View entering={FadeInDown.delay(200)} style={styles.cancelledBanner}>
+                    <AlertCircle size={20} color="#FFFFFF" />
+                    <ThemedText style={styles.cancelledText}>
+                        This event has been cancelled.
+                    </ThemedText>
+                </Animated.View>
+            )}
 
             {/* Header */}
             <Animated.View
@@ -583,6 +734,9 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                     <ArrowLeft size={24} color="#FFFFFF" />
                 </Pressable>
                 <View style={styles.headerActions}>
+                    <Pressable onPress={handleShare} style={styles.headerButton}>
+                        <Share2 size={24} color="#FFFFFF" />
+                    </Pressable>
                     {isStaff && (
                         <Pressable
                             onPress={() => {
@@ -595,455 +749,234 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                             }}
                             style={styles.headerButton}
                         >
-                            <Edit3 size={22} color="#6366f1" />
+                            <Edit3 size={22} color="#FFFFFF" />
                         </Pressable>
                     )}
-                    <Pressable onPress={handleShare} style={styles.headerButton}>
-                        <Share2 size={24} color="#FFFFFF" />
-                    </Pressable>
                 </View>
             </Animated.View>
 
             <ScrollView
                 style={styles.scrollView}
-                contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + 120 }]}
                 showsVerticalScrollIndicator={false}
+                contentContainerStyle={{ paddingBottom: 120 }}
                 refreshControl={
-                    <RefreshControl refreshing={isRefreshing} onRefresh={onRefresh} tintColor="#6366f1" />
+                    <RefreshControl
+                        refreshing={isRefreshing}
+                        onRefresh={() => { setIsRefreshing(true); fetchEventDetails(); }}
+                        tintColor="#6366f1"
+                    />
                 }
             >
-                {/* Cover Image / Poster */}
-                <Animated.View entering={FadeIn}>
-                    {event.cover_image || media.poster.length > 0 ? (
-                        <Pressable onPress={() => openGallery(0)}>
-                            <Image
-                                source={{ uri: event.cover_image || media.poster[0]?.url }}
-                                style={styles.coverImage}
-                            />
-                            {media.gallery.length > 0 && (
-                                <View style={styles.galleryBadge}>
-                                    <Camera size={14} color="#FFFFFF" />
-                                    <ThemedText style={styles.galleryBadgeText}>
-                                        {media.gallery.length} photos
-                                    </ThemedText>
-                                </View>
-                            )}
-                        </Pressable>
+                {/* Hero Section */}
+                <View style={styles.heroContainer}>
+                    {event.cover_image ? (
+                        <Image source={{ uri: event.cover_image }} style={styles.heroImage} />
                     ) : (
-                        <LinearGradient
-                            colors={["#6366f1", "#a855f7"]}
-                            style={styles.coverPlaceholder}
-                        >
-                            <Calendar size={60} color="#FFFFFF" />
-                        </LinearGradient>
+                        <View style={styles.heroPlaceholder} />
                     )}
+                    <LinearGradient
+                        colors={['transparent', '#050505']}
+                        style={styles.heroGradient}
+                        locations={[0.4, 1]}
+                    />
 
-                    {/* Category Badge */}
-                    <View style={styles.categoryBadge}>
-                        <ThemedText style={styles.categoryText}>{event.category}</ThemedText>
-                    </View>
-                </Animated.View>
-
-                {/* Event Title & Role Badge */}
-                <Animated.View entering={FadeInDown.delay(100)} style={styles.titleSection}>
-                    <ThemedText style={styles.title}>{event.title}</ThemedText>
-
-                    {myRole && (
-                        <View style={[styles.roleBadge, { backgroundColor: getRoleColor(myRole) + "20" }]}>
-                            <RoleIcon size={14} color={getRoleColor(myRole)} />
-                            <ThemedText style={[styles.roleText, { color: getRoleColor(myRole) }]}>
-                                {myRole.charAt(0).toUpperCase() + myRole.slice(1)}
-                            </ThemedText>
-                        </View>
-                    )}
-                </Animated.View>
-
-                {/* Quick Info Cards */}
-                <Animated.View entering={FadeInDown.delay(150)} style={styles.quickInfoRow}>
-                    <View style={styles.quickInfoCard}>
-                        <Calendar size={20} color="#6366f1" />
-                        <ThemedText style={styles.quickInfoValue}>
-                            {new Date(event.start_date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                        </ThemedText>
-                        <ThemedText style={styles.quickInfoLabel}>Date</ThemedText>
-                    </View>
-
-                    <View style={styles.quickInfoCard}>
-                        <Clock size={20} color="#a855f7" />
-                        <ThemedText style={styles.quickInfoValue}>{formatTime(event.start_date)}</ThemedText>
-                        <ThemedText style={styles.quickInfoLabel}>Start</ThemedText>
-                    </View>
-
-                    <View style={styles.quickInfoCard}>
-                        <Users size={20} color="#22c55e" />
-                        <ThemedText style={styles.quickInfoValue}>
-                            {event.current_attendees}{event.max_attendees ? `/${event.max_attendees}` : ""}
-                        </ThemedText>
-                        <ThemedText style={styles.quickInfoLabel}>Going</ThemedText>
-                    </View>
-                </Animated.View>
-
-                {/* Registration Status / Entry Pass */}
-                {isRegistered && hasEntryPass && (
-                    <Animated.View entering={FadeInDown.delay(200)}>
-                        <Pressable
-                            onPress={() => { triggerHaptic(); setShowQRModal(true); }}
-                            style={styles.entryPassCard}
-                        >
-                            <LinearGradient
-                                colors={["rgba(34, 197, 94, 0.15)", "rgba(34, 197, 94, 0.05)"]}
-                                style={styles.entryPassGradient}
-                            >
-                                <View style={styles.entryPassLeft}>
-                                    <CheckCircle size={24} color="#22c55e" />
-                                    <View>
-                                        <ThemedText style={styles.entryPassTitle}>You're Registered!</ThemedText>
-                                        <ThemedText style={styles.entryPassSubtitle}>Tap to view your entry pass</ThemedText>
-                                    </View>
-                                </View>
-                                <Animated.View style={pulseStyle}>
-                                    <QrCode size={32} color="#22c55e" />
-                                </Animated.View>
-                            </LinearGradient>
-                        </Pressable>
-                    </Animated.View>
-                )}
-
-                {/* Connections Attending */}
-                {connections.length > 0 && (
-                    <Animated.View entering={FadeInDown.delay(250)} style={styles.section}>
-                        <ThemedText style={styles.sectionTitle}>
-                            {connections.length} Connection{connections.length > 1 ? "s" : ""} Going
-                        </ThemedText>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                            <View style={styles.connectionsRow}>
-                                {connections.map((conn, index) => (
-                                    <Animated.View
-                                        key={conn.id}
-                                        entering={SlideInRight.delay(index * 50)}
-                                    >
-                                        <Pressable
-                                            style={styles.connectionAvatar}
-                                            onPress={() => navigation.navigate("ConnectionDetail", { id: conn.id })}
-                                        >
-                                            {conn.avatar ? (
-                                                <Image source={{ uri: conn.avatar }} style={styles.connectionImage} />
-                                            ) : (
-                                                <View style={styles.connectionImagePlaceholder}>
-                                                    <ThemedText style={styles.connectionInitial}>
-                                                        {conn.name.charAt(0)}
-                                                    </ThemedText>
-                                                </View>
-                                            )}
-                                            <ThemedText style={styles.connectionName} numberOfLines={1}>
-                                                {conn.name.split(" ")[0]}
-                                            </ThemedText>
-                                        </Pressable>
-                                    </Animated.View>
-                                ))}
+                    <View style={styles.heroContent}>
+                        <View style={styles.pillContainer}>
+                            <View style={styles.categoryPill}>
+                                <ThemedText style={styles.categoryText}>{event.category || "Event"}</ThemedText>
                             </View>
-                        </ScrollView>
-                    </Animated.View>
-                )}
-
-                {/* Event Gallery Preview */}
-                {allGalleryMedia.length > 0 && (
-                    <Animated.View entering={FadeInDown.delay(280)} style={styles.section}>
-                        <View style={styles.sectionHeader}>
-                            <ThemedText style={styles.sectionTitle}>Gallery</ThemedText>
-                            <Pressable onPress={() => openGallery(0)}>
-                                <ThemedText style={styles.seeAllText}>See All</ThemedText>
-                            </Pressable>
-                        </View>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                            <View style={styles.galleryRow}>
-                                {allGalleryMedia.slice(0, 5).map((item, index) => (
-                                    <Pressable
-                                        key={item.id}
-                                        onPress={() => openGallery(index)}
-                                        style={styles.galleryItem}
-                                    >
-                                        <Image
-                                            source={{ uri: item.thumbnail || item.url }}
-                                            style={styles.galleryImage}
-                                        />
-                                        {item.type?.includes("video") && (
-                                            <View style={styles.videoOverlay}>
-                                                <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
-                                            </View>
-                                        )}
-                                    </Pressable>
-                                ))}
-                                {allGalleryMedia.length > 5 && (
-                                    <Pressable onPress={() => openGallery(5)} style={styles.moreGallery}>
-                                        <ThemedText style={styles.moreGalleryText}>
-                                            +{allGalleryMedia.length - 5}
-                                        </ThemedText>
-                                    </Pressable>
-                                )}
-                            </View>
-                        </ScrollView>
-                    </Animated.View>
-                )}
-
-                {/* Videos Section */}
-                {media.videos.length > 0 && (
-                    <Animated.View entering={FadeInDown.delay(300)} style={styles.section}>
-                        <ThemedText style={styles.sectionTitle}>Videos</ThemedText>
-                        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                            <View style={styles.videosRow}>
-                                {media.videos.map((video) => (
-                                    <Pressable key={video.id} style={styles.videoCard}>
-                                        <Image
-                                            source={{ uri: video.thumbnail || video.url }}
-                                            style={styles.videoThumbnail}
-                                        />
-                                        <View style={styles.videoPlayButton}>
-                                            <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
-                                        </View>
-                                        {video.duration && (
-                                            <View style={styles.videoDuration}>
-                                                <ThemedText style={styles.videoDurationText}>
-                                                    {Math.floor(video.duration / 60)}:{String(video.duration % 60).padStart(2, "0")}
-                                                </ThemedText>
-                                            </View>
-                                        )}
-                                        {video.title && (
-                                            <ThemedText style={styles.videoTitle} numberOfLines={1}>
-                                                {video.title}
-                                            </ThemedText>
-                                        )}
-                                    </Pressable>
-                                ))}
-                            </View>
-                        </ScrollView>
-                    </Animated.View>
-                )}
-
-                {/* About Section */}
-                <Animated.View entering={FadeInDown.delay(320)} style={styles.section}>
-                    <ThemedText style={styles.sectionTitle}>About</ThemedText>
-                    <View style={styles.sectionCard}>
-                        <ThemedText style={styles.description}>{event.description}</ThemedText>
-                    </View>
-                </Animated.View>
-
-                {/* Date & Time Section */}
-                <Animated.View entering={FadeInDown.delay(350)} style={styles.section}>
-                    <ThemedText style={styles.sectionTitle}>Date & Time</ThemedText>
-                    <View style={styles.sectionCard}>
-                        <View style={styles.detailRow}>
-                            <Calendar size={18} color="#6366f1" />
-                            <ThemedText style={styles.detailText}>{formatDate(event.start_date)}</ThemedText>
-                        </View>
-                        <View style={styles.detailRow}>
-                            <Clock size={18} color="#a855f7" />
-                            <ThemedText style={styles.detailText}>
-                                {formatTime(event.start_date)} - {formatTime(event.end_date)}
-                            </ThemedText>
-                        </View>
-                    </View>
-                </Animated.View>
-
-                {/* Location Section */}
-                {event.event_type !== "virtual" && (
-                    <Animated.View entering={FadeInDown.delay(380)} style={styles.section}>
-                        <ThemedText style={styles.sectionTitle}>Location</ThemedText>
-                        <Pressable style={styles.sectionCard}>
-                            <View style={styles.detailRow}>
-                                <Building2 size={18} color="#22c55e" />
-                                <ThemedText style={styles.detailText}>{event.venue_name || "Venue TBA"}</ThemedText>
-                            </View>
-                            {event.address && (
-                                <View style={styles.detailRow}>
-                                    <MapPin size={18} color="#6b7280" />
-                                    <ThemedText style={styles.detailTextSecondary}>{event.address}</ThemedText>
-                                </View>
+                            {allGalleryMedia.length > 0 && (
+                                <Pressable
+                                    style={styles.photoPill}
+                                    onPress={() => openGallery(0)}
+                                >
+                                    <Camera size={14} color="#d1d5db" />
+                                    <ThemedText style={styles.photoPillText}>{allGalleryMedia.length} photos</ThemedText>
+                                </Pressable>
                             )}
-                            <View style={styles.detailRow}>
-                                <Navigation size={18} color="#6b7280" />
-                                <ThemedText style={styles.detailTextSecondary}>
-                                    {[event.city, event.country].filter(Boolean).join(", ") || "Location TBA"}
-                                </ThemedText>
-                            </View>
-                            <View style={styles.mapButton}>
-                                <ThemedText style={styles.mapButtonText}>Open in Maps</ThemedText>
-                                <ExternalLink size={14} color="#6366f1" />
-                            </View>
-                        </Pressable>
-                    </Animated.View>
-                )}
+                        </View>
+                        <ThemedText style={styles.heroTitle}>{event.title}</ThemedText>
+                    </View>
+                </View>
 
-                {/* Virtual Link (only for registered users) */}
-                {event.event_type !== "in_person" && event.virtual_link && isRegistered && (
-                    <Animated.View entering={FadeInDown.delay(400)} style={styles.section}>
-                        <ThemedText style={styles.sectionTitle}>Virtual Meeting</ThemedText>
-                        <Pressable style={[styles.sectionCard, styles.virtualCard]}>
-                            <Video size={24} color="#6366f1" />
-                            <View style={{ flex: 1 }}>
-                                <ThemedText style={styles.virtualTitle}>Join Online</ThemedText>
-                                <ThemedText style={styles.virtualLink} numberOfLines={1}>
-                                    {event.virtual_link}
-                                </ThemedText>
-                            </View>
-                            <ExternalLink size={20} color="#6366f1" />
-                        </Pressable>
-                    </Animated.View>
-                )}
+                {/* Info Grid */}
+                <View style={styles.contentContainer}>
+                    <View style={styles.gridContainer}>
+                        <View style={styles.gridItem}>
+                            <Calendar size={28} color="#6366f1" strokeWidth={1.5} style={{ marginBottom: 10 }} />
+                            <ThemedText style={styles.gridTitle}>
+                                {new Date(event.start_date).getDate()} {new Date(event.start_date).toLocaleString('default', { month: 'short' })}
+                            </ThemedText>
+                            <ThemedText style={styles.gridSub}>Date</ThemedText>
+                        </View>
 
-                {/* Organizer Section */}
-                {organizer && (
-                    <Animated.View entering={FadeInDown.delay(420)} style={styles.section}>
-                        <ThemedText style={styles.sectionTitle}>Organizer</ThemedText>
-                        <Pressable
-                            style={styles.organizerCard}
-                            onPress={() => navigation.navigate("ConnectionDetail", { id: organizer.id })}
-                        >
-                            {organizer.avatar ? (
-                                <Image source={{ uri: organizer.avatar }} style={styles.organizerAvatar} />
-                            ) : (
-                                <View style={styles.organizerAvatarPlaceholder}>
-                                    <ThemedText style={styles.organizerInitial}>
-                                        {organizer.name.charAt(0)}
+                        <View style={styles.gridItem}>
+                            <Clock size={28} color="#a855f7" strokeWidth={1.5} style={{ marginBottom: 10 }} />
+                            <ThemedText style={styles.gridTitle}>
+                                {formatTime(event.start_date)}
+                            </ThemedText>
+                            <ThemedText style={styles.gridSub}>Start</ThemedText>
+                        </View>
+
+                        <View style={styles.gridItem}>
+                            <Users size={28} color="#22c55e" strokeWidth={1.5} style={{ marginBottom: 10 }} />
+                            <ThemedText style={styles.gridTitle}>
+                                {event.current_attendees}
+                            </ThemedText>
+                            <ThemedText style={styles.gridSub}>Going</ThemedText>
+                        </View>
+                    </View>
+
+                    {/* About */}
+                    <View style={styles.section}>
+                        <ThemedText style={styles.sectionTitleFormal}>About Event</ThemedText>
+                        <View style={styles.aboutCard}>
+                            <ThemedText style={styles.description}>
+                                {event.description || "No description provided."}
+                            </ThemedText>
+                        </View>
+                    </View>
+
+                    {/* Gallery Preview */}
+                    {allGalleryMedia.length > 0 && (
+                        <View style={styles.section}>
+                            <View style={styles.sectionHeader}>
+                                <ThemedText style={styles.sectionTitleFormal}>Gallery</ThemedText>
+                                <Pressable style={styles.seeAllButton} onPress={() => openGallery(0)}>
+                                    <ThemedText style={styles.seeAllButtonText}>See All</ThemedText>
+                                </Pressable>
+                            </View>
+                            <View style={styles.galleryGrid}>
+                                {allGalleryMedia.slice(0, 4).map((item, index) => (
+                                    <Pressable
+                                        key={index}
+                                        onPress={() => openGallery(index)}
+                                        style={styles.galleryPreviewItem}
+                                    >
+                                        <Image source={{ uri: item.url }} style={styles.galleryPreviewImage} />
+                                        {index === 3 && allGalleryMedia.length > 4 && (
+                                            <View style={styles.galleryMoreOverlay}>
+                                                <ThemedText style={styles.galleryMoreText}>+{allGalleryMedia.length - 4}</ThemedText>
+                                            </View>
+                                        )}
+                                    </Pressable>
+                                ))}
+                            </View>
+                        </View>
+                    )}
+
+                    {/* Organizer */}
+                    {organizer && (
+                        <View style={styles.section}>
+                            <ThemedText style={styles.sectionTitleFormal}>Organizer</ThemedText>
+                            <Pressable
+                                style={styles.organizerCard}
+                                onPress={() => navigation.navigate("ConnectionDetail", { id: organizer.id })}
+                            >
+                                {organizer.avatar ? (
+                                    <Image source={{ uri: organizer.avatar }} style={styles.organizerAvatar} />
+                                ) : (
+                                    <View style={styles.organizerAvatarPlaceholder}>
+                                        <ThemedText style={styles.organizerInitial}>
+                                            {organizer.name.charAt(0)}
+                                        </ThemedText>
+                                    </View>
+                                )}
+                                <View style={styles.organizerInfo}>
+                                    <ThemedText style={styles.organizerName}>{organizer.name}</ThemedText>
+                                    <ThemedText style={styles.organizerHeadline}>
+                                        {organizer.title || organizer.headline || "Event Organizer"}
                                     </ThemedText>
                                 </View>
-                            )}
-                            <View style={styles.organizerInfo}>
-                                <ThemedText style={styles.organizerName}>{organizer.name}</ThemedText>
-                                <ThemedText style={styles.organizerHeadline}>
-                                    {organizer.title || organizer.headline || "Event Organizer"}
-                                </ThemedText>
-                            </View>
-                            <ChevronRight size={20} color="#6b7280" />
-                        </Pressable>
-                    </Animated.View>
-                )}
-
-                {/* Staff Actions */}
-                {isStaff && (
-                    <Animated.View entering={FadeInDown.delay(450)} style={styles.section}>
-                        <ThemedText style={styles.sectionTitle}>Staff Actions</ThemedText>
-                        <View style={styles.staffActionsRow}>
-                            <Pressable
-                                style={styles.staffAction}
-                                onPress={() => navigation.navigate("EventScanner", { eventId: event.id })}
-                            >
-                                <LinearGradient
-                                    colors={["#6366f1", "#a855f7"]}
-                                    style={styles.staffActionGradient}
-                                >
-                                    <QrCode size={24} color="#FFFFFF" />
-                                    <ThemedText style={styles.staffActionText}>Scan Entry</ThemedText>
-                                </LinearGradient>
-                            </Pressable>
-                            <Pressable
-                                style={styles.staffAction}
-                                onPress={() => navigation.navigate("EventAttendees", { eventId: event.id })}
-                            >
-                                <View style={styles.staffActionOutline}>
-                                    <Users size={24} color="#6366f1" />
-                                    <ThemedText style={styles.staffActionTextOutline}>Attendees</ThemedText>
-                                </View>
+                                <ChevronRight size={20} color="#6b7280" />
                             </Pressable>
                         </View>
-                    </Animated.View>
-                )}
+                    )}
+
+                    {/* Location */}
+                    <View style={styles.section}>
+                        <ThemedText style={styles.sectionTitleFormal}>Location</ThemedText>
+                        <View style={styles.locationCard}>
+                            <View style={styles.locationRow}>
+                                <MapPin size={24} color="#f59e0b" />
+                                <View style={{ flex: 1 }}>
+                                    <ThemedText style={styles.locationName}>
+                                        {event.venue_name || "Virtual Event"}
+                                    </ThemedText>
+                                    <ThemedText style={styles.locationAddress}>
+                                        {event.address || event.city}
+                                    </ThemedText>
+                                </View>
+                            </View>
+                        </View>
+                    </View>
+                </View>
             </ScrollView>
 
-            {/* Bottom Action Bar - Only for non-registered, non-staff, upcoming events */}
-            {!isRegistered && !isStaff && isUpcoming && (
-                <Animated.View
-                    entering={FadeInUp}
-                    style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
-                >
-                    <BlurView intensity={80} tint="dark" style={styles.bottomBarBlur}>
-                        <View style={styles.bottomBarContent}>
-                            <View style={styles.bottomBarInfo}>
-                                {stats && stats.spots_left !== null && stats.spots_left !== undefined && (
-                                    <ThemedText style={styles.spotsText}>
-                                        {stats.spots_left > 0 ? `${stats.spots_left} spots left` : "Event Full"}
-                                    </ThemedText>
-                                )}
-                                <ThemedText style={styles.freeText}>Free Event</ThemedText>
-                            </View>
-                            <Pressable
-                                onPress={handleRegister}
-                                disabled={isRegistering || (stats?.spots_left === 0)}
-                                style={[styles.registerButton, stats?.spots_left === 0 && { opacity: 0.5 }]}
-                            >
-                                <LinearGradient
-                                    colors={["#6366f1", "#a855f7"]}
-                                    style={styles.registerButtonGradient}
-                                >
-                                    {isRegistering ? (
-                                        <ActivityIndicator size="small" color="#FFFFFF" />
-                                    ) : (
-                                        <>
-                                            <UserPlus size={20} color="#FFFFFF" />
-                                            <ThemedText style={styles.registerButtonText}>
-                                                {stats?.spots_left === 0 ? "Join Waitlist" : "Register"}
-                                            </ThemedText>
-                                        </>
-                                    )}
-                                </LinearGradient>
-                            </Pressable>
-                        </View>
-                    </BlurView>
-                </Animated.View>
+            {/* Bottom Action Bar for Participants */}
+            {!isRegistered && !isStaff && isUpcoming && event.status !== 'cancelled' && (
+                <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+                    <View>
+                        <ThemedText style={styles.footerLabel}>Price</ThemedText>
+                        <ThemedText style={styles.footerPrice}>
+                            {event.is_paid ? `$${event.price}` : "Free"}
+                        </ThemedText>
+                    </View>
+                    <Pressable
+                        onPress={handleRegister}
+                        disabled={isRegistering || (stats?.spots_left === 0)}
+                        style={[styles.footerButton, styles.footerButtonRegister, stats?.spots_left === 0 && { opacity: 0.5 }]}
+                    >
+                        {isRegistering ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                            <>
+                                <ThemedText style={styles.footerButtonText}>
+                                    {stats?.spots_left === 0 ? "Waitlist" : (event.is_paid ? `Pay $${event.price}` : "Register")}
+                                </ThemedText>
+                                <UserPlus size={20} color="#FFFFFF" />
+                            </>
+                        )}
+                    </Pressable>
+                </View>
             )}
 
-            {/* Bottom Bar for Registered Users - Show Event Pass */}
+            {/* View Ticket Bar */}
             {isRegistered && !isStaff && (
-                <Animated.View
-                    entering={FadeInUp}
-                    style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
-                >
-                    <BlurView intensity={80} tint="dark" style={styles.bottomBarBlur}>
-                        <View style={styles.bottomBarContent}>
-                            <View style={styles.bottomBarInfo}>
-                                <ThemedText style={styles.registeredText}>✓ You're Registered!</ThemedText>
-                                <ThemedText style={styles.freeText}>
-                                    {myRegistration?.entry_pass || "Pass Ready"}
-                                </ThemedText>
-                            </View>
-                            <Pressable
-                                onPress={() => {
-                                    triggerHaptic("success");
-                                    setShowQRModal(true);
-                                }}
-                                style={styles.eventPassButton}
-                            >
-                                <LinearGradient
-                                    colors={["#22c55e", "#16a34a"]}
-                                    style={styles.registerButtonGradient}
-                                >
-                                    <Ticket size={20} color="#FFFFFF" />
-                                    <ThemedText style={styles.registerButtonText}>Event Pass</ThemedText>
-                                </LinearGradient>
-                            </Pressable>
-                        </View>
-                    </BlurView>
-                </Animated.View>
+                <View style={[styles.stickyFooter, { paddingBottom: Math.max(insets.bottom, 20) }]}>
+                    <View>
+                        <ThemedText style={styles.footerLabel}>Status</ThemedText>
+                        <ThemedText style={{ color: "#22c55e", fontSize: 16, fontWeight: "700" }}>
+                            Given Access
+                        </ThemedText>
+                    </View>
+                    <Pressable
+                        onPress={() => {
+                            triggerHaptic("success");
+                            setShowQRModal(true);
+                        }}
+                        style={[styles.footerButton, styles.footerButtonTicket]}
+                    >
+                        <ThemedText style={styles.footerButtonText}>View Ticket</ThemedText>
+                        <Ticket size={20} color="#FFFFFF" />
+                    </Pressable>
+                </View>
             )}
 
-            {/* Bottom Bar for Staff - Event Management */}
+            {/* Staff Bottom Bar */}
             {isStaff && (
-                <Animated.View
-                    entering={FadeInUp}
-                    style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
-                >
-                    <BlurView intensity={80} tint="dark" style={styles.bottomBarBlur}>
+                <View style={styles.bottomBar}>
+                    <BlurView intensity={80} tint="dark" style={[styles.bottomBarBlur, { paddingBottom: Math.max(insets.bottom, 20) }]}>
                         <View style={styles.bottomBarContent}>
                             <View style={styles.bottomBarInfo}>
-                                <ThemedText style={styles.staffRoleText}>
-                                    {myRole === "chairman" ? "👑 Chairman" :
-                                        myRole === "coordinator" ? "🎯 Coordinator" :
-                                            myRole === "organizer" ? "📋 Organizer" : "🙋 Volunteer"}
-                                </ThemedText>
+                                <View style={styles.roleContainer}>
+                                    {myRole === "chairman" && <Crown size={14} color="#f59e0b" fill="#f59e0b" />}
+                                    <ThemedText style={[styles.staffRoleText, { color: getRoleColor(myRole) }]}>
+                                        {myRole?.toUpperCase()}
+                                    </ThemedText>
+                                </View>
                                 <ThemedText style={styles.freeText}>
-                                    {myRole === "chairman" || myRole === "coordinator"
-                                        ? "Tap to manage your event"
-                                        : `${stats?.registered || 0} registered`}
+                                    {stats?.registered || 0} registered • Staff Ops
                                 </ThemedText>
                             </View>
                             <Pressable
@@ -1060,17 +993,15 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                                     style={styles.registerButtonGradient}
                                 >
                                     <Settings size={20} color="#FFFFFF" />
-                                    <ThemedText style={styles.registerButtonText}>
-                                        {myRole === "chairman" || myRole === "coordinator" ? "Manage" : "Check-In"}
-                                    </ThemedText>
+                                    <ThemedText style={styles.registerButtonText}>Manage</ThemedText>
                                 </LinearGradient>
                             </Pressable>
                         </View>
                     </BlurView>
-                </Animated.View>
+                </View>
             )}
 
-            {/* QR Code Modal */}
+            {/* Modals */}
             <Modal
                 visible={showQRModal}
                 animationType="slide"
@@ -1080,28 +1011,23 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                 <View style={styles.qrModal}>
                     <Animated.View entering={ZoomIn} style={styles.qrModalContent}>
                         <LinearGradient
-                            colors={["#1a1a2e", "#16213e"]}
+                            colors={["#1c1c1e", "#1c1c1e"]}
                             style={styles.qrCard}
                         >
                             <Pressable
                                 style={styles.qrCloseButton}
                                 onPress={() => setShowQRModal(false)}
                             >
-                                <X size={24} color="#FFFFFF" />
+                                <X size={20} color="#FFFFFF" />
                             </Pressable>
 
                             <View style={styles.qrHeader}>
-                                <Ticket size={24} color="#22c55e" />
-                                <ThemedText style={styles.qrTitle}>Entry Pass</ThemedText>
+                                <ThemedText style={styles.qrTitle}>OFFICIAL ENTRY PASS</ThemedText>
+                                <ThemedText style={styles.qrEventTitle}>{event.title}</ThemedText>
                             </View>
 
-                            <ThemedText style={styles.qrEventTitle}>{event.title}</ThemedText>
-
                             <View style={styles.qrCodeContainer}>
-                                <LinearGradient
-                                    colors={["#6366f1", "#a855f7"]}
-                                    style={styles.qrCodeBorder}
-                                >
+                                <View style={styles.qrCodeBorder}>
                                     <View style={styles.qrCodeInner}>
                                         <QRCode
                                             value={JSON.stringify({
@@ -1114,29 +1040,29 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                                             color="#000000"
                                         />
                                     </View>
-                                </LinearGradient>
+                                </View>
                                 <ThemedText style={styles.qrPassCode}>
                                     {myRegistration?.entry_pass}
                                 </ThemedText>
                             </View>
 
                             <View style={styles.qrDetails}>
-                                <View style={styles.qrDetailRow}>
+                                <View style={styles.detailRow}>
                                     <Calendar size={16} color="#6366f1" />
-                                    <ThemedText style={styles.qrDetailText}>
+                                    <ThemedText style={styles.detailText}>
                                         {formatDate(event.start_date)}
                                     </ThemedText>
                                 </View>
-                                <View style={styles.qrDetailRow}>
+                                <View style={styles.detailRow}>
                                     <Clock size={16} color="#a855f7" />
-                                    <ThemedText style={styles.qrDetailText}>
+                                    <ThemedText style={styles.detailText}>
                                         {formatTime(event.start_date)}
                                     </ThemedText>
                                 </View>
-                                <View style={styles.qrDetailRow}>
+                                <View style={styles.detailRow}>
                                     <MapPin size={16} color="#22c55e" />
-                                    <ThemedText style={styles.qrDetailText}>
-                                        {event.venue_name || event.city || "Virtual Event"}
+                                    <ThemedText style={styles.detailText}>
+                                        {event.venue_name || "Virtual Event"}
                                     </ThemedText>
                                 </View>
                             </View>
@@ -1192,20 +1118,39 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
             </Modal>
         </View>
     );
+
 }
 
+
+
 const styles = StyleSheet.create({
+    cancelledBanner: {
+        position: 'absolute',
+        bottom: 100, // Above footer or floating
+        left: 20,
+        right: 20,
+        backgroundColor: '#ef4444',
+        padding: 16,
+        borderRadius: 12,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 10,
+        zIndex: 90,
+        elevation: 10,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 4,
+    },
+    cancelledText: {
+        color: '#FFFFFF',
+        fontSize: 16,
+        fontWeight: '600',
+    },
     container: {
         flex: 1,
         backgroundColor: "#050505",
-    },
-    loadingContainer: {
-        justifyContent: "center",
-        alignItems: "center",
-    },
-    loadingText: {
-        marginTop: 12,
-        color: "#6b7280",
     },
     header: {
         position: "absolute",
@@ -1214,425 +1159,338 @@ const styles = StyleSheet.create({
         right: 0,
         flexDirection: "row",
         justifyContent: "space-between",
-        paddingHorizontal: 16,
-        paddingBottom: 12,
-        zIndex: 10,
+        paddingHorizontal: 20,
+        paddingBottom: 20,
+        zIndex: 50,
     },
     headerButton: {
         width: 44,
         height: 44,
         borderRadius: 22,
-        backgroundColor: "rgba(255, 255, 255, 0.08)",
+        backgroundColor: "rgba(0, 0, 0, 0.3)",
         alignItems: "center",
         justifyContent: "center",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
     },
     headerActions: {
         flexDirection: "row",
-        gap: 10,
+        gap: 12,
     },
     scrollView: {
         flex: 1,
     },
-    scrollContent: {
-        paddingHorizontal: 16,
-    },
-    coverImage: {
+    heroContainer: {
+        height: width * 1.1,
         width: width,
-        height: 280,
-        marginLeft: -16,
+        position: "relative",
+        justifyContent: "flex-end",
     },
-    coverPlaceholder: {
-        width: width,
-        height: 280,
-        marginLeft: -16,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    galleryBadge: {
+    heroImage: {
+        width: "100%",
+        height: "100%",
         position: "absolute",
-        bottom: 12,
-        right: 12,
+        top: 0,
+        left: 0,
+        resizeMode: "cover",
+    },
+    heroPlaceholder: {
+        width: "100%",
+        height: "100%",
+        backgroundColor: "#1a1a1a",
+        position: "absolute",
+        top: 0,
+        left: 0,
+    },
+    heroGradient: {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+    },
+    heroContent: {
+        paddingHorizontal: 20,
+        paddingBottom: 40,
+        zIndex: 20,
+    },
+    pillContainer: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 6,
-        backgroundColor: "rgba(0, 0, 0, 0.6)",
-        paddingHorizontal: 10,
-        paddingVertical: 5,
-        borderRadius: 16,
+        gap: 10,
+        marginBottom: 16,
     },
-    galleryBadgeText: {
-        fontSize: 12,
-        color: "#FFFFFF",
-    },
-    categoryBadge: {
-        position: "absolute",
-        bottom: 16,
-        left: 0,
-        backgroundColor: "rgba(99, 102, 241, 0.9)",
-        paddingHorizontal: 14,
+    categoryPill: {
+        paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: 20,
+        borderRadius: 100,
+        backgroundColor: "rgba(99, 102, 241, 0.9)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.2)",
     },
     categoryText: {
         fontSize: 12,
         fontWeight: "600",
         color: "#FFFFFF",
     },
-    titleSection: {
-        marginTop: 20,
-        marginBottom: 16,
-    },
-    title: {
-        fontSize: 28,
-        fontWeight: "700",
-        color: "#FFFFFF",
-        marginBottom: 8,
-    },
-    roleBadge: {
+    photoPill: {
         flexDirection: "row",
         alignItems: "center",
-        alignSelf: "flex-start",
         gap: 6,
         paddingHorizontal: 12,
         paddingVertical: 6,
+        borderRadius: 100,
+        backgroundColor: "rgba(0, 0, 0, 0.6)",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.2)",
+    },
+    photoPillText: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    heroTitle: {
+        fontSize: 32,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        lineHeight: 40,
+        textShadowColor: "rgba(0, 0, 0, 0.5)",
+        textShadowOffset: { width: 0, height: 2 },
+        textShadowRadius: 4,
+    },
+    contentContainer: {
+        paddingHorizontal: 20,
+        transform: [{ translateY: -20 }],
+    },
+    gridContainer: {
+        flexDirection: "row",
+        gap: 12,
+        marginBottom: 32,
+    },
+    gridItem: {
+        flex: 1,
+        backgroundColor: "#111111",
         borderRadius: 20,
-    },
-    roleText: {
-        fontSize: 13,
-        fontWeight: "600",
-    },
-    quickInfoRow: {
-        flexDirection: "row",
-        gap: 10,
-        marginBottom: 20,
-    },
-    quickInfoCard: {
-        flex: 1,
-        backgroundColor: "rgba(255, 255, 255, 0.04)",
-        borderRadius: 14,
-        padding: 14,
-        alignItems: "center",
-        gap: 6,
-        borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.06)",
-    },
-    quickInfoValue: {
-        fontSize: 16,
-        fontWeight: "700",
-        color: "#FFFFFF",
-    },
-    quickInfoLabel: {
-        fontSize: 11,
-        color: "#6b7280",
-    },
-    entryPassCard: {
-        marginBottom: 20,
-        borderRadius: 16,
-        overflow: "hidden",
-        borderWidth: 1,
-        borderColor: "rgba(34, 197, 94, 0.3)",
-    },
-    entryPassGradient: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
         padding: 16,
-    },
-    entryPassLeft: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-    },
-    entryPassTitle: {
-        fontSize: 15,
-        fontWeight: "700",
-        color: "#22c55e",
-    },
-    entryPassSubtitle: {
-        fontSize: 12,
-        color: "#6b7280",
-        marginTop: 2,
-    },
-    section: {
-        marginBottom: 20,
-    },
-    sectionHeader: {
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-        marginBottom: 10,
-    },
-    sectionTitle: {
-        fontSize: 14,
-        fontWeight: "600",
-        color: "#6b7280",
-        textTransform: "uppercase",
-        letterSpacing: 0.5,
-        marginBottom: 10,
-    },
-    seeAllText: {
-        fontSize: 13,
-        color: "#6366f1",
-        fontWeight: "600",
-        marginBottom: 10,
-    },
-    sectionCard: {
-        backgroundColor: "rgba(255, 255, 255, 0.04)",
-        borderRadius: 14,
-        padding: 16,
-        borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.06)",
-    },
-    description: {
-        fontSize: 15,
-        color: "#d1d5db",
-        lineHeight: 24,
-    },
-    detailRow: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingVertical: 8,
-    },
-    detailText: {
-        fontSize: 15,
-        color: "#FFFFFF",
-    },
-    detailTextSecondary: {
-        fontSize: 14,
-        color: "#9ca3af",
-    },
-    mapButton: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 6,
-        marginTop: 8,
-        paddingTop: 12,
-        borderTopWidth: 1,
-        borderTopColor: "rgba(255, 255, 255, 0.1)",
-    },
-    mapButtonText: {
-        fontSize: 14,
-        color: "#6366f1",
-        fontWeight: "600",
-    },
-    virtualCard: {
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 14,
-    },
-    virtualTitle: {
-        fontSize: 15,
-        fontWeight: "600",
-        color: "#FFFFFF",
-    },
-    virtualLink: {
-        fontSize: 13,
-        color: "#6b7280",
-        marginTop: 2,
-    },
-    organizerCard: {
-        flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: "rgba(255, 255, 255, 0.04)",
-        borderRadius: 14,
-        padding: 14,
-        borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.06)",
-    },
-    organizerAvatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-    },
-    organizerAvatarPlaceholder: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: "#6366f1",
         alignItems: "center",
         justifyContent: "center",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
     },
-    organizerInitial: {
-        fontSize: 20,
+    gridTitle: {
+        fontSize: 15,
         fontWeight: "700",
         color: "#FFFFFF",
-    },
-    organizerInfo: {
-        flex: 1,
-        marginLeft: 12,
-    },
-    organizerName: {
-        fontSize: 16,
-        fontWeight: "600",
-        color: "#FFFFFF",
-    },
-    organizerHeadline: {
-        fontSize: 13,
-        color: "#6b7280",
-        marginTop: 2,
-    },
-    connectionsRow: {
-        flexDirection: "row",
-        gap: 12,
-    },
-    connectionAvatar: {
-        alignItems: "center",
-        width: 70,
-    },
-    connectionImage: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        borderWidth: 2,
-        borderColor: "#6366f1",
-    },
-    connectionImagePlaceholder: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        backgroundColor: "#1E1E1E",
-        alignItems: "center",
-        justifyContent: "center",
-        borderWidth: 2,
-        borderColor: "#6366f1",
-    },
-    connectionInitial: {
-        fontSize: 20,
-        fontWeight: "700",
-        color: "#6366f1",
-    },
-    connectionName: {
-        fontSize: 12,
-        color: "#9ca3af",
-        marginTop: 6,
+        marginBottom: 2,
         textAlign: "center",
     },
-    galleryRow: {
-        flexDirection: "row",
-        gap: 10,
+    gridSub: {
+        fontSize: 12,
+        color: "#9ca3af",
+        textTransform: "uppercase",
+        letterSpacing: 0.5,
     },
-    galleryItem: {
-        width: 120,
-        height: 90,
+    section: {
+        marginBottom: 32,
+    },
+    sectionTitleFormal: {
+        fontSize: 13,
+        fontWeight: "700",
+        color: "#6b7280",
+        textTransform: "uppercase",
+        letterSpacing: 1.5,
+        marginBottom: 16,
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    aboutCard: {
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+        padding: 24,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.05)",
+    },
+    description: {
+        fontSize: 16,
+        color: "#d1d5db",
+        lineHeight: 26,
+    },
+    galleryGrid: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 8,
+        marginBottom: 16,
+    },
+    galleryPreviewItem: {
+        width: (width - 48) / 2,
+        height: 120,
         borderRadius: 12,
         overflow: "hidden",
+        position: "relative",
     },
-    galleryImage: {
+    galleryPreviewImage: {
         width: "100%",
         height: "100%",
+        resizeMode: "cover",
     },
-    videoOverlay: {
+    galleryMoreOverlay: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: "rgba(0, 0, 0, 0.4)",
+        backgroundColor: "rgba(0, 0, 0, 0.7)",
         alignItems: "center",
         justifyContent: "center",
     },
-    moreGallery: {
-        width: 80,
-        height: 90,
-        borderRadius: 12,
-        backgroundColor: "rgba(255, 255, 255, 0.1)",
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    moreGalleryText: {
+    galleryMoreText: {
         fontSize: 18,
         fontWeight: "700",
         color: "#FFFFFF",
     },
-    videosRow: {
-        flexDirection: "row",
-        gap: 12,
+    seeAllButton: {
+        alignSelf: "flex-start",
+        paddingVertical: 10,
     },
-    videoCard: {
-        width: 200,
-    },
-    videoThumbnail: {
-        width: 200,
-        height: 112,
-        borderRadius: 12,
-        backgroundColor: "#1E1E1E",
-    },
-    videoPlayButton: {
-        position: "absolute",
-        top: 40,
-        left: 88,
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: "rgba(99, 102, 241, 0.9)",
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    videoDuration: {
-        position: "absolute",
-        bottom: 36,
-        right: 8,
-        backgroundColor: "rgba(0, 0, 0, 0.7)",
-        paddingHorizontal: 6,
-        paddingVertical: 2,
-        borderRadius: 4,
-    },
-    videoDurationText: {
-        fontSize: 11,
-        color: "#FFFFFF",
-    },
-    videoTitle: {
-        fontSize: 13,
-        color: "#d1d5db",
-        marginTop: 8,
-    },
-    staffActionsRow: {
-        flexDirection: "row",
-        gap: 12,
-    },
-    staffAction: {
-        flex: 1,
-        borderRadius: 14,
-        overflow: "hidden",
-    },
-    staffActionGradient: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        paddingVertical: 16,
-    },
-    staffActionText: {
-        fontSize: 15,
-        fontWeight: "600",
-        color: "#FFFFFF",
-    },
-    staffActionOutline: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: 10,
-        paddingVertical: 16,
-        borderWidth: 1,
-        borderColor: "#6366f1",
-        borderRadius: 14,
-    },
-    staffActionTextOutline: {
-        fontSize: 15,
+    seeAllButtonText: {
+        fontSize: 14,
         fontWeight: "600",
         color: "#6366f1",
+    },
+    emptyGalleryText: {
+        color: "#6b7280",
+        fontSize: 14,
+        fontStyle: "italic",
+    },
+    organizerCard: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#111111",
+        padding: 16,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    organizerAvatar: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        borderWidth: 2,
+        borderColor: "#6366f1",
+    },
+    organizerAvatarPlaceholder: {
+        width: 56,
+        height: 56,
+        borderRadius: 28,
+        backgroundColor: "#1e1b4b",
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: 2,
+        borderColor: "#6366f1",
+    },
+    organizerInitial: {
+        fontSize: 22,
+        fontWeight: "700",
+        color: "#6366f1",
+    },
+    organizerInfo: {
+        flex: 1,
+        marginLeft: 16,
+    },
+    organizerName: {
+        fontSize: 17,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        marginBottom: 4,
+    },
+    organizerHeadline: {
+        fontSize: 13,
+        color: "#9ca3af",
+    },
+    locationCard: {
+        backgroundColor: "#111111",
+        borderRadius: 20,
+        overflow: "hidden",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.08)",
+    },
+    locationRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 20,
+        gap: 16,
+    },
+    locationName: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        marginBottom: 4,
+    },
+    locationAddress: {
+        fontSize: 14,
+        color: "#9ca3af",
+        lineHeight: 20,
+    },
+    stickyFooter: {
+        position: "absolute",
+        bottom: 0,
+        left: 0,
+        right: 0,
+        backgroundColor: "#050505",
+        borderTopWidth: 1,
+        borderTopColor: "rgba(255, 255, 255, 0.1)",
+        paddingTop: 16,
+        paddingHorizontal: 20,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        zIndex: 100,
+    },
+    footerLabel: {
+        fontSize: 12,
+        color: "#9ca3af",
+        marginBottom: 2,
+    },
+    footerPrice: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    footerButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingHorizontal: 24,
+        paddingVertical: 14,
+        borderRadius: 16,
+        minWidth: 160,
+        justifyContent: "center",
+    },
+    footerButtonRegister: {
+        backgroundColor: "#6366f1",
+    },
+    footerButtonTicket: {
+        backgroundColor: "#22c55e",
+    },
+    footerButtonText: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
     },
     bottomBar: {
         position: "absolute",
         bottom: 0,
         left: 0,
         right: 0,
+        backgroundColor: "#050505",
         zIndex: 100,
-        backgroundColor: "rgba(5, 5, 5, 0.95)",
     },
     bottomBarBlur: {
         paddingTop: 16,
         paddingHorizontal: 20,
+        paddingBottom: 40,
         borderTopWidth: 1,
         borderTopColor: "rgba(255, 255, 255, 0.1)",
-        overflow: "hidden",
     },
     bottomBarContent: {
         flexDirection: "row",
@@ -1646,63 +1504,53 @@ const styles = StyleSheet.create({
         fontSize: 14,
         color: "#22c55e",
         fontWeight: "600",
+        marginBottom: 2,
     },
     freeText: {
-        fontSize: 12,
-        color: "#6b7280",
+        fontSize: 13,
+        color: "#9ca3af",
     },
     registerButton: {
         borderRadius: 14,
         overflow: "hidden",
-        shadowColor: "#6366f1",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
+        elevation: 8,
+    },
+    eventPassButton: {
+        borderRadius: 14,
+        overflow: "hidden",
         elevation: 8,
     },
     registerButtonGradient: {
         flexDirection: "row",
         alignItems: "center",
         gap: 8,
-        paddingHorizontal: 32,
-        paddingVertical: 16,
+        paddingHorizontal: 24,
+        paddingVertical: 14,
+        justifyContent: "center",
     },
     registerButtonText: {
-        fontSize: 16,
-        fontWeight: "700",
+        fontSize: 15,
+        fontWeight: "600",
         color: "#FFFFFF",
     },
-    registeredText: {
-        fontSize: 14,
-        color: "#22c55e",
-        fontWeight: "700",
-    },
-    eventPassButton: {
-        borderRadius: 14,
-        overflow: "hidden",
-        shadowColor: "#22c55e",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 8,
+    roleContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        marginBottom: 4,
     },
     staffRoleText: {
-        fontSize: 14,
-        color: "#f59e0b",
+        fontSize: 12,
         fontWeight: "700",
+        letterSpacing: 0.5,
     },
     manageButton: {
         borderRadius: 14,
         overflow: "hidden",
-        shadowColor: "#f59e0b",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.3,
-        shadowRadius: 8,
-        elevation: 8,
     },
     qrModal: {
         flex: 1,
-        backgroundColor: "rgba(0, 0, 0, 0.85)",
+        backgroundColor: "rgba(0, 0, 0, 0.9)",
         justifyContent: "center",
         alignItems: "center",
         padding: 20,
@@ -1713,71 +1561,229 @@ const styles = StyleSheet.create({
     },
     qrCard: {
         borderRadius: 24,
-        padding: 24,
+        padding: 0,
         alignItems: "center",
+        overflow: "hidden",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
     },
     qrCloseButton: {
         position: "absolute",
-        top: 16,
-        right: 16,
+        top: 20,
+        right: 20,
         width: 36,
         height: 36,
         borderRadius: 18,
-        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        backgroundColor: "rgba(0, 0, 0, 0.5)",
         alignItems: "center",
         justifyContent: "center",
+        zIndex: 20,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.1)",
     },
     qrHeader: {
-        flexDirection: "row",
+        width: "100%",
+        paddingVertical: 24,
         alignItems: "center",
-        gap: 8,
-        marginBottom: 8,
+        backgroundColor: "rgba(99, 102, 241, 0.1)",
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(255, 255, 255, 0.05)",
     },
     qrTitle: {
-        fontSize: 18,
-        fontWeight: "700",
-        color: "#22c55e",
-    },
-    qrEventTitle: {
-        fontSize: 16,
-        fontWeight: "600",
-        color: "#FFFFFF",
-        textAlign: "center",
-        marginBottom: 24,
-    },
-    qrCodeContainer: {
-        alignItems: "center",
-        marginBottom: 24,
-    },
-    qrCodeBorder: {
-        padding: 4,
-        borderRadius: 16,
-    },
-    qrCodeInner: {
-        backgroundColor: "#FFFFFF",
-        borderRadius: 12,
-        padding: 12,
-    },
-    qrPassCode: {
-        fontSize: 18,
+        fontSize: 14,
         fontWeight: "700",
         color: "#6366f1",
         letterSpacing: 2,
-        marginTop: 16,
+        textTransform: "uppercase",
+        marginBottom: 8,
+    },
+    qrEventTitle: {
+        fontSize: 22,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        textAlign: "center",
+        paddingHorizontal: 20,
+    },
+    qrCodeContainer: {
+        alignItems: "center",
+        marginVertical: 32,
+    },
+    // Ticket Reveal Styles
+    revealContainer: {
+        flex: 1,
+        justifyContent: "center",
+        alignItems: "center",
+        padding: 20,
+    },
+    revealContent: {
+        width: "100%",
+        alignItems: "center",
+    },
+    revealHeader: {
+        alignItems: "center",
+        marginBottom: 32,
+    },
+    revealIconContainer: {
+        width: 80,
+        height: 80,
+        borderRadius: 40,
+        justifyContent: "center",
+        alignItems: "center",
+        marginBottom: 16,
+        overflow: "hidden",
+        elevation: 10,
+        shadowColor: "#22c55e",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.5,
+        shadowRadius: 16,
+    },
+    revealTitle: {
+        fontSize: 32,
+        fontWeight: "800",
+        color: "#FFFFFF",
+        marginBottom: 8,
+    },
+    revealSubtitle: {
+        fontSize: 16,
+        color: "#9ca3af",
+    },
+    revealCard: {
+        width: "100%",
+        maxWidth: 340,
+        borderRadius: 24,
+        overflow: "hidden",
+        backgroundColor: "#1e1b4b",
+        elevation: 10,
+    },
+    revealCardHeader: {
+        padding: 24,
+        alignItems: "center",
+    },
+    revealEventTitle: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        textAlign: "center",
+        marginBottom: 8,
+    },
+    revealDate: {
+        fontSize: 14,
+        color: "#a5b4fc",
+    },
+    revealDivider: {
+        height: 24,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        position: "relative",
+    },
+    punchHole: {
+        width: 24,
+        height: 24,
+        borderRadius: 12,
+        backgroundColor: "#05070a", // Matches modal bg mostly
+        position: "absolute",
+        top: 0,
+    },
+    punchLeft: {
+        left: -12,
+    },
+    punchRight: {
+        right: -12,
+    },
+    dashedLine: {
+        flex: 1,
+        height: 1,
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.2)",
+        borderStyle: "dashed",
+        marginHorizontal: 24,
+    },
+    revealQrSection: {
+        padding: 24,
+        alignItems: "center",
+        backgroundColor: "rgba(0, 0, 0, 0.2)",
+    },
+    qrContainer: {
+        padding: 16,
+        backgroundColor: "#FFFFFF",
+        borderRadius: 16,
+        marginBottom: 16,
+    },
+    revealPassCode: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        letterSpacing: 2,
+        marginBottom: 4,
+    },
+    revealHint: {
+        fontSize: 12,
+        color: "#9ca3af",
+    },
+    revealCloseButton: {
+        marginTop: 32,
+        paddingHorizontal: 32,
+        paddingVertical: 12,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+    },
+    revealCloseText: {
+        color: "#FFFFFF",
+        fontSize: 16,
+        fontWeight: "600",
+    },
+    qrCodeBorder: {
+        padding: 12,
+        borderRadius: 24,
+        backgroundColor: "#FFFFFF",
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.3,
+        shadowRadius: 16,
+        elevation: 12,
+    },
+    qrCodeInner: {
+        backgroundColor: "#FFFFFF",
+        borderRadius: 16,
+        overflow: "hidden",
+    },
+    qrPassCode: {
+        fontFamily: Platform.OS === "ios" ? "Courier New" : "monospace",
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#9ca3af",
+        marginTop: 24,
+        letterSpacing: 3,
+        backgroundColor: "rgba(255, 255, 255, 0.05)",
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 8,
+        overflow: "hidden",
     },
     qrDetails: {
         width: "100%",
-        gap: 12,
-        marginBottom: 20,
+        paddingHorizontal: 24,
+        paddingBottom: 32,
+        gap: 20,
     },
-    qrDetailRow: {
+    detailRow: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 10,
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+        padding: 16,
+        borderRadius: 16,
+        gap: 16,
     },
-    qrDetailText: {
+    detailText: {
+        fontSize: 15,
+        color: "#FFFFFF",
+        flex: 1,
+    },
+    detailTextSecondary: {
         fontSize: 14,
-        color: "#d1d5db",
+        color: "#9ca3af",
+        flex: 1,
     },
     qrFooter: {
         fontSize: 12,
@@ -1786,34 +1792,43 @@ const styles = StyleSheet.create({
     },
     galleryModal: {
         flex: 1,
-        backgroundColor: "#000000",
+        backgroundColor: "#000",
     },
     galleryCloseButton: {
         position: "absolute",
-        top: 50,
+        top: 60,
         right: 20,
-        zIndex: 10,
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: "rgba(255, 255, 255, 0.2)",
-        alignItems: "center",
-        justifyContent: "center",
+        zIndex: 50,
+        padding: 8,
+        backgroundColor: "rgba(0,0,0,0.5)",
+        borderRadius: 20,
     },
     galleryModalItem: {
         width: width,
+        height: height,
         justifyContent: "center",
         alignItems: "center",
     },
     galleryModalImage: {
         width: width,
-        height: width,
+        height: width * 1.5,
     },
     galleryModalTitle: {
-        fontSize: 14,
-        color: "#FFFFFF",
-        marginTop: 16,
-        paddingHorizontal: 20,
+        position: "absolute",
+        bottom: 80,
+        left: 20,
+        right: 20,
+        color: "#FFF",
         textAlign: "center",
+        fontSize: 16,
+        fontWeight: "500",
+    },
+    loadingContainer: {
+        justifyContent: "center",
+        alignItems: "center",
+    },
+    loadingText: {
+        marginTop: 12,
+        color: "#6b7280",
     },
 });

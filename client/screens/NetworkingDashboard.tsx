@@ -516,14 +516,12 @@ export default function NetworkingDashboard({
     const renderQuickActions = () => {
         // Build dynamic quick actions based on user role
         const dynamicActions = QUICK_ACTIONS.map(action => {
-            // Replace Scan with Event Management for event staff
+            // Replace Scan with "My Event" for event staff
             if (action.id === "scan" && eventStaffRole) {
                 return {
                     id: "manage",
                     icon: Crown,
-                    label: eventStaffRole === "chairman" ? "Chairman" :
-                        eventStaffRole === "coordinator" ? "Coordinator" :
-                            eventStaffRole === "organizer" ? "Organizer" : "Volunteer",
+                    label: "My Event",
                     gradient: ["#f59e0b", "#d97706"] as string[],
                 };
             }

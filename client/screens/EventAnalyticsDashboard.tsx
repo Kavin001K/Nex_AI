@@ -68,6 +68,12 @@ interface Analytics {
         avg_per_registration: number;
     };
     registration_trend: Array<{ date: string; count: number }>;
+    staff?: {
+        total: number;
+        volunteers: number;
+        organizers: number;
+        coordinators: number;
+    };
 }
 
 interface OrganizerSummary {
@@ -142,7 +148,34 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
         });
 
         if (!error && data?.success) {
-            setAnalytics(data.analytics);
+            // Fetch staff counts
+            const { count: volunteerCount } = await supabase
+                .from('event_roles')
+                .select('*', { count: 'exact', head: true })
+                .eq('event_id', id)
+                .eq('role', 'volunteer');
+
+            const { count: organizerCount } = await supabase
+                .from('event_roles')
+                .select('*', { count: 'exact', head: true })
+                .eq('event_id', id)
+                .eq('role', 'organizer');
+
+            const { count: coordinatorCount } = await supabase
+                .from('event_roles')
+                .select('*', { count: 'exact', head: true })
+                .eq('event_id', id)
+                .eq('role', 'coordinator');
+
+            setAnalytics({
+                ...data.analytics,
+                staff: {
+                    total: (volunteerCount || 0) + (organizerCount || 0) + (coordinatorCount || 0),
+                    volunteers: volunteerCount || 0,
+                    organizers: organizerCount || 0,
+                    coordinators: coordinatorCount || 0
+                }
+            });
         }
     };
 
@@ -312,6 +345,34 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
                         </LinearGradient>
                     </View>
                 </Animated.View>
+
+                {/* Staff Stats */}
+                {analytics.staff && (
+                    <Animated.View entering={FadeInDown.delay(180)} style={styles.section}>
+                        <View style={styles.sectionHeader}>
+                            <Users size={20} color="#ec4899" />
+                            <ThemedText style={styles.sectionTitle}>Staff Team</ThemedText>
+                            <ThemedText style={styles.sectionSubtitle}>{analytics.staff.total} members</ThemedText>
+                        </View>
+                        <View style={styles.breakdownGrid}>
+                            <View style={styles.breakdownItem}>
+                                <View style={[styles.breakdownDot, { backgroundColor: '#ec4899' }]} />
+                                <ThemedText style={styles.breakdownLabel}>Volunteers</ThemedText>
+                                <ThemedText style={styles.breakdownValue}>{analytics.staff.volunteers}</ThemedText>
+                            </View>
+                            <View style={styles.breakdownItem}>
+                                <View style={[styles.breakdownDot, { backgroundColor: '#22c55e' }]} />
+                                <ThemedText style={styles.breakdownLabel}>Organizers</ThemedText>
+                                <ThemedText style={styles.breakdownValue}>{analytics.staff.organizers}</ThemedText>
+                            </View>
+                            <View style={styles.breakdownItem}>
+                                <View style={[styles.breakdownDot, { backgroundColor: '#f59e0b' }]} />
+                                <ThemedText style={styles.breakdownLabel}>Coordinators</ThemedText>
+                                <ThemedText style={styles.breakdownValue}>{analytics.staff.coordinators}</ThemedText>
+                            </View>
+                        </View>
+                    </Animated.View>
+                )}
 
                 {/* Registration Breakdown */}
                 <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>

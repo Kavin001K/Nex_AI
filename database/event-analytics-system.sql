@@ -214,6 +214,10 @@ END;
 $$;
 
 -- Get attendee list for an event
+-- Drop any existing overloaded versions to prevent ambiguous function error
+DROP FUNCTION IF EXISTS public.get_event_attendees(UUID);
+DROP FUNCTION IF EXISTS public.get_event_attendees(UUID, TEXT);
+
 CREATE OR REPLACE FUNCTION public.get_event_attendees(
     p_event_id UUID,
     p_status TEXT DEFAULT NULL

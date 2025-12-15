@@ -97,6 +97,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
     const [activePicker, setActivePicker] = useState<'startDate' | 'startTime' | 'endDate' | 'endTime' | null>(null);
     const [currentStep, setCurrentStep] = useState(1);
     const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
+    const [showSuccess, setShowSuccess] = useState(false);
 
     const getInitialFormData = (): EventFormData => {
         if (editMode && eventData) {
@@ -255,7 +256,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
     const nextStep = () => {
         if (validateStep(currentStep)) {
             triggerHaptic();
-            setCurrentStep(prev => Math.min(prev + 1, 5));
+            setCurrentStep(prev => Math.min(prev + 1, 6));
         }
     };
 
@@ -431,13 +432,13 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
             }
 
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            Alert.alert(
-                editMode ? "Event Updated! ✨" : "Event Created! 🎉",
-                editMode
-                    ? "Your changes have been saved."
-                    : `Your event has been created${galleryImages.length > 0 ? ` with ${galleryImages.length} photos` : ""}.`,
-                [{ text: "View Event", onPress: () => navigation.replace("EventDetail", { eventId: eventDataResult.id }) }]
-            );
+            setShowSuccess(true);
+
+            // Navigate after animation
+            setTimeout(() => {
+                navigation.replace("EventDetail", { eventId: eventDataResult.id });
+            }, 2500);
+
         } catch (e: any) {
             console.log(`${editMode ? "Update" : "Create"} event error:`, e);
             Alert.alert("Error", e.message || `Could not ${editMode ? "update" : "create"} event`);
@@ -445,6 +446,50 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
             setIsSubmitting(false);
         }
     };
+
+    const renderSuccessView = () => (
+        <Animated.View
+            entering={FadeIn}
+            style={[StyleSheet.absoluteFill, styles.successContainer]}
+        >
+            <LinearGradient
+                colors={["#0f172a", "#050505"]}
+                style={StyleSheet.absoluteFill}
+            />
+            <Animated.View
+                entering={FadeInDown.springify().damping(12)}
+                style={styles.successContent}
+            >
+                <View style={styles.successIconContainer}>
+                    <LinearGradient
+                        colors={["#22c55e", "#16a34a"]}
+                        style={StyleSheet.absoluteFill}
+                    />
+                    <Check size={48} color="#FFFFFF" strokeWidth={3} />
+                </View>
+                <ThemedText style={styles.successTitle}>
+                    {editMode ? "Event Updated!" : "Event Created!"}
+                </ThemedText>
+                <ThemedText style={styles.successText}>
+                    {editMode
+                        ? "Your changes have been successfully saved."
+                        : "Your event is now live and ready to share!"}
+                </ThemedText>
+
+                {galleryImages.length > 0 && (
+                    <Animated.View
+                        entering={FadeInDown.delay(400).springify()}
+                        style={styles.successBadge}
+                    >
+                        <ImageIcon size={14} color="#a855f7" />
+                        <ThemedText style={styles.successBadgeText}>
+                            {galleryImages.length} photos uploaded
+                        </ThemedText>
+                    </Animated.View>
+                )}
+            </Animated.View>
+        </Animated.View>
+    );
 
     const renderStep1 = () => (
         <Animated.View entering={FadeInDown}>
@@ -1110,100 +1155,106 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
             style={styles.container}
             behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-            <LinearGradient
-                colors={["#0f172a", "#050505", "#050505"]}
-                style={StyleSheet.absoluteFill}
-            />
+            {showSuccess ? (
+                renderSuccessView()
+            ) : (
+                <>
+                    <LinearGradient
+                        colors={["#0f172a", "#050505", "#050505"]}
+                        style={StyleSheet.absoluteFill}
+                    />
 
-            {/* Header */}
-            <Animated.View
-                entering={FadeIn}
-                style={[styles.header, { paddingTop: insets.top + 8 }]}
-            >
-                <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-                    <X size={24} color="#FFFFFF" />
-                </Pressable>
-                <ThemedText style={styles.headerTitle}>{editMode ? "Edit Event" : "Create Event"}</ThemedText>
-                <View style={{ width: 44 }} />
-            </Animated.View>
-
-            {/* Progress Indicator */}
-            <View style={styles.progressContainer}>
-                {[1, 2, 3, 4, 5, 6].map((step) => (
-                    <View key={step} style={styles.progressStep}>
-                        <View style={[
-                            styles.progressDot,
-                            currentStep >= step && styles.progressDotActive,
-                            currentStep === step && styles.progressDotCurrent,
-                        ]}>
-                            {currentStep > step && <Check size={12} color="#FFFFFF" />}
-                        </View>
-                        {step < 6 && (
-                            <View style={[
-                                styles.progressLine,
-                                currentStep > step && styles.progressLineActive,
-                            ]} />
-                        )}
-                    </View>
-                ))}
-            </View>
-
-            {/* Form Content */}
-            <ScrollView
-                style={styles.scrollView}
-                contentContainerStyle={styles.scrollContent}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-            >
-                {currentStep === 1 && renderStep1()}
-                {currentStep === 2 && renderStep2()}
-                {currentStep === 3 && renderStep3()}
-                {currentStep === 4 && renderStep4()}
-                {currentStep === 5 && renderStep5()}
-                {currentStep === 6 && renderStep6()}
-            </ScrollView>
-
-            {/* Bottom Buttons */}
-            <Animated.View
-                entering={FadeIn}
-                style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
-            >
-                {currentStep > 1 && (
-                    <Pressable onPress={prevStep} style={styles.secondaryButton}>
-                        <ThemedText style={styles.secondaryButtonText}>Back</ThemedText>
-                    </Pressable>
-                )}
-
-                {currentStep < 6 ? (
-                    <Pressable onPress={nextStep} style={styles.primaryButton}>
-                        <LinearGradient
-                            colors={["#6366f1", "#a855f7"]}
-                            style={styles.primaryButtonGradient}
-                        >
-                            <ThemedText style={styles.primaryButtonText}>
-                                {currentStep === 5 ? "Settings" : "Next"}
-                            </ThemedText>
-                        </LinearGradient>
-                    </Pressable>
-                ) : (
-                    <Pressable
-                        onPress={handleSubmit}
-                        style={styles.primaryButton}
-                        disabled={isSubmitting}
+                    {/* Header */}
+                    <Animated.View
+                        entering={FadeIn}
+                        style={[styles.header, { paddingTop: insets.top + 8 }]}
                     >
-                        <LinearGradient
-                            colors={["#22c55e", "#16a34a"]}
-                            style={styles.primaryButtonGradient}
-                        >
-                            {isSubmitting ? (
-                                <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : (
-                                <ThemedText style={styles.primaryButtonText}>{editMode ? "Save Changes" : "Create Event"}</ThemedText>
-                            )}
-                        </LinearGradient>
-                    </Pressable>
-                )}
-            </Animated.View>
+                        <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                            <X size={24} color="#FFFFFF" />
+                        </Pressable>
+                        <ThemedText style={styles.headerTitle}>{editMode ? "Edit Event" : "Create Event"}</ThemedText>
+                        <View style={{ width: 44 }} />
+                    </Animated.View>
+
+                    {/* Progress Indicator */}
+                    <View style={styles.progressContainer}>
+                        {[1, 2, 3, 4, 5, 6].map((step) => (
+                            <View key={step} style={styles.progressStep}>
+                                <View style={[
+                                    styles.progressDot,
+                                    currentStep >= step && styles.progressDotActive,
+                                    currentStep === step && styles.progressDotCurrent,
+                                ]}>
+                                    {currentStep > step && <Check size={12} color="#FFFFFF" />}
+                                </View>
+                                {step < 6 && (
+                                    <View style={[
+                                        styles.progressLine,
+                                        currentStep > step && styles.progressLineActive,
+                                    ]} />
+                                )}
+                            </View>
+                        ))}
+                    </View>
+
+                    {/* Form Content */}
+                    <ScrollView
+                        style={styles.scrollView}
+                        contentContainerStyle={styles.scrollContent}
+                        showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
+                    >
+                        {currentStep === 1 && renderStep1()}
+                        {currentStep === 2 && renderStep2()}
+                        {currentStep === 3 && renderStep3()}
+                        {currentStep === 4 && renderStep4()}
+                        {currentStep === 5 && renderStep5()}
+                        {currentStep === 6 && renderStep6()}
+                    </ScrollView>
+
+                    {/* Bottom Buttons */}
+                    <Animated.View
+                        entering={FadeIn}
+                        style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
+                    >
+                        {currentStep > 1 && (
+                            <Pressable onPress={prevStep} style={styles.secondaryButton}>
+                                <ThemedText style={styles.secondaryButtonText}>Back</ThemedText>
+                            </Pressable>
+                        )}
+
+                        {currentStep < 6 ? (
+                            <Pressable onPress={nextStep} style={styles.primaryButton}>
+                                <LinearGradient
+                                    colors={["#6366f1", "#a855f7"]}
+                                    style={styles.primaryButtonGradient}
+                                >
+                                    <ThemedText style={styles.primaryButtonText}>
+                                        {currentStep === 5 ? "Settings" : "Next"}
+                                    </ThemedText>
+                                </LinearGradient>
+                            </Pressable>
+                        ) : (
+                            <Pressable
+                                onPress={handleSubmit}
+                                style={styles.primaryButton}
+                                disabled={isSubmitting}
+                            >
+                                <LinearGradient
+                                    colors={["#22c55e", "#16a34a"]}
+                                    style={styles.primaryButtonGradient}
+                                >
+                                    {isSubmitting ? (
+                                        <ActivityIndicator size="small" color="#FFFFFF" />
+                                    ) : (
+                                        <ThemedText style={styles.primaryButtonText}>{editMode ? "Save Changes" : "Create Event"}</ThemedText>
+                                    )}
+                                </LinearGradient>
+                            </Pressable>
+                        )}
+                    </Animated.View>
+                </>
+            )}
         </KeyboardAvoidingView>
     );
 }
@@ -1399,6 +1450,58 @@ const styles = StyleSheet.create({
         backgroundColor: "rgba(255, 255, 255, 0.06)",
         borderWidth: 1,
         borderColor: "rgba(255, 255, 255, 0.1)",
+    },
+    successContainer: {
+        zIndex: 100,
+        justifyContent: "center",
+        alignItems: "center",
+    },
+    successContent: {
+        alignItems: "center",
+        padding: 32,
+    },
+    successIconContainer: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        justifyContent: "center",
+        alignItems: "center",
+        marginBottom: 24,
+        overflow: "hidden",
+        elevation: 10,
+        shadowColor: "#22c55e",
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.5,
+        shadowRadius: 16,
+    },
+    successTitle: {
+        fontSize: 32,
+        fontWeight: "800",
+        color: "#FFFFFF",
+        textAlign: "center",
+        marginBottom: 12,
+    },
+    successText: {
+        fontSize: 16,
+        color: "#9ca3af",
+        textAlign: "center",
+        marginBottom: 24,
+    },
+    successBadge: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        backgroundColor: "rgba(168, 85, 247, 0.1)",
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: "rgba(168, 85, 247, 0.3)",
+    },
+    successBadgeText: {
+        color: "#d8b4fe",
+        fontWeight: "600",
+        fontSize: 14,
     },
     timeButton: {
         flex: 1,

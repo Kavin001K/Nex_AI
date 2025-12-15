@@ -184,7 +184,8 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
             let query = supabase
                 .from("events")
                 .select("*")
-                .eq("is_public", true);
+                .eq("is_public", true)
+                .neq("status", "cancelled");
 
             if (filter === "upcoming") {
                 query = query.gte("start_date", now).order("start_date", { ascending: true });
@@ -691,18 +692,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     <ArrowLeft size={24} color="#FFFFFF" />
                 </Pressable>
                 <ThemedText style={styles.headerTitle}>Events</ThemedText>
-                {isEventHost && (
-                    <Pressable
-                        style={styles.addButton}
-                        onPress={() => {
-                            triggerHaptic();
-                            navigation.navigate("CreateEvent");
-                        }}
-                    >
-                        <Plus size={24} color="#6366f1" />
-                    </Pressable>
-                )}
-                {!isEventHost && <View style={styles.headerPlaceholder} />}
+                <View style={styles.headerPlaceholder} />
             </Animated.View>
 
             {/* Filters */}

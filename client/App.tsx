@@ -12,14 +12,24 @@ import { queryClient } from "@/lib/query-client";
 import RootStackNavigator from "@/navigation/RootStackNavigator";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 
+import { useNavigationContainerRef } from "@react-navigation/native";
+import { pushNotificationService } from "@/lib/pushNotifications";
+import { useEffect } from "react";
+
 export default function App() {
+  const navigationRef = useNavigationContainerRef();
+
+  useEffect(() => {
+    pushNotificationService.initialize(navigationRef);
+  }, [navigationRef]);
+
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <SafeAreaProvider>
           <GestureHandlerRootView style={styles.root}>
             <KeyboardProvider>
-              <NavigationContainer>
+              <NavigationContainer ref={navigationRef}>
                 <RootStackNavigator />
               </NavigationContainer>
               <StatusBar style="light" />
