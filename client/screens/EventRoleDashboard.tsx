@@ -76,10 +76,11 @@ interface EventDetails {
     status: string;
 }
 
-interface EventRoleDashboardProps {
-    navigation: NativeStackNavigationProp<any>;
-    route: RouteProp<{ params: { eventId: string } }, 'params'>;
-}
+// Use proper navigation types - import from RootStackParamList
+import type { RootStackParamList } from '@/navigation/RootStackNavigator';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+
+type EventRoleDashboardProps = NativeStackScreenProps<RootStackParamList, 'EventRoleDashboard'>;
 
 const ROLE_CONFIG: Record<string, { icon: any; color: string; label: string }> = {
     chairman: { icon: Crown, color: "#fbbf24", label: "Chairman" },

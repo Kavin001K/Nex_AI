@@ -3,7 +3,6 @@ import {
     StyleSheet,
     View,
     Pressable,
-    FlatList,
     Dimensions,
     Platform,
     Image,
@@ -11,6 +10,7 @@ import {
     Alert,
     Modal,
 } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -833,15 +833,12 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                 </Pressable>
             </Animated.View>
 
-            {/* Events List */}
-            <FlatList
+            {/* Events List - Using FlashList for performance */}
+            <FlashList
                 data={filter === "managing" ? myManagedEvents : events}
                 renderItem={renderEvent}
                 keyExtractor={(item) => item.id}
-                contentContainerStyle={[
-                    styles.listContent,
-                    (filter === "managing" ? myManagedEvents : events).length === 0 && styles.listContentEmpty,
-                ]}
+                contentContainerStyle={styles.listContent}
                 ListEmptyComponent={!isLoading ? renderEmpty : null}
                 showsVerticalScrollIndicator={false}
                 refreshControl={

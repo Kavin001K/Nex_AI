@@ -69,10 +69,11 @@ interface StaffMember {
 
 type StaffRole = 'coordinator' | 'organizer' | 'volunteer';
 
-interface StaffManagementScreenProps {
-    navigation: NativeStackNavigationProp<any>;
-    route: RouteProp<{ params: { eventId: string; eventTitle: string } }, 'params'>;
-}
+// Use proper navigation types - import from RootStackParamList
+import type { RootStackParamList } from '@/navigation/RootStackNavigator';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+
+type StaffManagementScreenProps = NativeStackScreenProps<RootStackParamList, 'StaffManagement'>;
 
 const ROLE_CONFIG: Record<StaffRole, { icon: any; color: string; label: string; description: string }> = {
     coordinator: {

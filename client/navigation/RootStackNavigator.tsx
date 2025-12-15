@@ -67,7 +67,7 @@ export type RootStackParamList = {
   PrivacyPolicy: undefined;
   TermsOfService: undefined;
   AppTour: undefined;
-  CreateEvent: undefined;
+  CreateEvent: { eventId?: string; mode?: 'edit' } | undefined;
   EventDetail: { eventId: string };
   EventScanner: { eventId: string; mode?: string };
   EventAttendees: { eventId: string };
