@@ -1,9 +1,8 @@
 /**
  * HoloCard.tsx - Gyroscopic 3D Card Effect
  * 
- * A premium card component that tilts based on device orientation,
- * creating a holographic/parallax effect. Perfect for profile cards,
- * business cards, and any premium content display.
+ * A premium card component that tilts based on device orientation (gyroscope),
+ * creating a holographic/parallax effect. Perfect for profile cards.
  */
 
 import React from 'react';
@@ -11,6 +10,8 @@ import { StyleSheet, Dimensions, View, Platform } from 'react-native';
 import Animated, {
     useSharedValue,
     useAnimatedStyle,
+    useAnimatedSensor,
+    SensorType,
     withSpring,
     interpolate,
     Extrapolation,
@@ -37,39 +38,38 @@ export const HoloCard: React.FC<HoloCardProps> = ({
     glowColor = '#6366f1',
     intensity = 40,
 }) => {
-    // For gyroscope, we'd use useAnimatedSensor, but it requires expo-sensors
-    // Fallback to a subtle float animation for now
-    const floatY = useSharedValue(0);
+    // Gyroscope sensor for parallax effect
+    const sensor = useAnimatedSensor(SensorType.GYROSCOPE, {
+        interval: 20, // 50Hz update rate
+    });
 
-    React.useEffect(() => {
-        // Subtle floating animation
-        const animate = () => {
-            floatY.value = withSpring(floatY.value === 0 ? 5 : 0, {
-                damping: 8,
-                stiffness: 40,
-            });
+    const cardStyle = useAnimatedStyle(() => {
+        const { x, y } = sensor.sensor.value;
+
+        // Convert gyro data to rotation degrees (clamped)
+        // x axis tilt -> rotateY
+        // y axis tilt -> rotateX
+        const rotateX = interpolate(y, [-2, 2], [10, -10], Extrapolation.CLAMP);
+        const rotateY = interpolate(x, [-2, 2], [-10, 10], Extrapolation.CLAMP);
+
+        return {
+            transform: [
+                { perspective: 1000 },
+                { rotateX: `${withSpring(rotateX)}deg` },
+                { rotateY: `${withSpring(rotateY)}deg` }
+            ],
         };
-        const interval = setInterval(animate, 2000);
-        return () => clearInterval(interval);
-    }, []);
-
-    const cardStyle = useAnimatedStyle(() => ({
-        transform: [
-            { translateY: floatY.value },
-            { perspective: 1000 },
-        ],
-    }));
+    });
 
     const shineStyle = useAnimatedStyle(() => {
-        const translateX = interpolate(
-            floatY.value,
-            [0, 5],
-            [-50, 50],
-            Extrapolation.CLAMP
-        );
+        const { x, y } = sensor.sensor.value;
+        // Move shine based on tilt
+        const translateX = interpolate(x, [-2, 2], [-100, 100], Extrapolation.CLAMP);
+        const translateY = interpolate(y, [-2, 2], [-100, 100], Extrapolation.CLAMP);
+
         return {
-            transform: [{ translateX }],
-            opacity: interpolate(floatY.value, [0, 5], [0.3, 0.6]),
+            transform: [{ translateX }, { translateY }],
+            opacity: interpolate(Math.abs(x) + Math.abs(y), [0, 3], [0, 0.5], Extrapolation.CLAMP),
         };
     });
 
@@ -123,11 +123,11 @@ const styles = StyleSheet.create({
     },
     glow: {
         position: 'absolute',
-        top: -2,
-        left: -2,
-        right: -2,
-        bottom: -2,
-        opacity: 0.3,
+        top: -4,
+        left: -4,
+        right: -4,
+        bottom: -4,
+        opacity: 0.4,
         shadowColor: '#6366f1',
         shadowOffset: { width: 0, height: 0 },
         shadowOpacity: 0.8,

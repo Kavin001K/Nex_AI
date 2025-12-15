@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
-import { useAuth } from "@/hooks/useAuth";
+import { useAuthContext } from "@/context/AuthContext";
 import { ActivityIndicator, View, StyleSheet, Animated, Easing } from "react-native";
 import { Colors } from "@/constants/theme";
 import { profileService } from "@/lib/ProfileService";
@@ -79,6 +79,7 @@ export type RootStackParamList = {
   StaffInvitations: undefined;
   EventRoleDashboard: { eventId: string };
   FullscreenWebView: { html: string };
+  App: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -163,131 +164,27 @@ function SkeletonScreen() {
 // Authenticated Navigator - shows after login
 function AuthenticatedNavigator() {
   const screenOptions = useScreenOptions({ transparent: false });
-  const { user, isNewSignup, clearNewSignupFlag, isLoading: authLoading } = useAuth();
-  const [shouldShowSetup, setShouldShowSetup] = useState<boolean | null>(null);
-  const [shouldShowTour, setShouldShowTour] = useState<boolean>(false);
-  const [isLoading, setIsLoading] = useState(true);
-  const hasCheckedRef = React.useRef(false);
-  const lastCheckedUserRef = React.useRef<string | null>(null);
+  const [checkedTour, setCheckedTour] = useState(false);
+  const [shouldShowTour, setShouldShowTour] = useState(false);
 
-  // Reset check when user changes
-  React.useEffect(() => {
-    if (user?.id !== lastCheckedUserRef.current) {
-      hasCheckedRef.current = false;
-      lastCheckedUserRef.current = user?.id || null;
-      setShouldShowSetup(null);
-      setIsLoading(true);
-    }
-  }, [user?.id]);
-  const checkProfileStatus = useCallback(async () => {
-    // Wait for auth to finish loading
-    if (authLoading) {
-      console.log("Auth still loading, waiting...");
-      return;
-    }
-
-    if (!user) {
-      console.log("No user, skipping profile check");
-      setIsLoading(false);
-      return;
-    }
-
-    // Prevent duplicate checks
-    if (hasCheckedRef.current) {
-      console.log("Already checked, skipping");
-      return;
-    }
-    hasCheckedRef.current = true;
-
-    console.log("Starting profile check for user:", user.id);
-    console.log("isNewSignup flag:", isNewSignup);
-
-    try {
-      // Check if app tour has been completed
-      const tourComplete = await AsyncStorage.getItem(APP_TOUR_COMPLETE_KEY);
-
-      // Check if profile exists and is complete using ProfileService
-      const profileStatus = await profileService.checkProfileStatus(user.id);
-
-      // Determine if profile needs setup
-      const { exists: profileExists, hasName, hasJobTitle, isComplete: isProfileComplete } = profileStatus;
-
-      // IMPORTANT: Show profile setup if:
-      // 1. Profile doesn't exist at all, OR
-      // 2. Profile exists but is not marked complete AND (no name OR no job title)
-      // This ensures new signups ALWAYS go through profile setup
-      const needsSetup = !profileExists || (!isProfileComplete && (!hasName || !hasJobTitle));
-
-      // Show tour only for new signups who haven't seen it and have completed profile
-      const showTour = tourComplete !== "true" && isNewSignup && !needsSetup;
-
-      console.log("Profile check result:", {
-        profileExists,
-        hasName,
-        hasJobTitle,
-        isProfileComplete,
-        isNewSignup,
-        needsSetup,
-        showTour,
-        tourComplete: tourComplete === "true"
-      });
-
-      setShouldShowSetup(needsSetup);
-      setShouldShowTour(showTour);
-
-    } catch (e) {
-      console.log("Profile check exception:", e);
-      // On error, assume profile setup is needed for safety
-      setShouldShowSetup(true);
-      setShouldShowTour(false);
-    } finally {
-      setIsLoading(false);
-    }
-  }, [user, isNewSignup, authLoading]);
-
-  // Check profile when auth is ready
+  // Check App Tour Status only once
   useEffect(() => {
-    if (!authLoading && user) {
-      checkProfileStatus();
-    } else if (!authLoading && !user) {
-      setIsLoading(false);
-    }
-  }, [authLoading, user, checkProfileStatus]);
-
-  // Handle profile setup completion - navigate to Dashboard then show Tour
-  const handleProfileComplete = useCallback(async () => {
-    await clearNewSignupFlag();
-    setShouldShowSetup(false);
-    // Tour will be shown via Dashboard's initial check
-  }, [clearNewSignupFlag]);
-
-  // Mark tour as complete
-  const markTourComplete = useCallback(async () => {
-    await AsyncStorage.setItem(APP_TOUR_COMPLETE_KEY, "true");
-    setShouldShowTour(false);
+    const checkTour = async () => {
+      try {
+        const tourComplete = await AsyncStorage.getItem(APP_TOUR_COMPLETE_KEY);
+        setShouldShowTour(tourComplete !== "true");
+      } catch (e) {
+        console.log("Error checking tour status:", e);
+      } finally {
+        setCheckedTour(true);
+      }
+    };
+    checkTour();
   }, []);
 
-  // Show skeleton loading while checking profile status
-  // IMPORTANT: Also wait for shouldShowSetup to be determined (not null)
-  if (isLoading || shouldShowSetup === null) {
+  if (!checkedTour) {
     return <SkeletonScreen />;
   }
-
-  // Determine initial route:
-  // 1. Incomplete profiles go to ProfileSetup
-  // 2. New signups after profile go to AppTour
-  // 3. Returning users with complete profile go straight to Dashboard
-  let initialRouteName: keyof RootStackParamList = "Dashboard";
-  if (shouldShowSetup === true) {
-    initialRouteName = "ProfileSetup";
-  } else if (shouldShowTour) {
-    initialRouteName = "AppTour";
-  }
-
-  console.log("Navigator rendering with initialRoute:", initialRouteName, {
-    shouldShowSetup,
-    shouldShowTour,
-  });
 
   return (
     <Stack.Navigator
@@ -299,17 +196,14 @@ function AuthenticatedNavigator() {
         contentStyle: { backgroundColor: '#050505' },
         fullScreenGestureEnabled: true,
       }}
-      initialRouteName={initialRouteName}
+      initialRouteName={shouldShowTour ? "AppTour" : "Dashboard"}
     >
       <Stack.Screen
-        name="ProfileSetup"
-        component={ProfileSetupScreen}
+        name="Dashboard"
+        component={NetworkingDashboard}
         options={{
           headerShown: false,
-          gestureEnabled: false,
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
-          animationDuration: 400,
+          animation: 'none',
         }}
       />
       <Stack.Screen
@@ -321,219 +215,106 @@ function AuthenticatedNavigator() {
           animation: 'fade',
         }}
       />
-      <Stack.Screen
-        name="Dashboard"
-        component={NetworkingDashboard}
-        options={{
-          headerShown: false,
-          animation: 'none', // No animation for main screen
-        }}
-      />
-      <Stack.Screen
-        name="MyCard"
-        component={MyCardScreen}
-        options={{ headerShown: false }}
-      />
+      {/* Feature Screens */}
+      <Stack.Screen name="MyCard" component={MyCardScreen} />
       <Stack.Screen
         name="Scanner"
         component={ScannerScreen}
         options={{
-          headerShown: false,
           presentation: 'fullScreenModal',
           animation: 'slide_from_bottom',
         }}
       />
-      <Stack.Screen
-        name="Search"
-        component={SearchScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Events"
-        component={EventsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Connections"
-        component={ConnectionsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="ConnectionDetail"
-        component={ConnectionDetailScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Chat"
-        component={ChatScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="ChatRoom"
-        component={ChatRoomScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Notifications"
-        component={NotificationsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Settings"
-        component={SettingsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="EditProfile"
-        component={EditProfileScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="NetworkTree"
-        component={NetworkTreeScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="HelpCenter"
-        component={HelpCenterScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="PrivacyPolicy"
-        component={PrivacyPolicyScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="TermsOfService"
-        component={TermsOfServiceScreen}
-        options={{ headerShown: false }}
-      />
+      <Stack.Screen name="Search" component={SearchScreen} />
+      <Stack.Screen name="Events" component={EventsScreen} />
+      <Stack.Screen name="Connections" component={ConnectionsScreen} />
+      <Stack.Screen name="ConnectionDetail" component={ConnectionDetailScreen} />
+      <Stack.Screen name="Chat" component={ChatScreen} />
+      <Stack.Screen name="ChatRoom" component={ChatRoomScreen} />
+      <Stack.Screen name="Notifications" component={NotificationsScreen} />
+      <Stack.Screen name="Settings" component={SettingsScreen} />
+      <Stack.Screen name="EditProfile" component={EditProfileScreen} />
+      <Stack.Screen name="NetworkTree" component={NetworkTreeScreen} />
+      <Stack.Screen name="HelpCenter" component={HelpCenterScreen} />
+      <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
+      <Stack.Screen name="TermsOfService" component={TermsOfServiceScreen} />
       <Stack.Screen
         name="CreateEvent"
         component={CreateEventScreen}
         options={{
-          headerShown: false,
           presentation: 'modal',
           animation: 'slide_from_bottom',
         }}
       />
-      <Stack.Screen
-        name="EventDetail"
-        component={EventDetailScreen}
-        options={{ headerShown: false }}
-      />
+      <Stack.Screen name="EventDetail" component={EventDetailScreen} />
       <Stack.Screen
         name="EventScanner"
         component={EventScannerScreen}
         options={{
-          headerShown: false,
           presentation: 'fullScreenModal',
           animation: 'slide_from_bottom',
         }}
       />
-      <Stack.Screen
-        name="EventAttendees"
-        component={EventAttendeesScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="EventManagement"
-        component={EventManagementScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="MyTickets"
-        component={MyTicketsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="NotificationSettings"
-        component={NotificationSettingsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="EventAnalytics"
-        component={EventAnalyticsDashboard}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="StaffManagement"
-        component={StaffManagementScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="StaffInvitations"
-        component={StaffInvitationsScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="EventRoleDashboard"
-        component={EventRoleDashboard}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="FullscreenWebView"
-        component={FullscreenWebViewScreen}
-        options={{ headerShown: false }}
-      />
+      <Stack.Screen name="EventAttendees" component={EventAttendeesScreen} />
+      <Stack.Screen name="EventManagement" component={EventManagementScreen} />
+      <Stack.Screen name="MyTickets" component={MyTicketsScreen} />
+      <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
+      <Stack.Screen name="EventAnalytics" component={EventAnalyticsDashboard} />
+      <Stack.Screen name="StaffManagement" component={StaffManagementScreen} />
+      <Stack.Screen name="StaffInvitations" component={StaffInvitationsScreen} />
+      <Stack.Screen name="EventRoleDashboard" component={EventRoleDashboard} />
+      <Stack.Screen name="FullscreenWebView" component={FullscreenWebViewScreen} />
     </Stack.Navigator>
   );
 }
 
 // Main Root Navigator
 export default function RootStackNavigator() {
+  const { status } = useAuthContext();
   const screenOptions = useScreenOptions({ transparent: false });
-  const { isAuthenticated, isLoading } = useAuth();
   const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
-  const [isCheckingOnboarding, setIsCheckingOnboarding] = useState(true);
 
-  // Check onboarding status on mount
+  // Check onboarding status (only for unauthenticated flow)
   useEffect(() => {
     const checkOnboarding = async () => {
       try {
         const seen = await AsyncStorage.getItem(ONBOARDING_COMPLETE_KEY);
         setHasSeenOnboarding(seen === "true");
       } catch (e) {
-        console.log("Error checking onboarding status:", e);
-        setHasSeenOnboarding(true); // Default to seen on error
-      } finally {
-        setIsCheckingOnboarding(false);
+        setHasSeenOnboarding(true);
       }
     };
     checkOnboarding();
   }, []);
 
-  // Show loading while checking auth or onboarding status
-  if (isLoading || isCheckingOnboarding) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={Colors.dark.accent} />
-      </View>
-    );
+  if (status === "IDLE" || status === "CHECKING" || hasSeenOnboarding === null) {
+    return <SkeletonScreen />;
   }
 
-  // Authenticated users go to the main app
-  if (isAuthenticated) {
-    return <AuthenticatedNavigator />;
-  }
-
-  // Not authenticated - show onboarding/auth flow
-  // Flow: Onboarding (if first time) → Auth (Login/Signup)
   return (
-    <Stack.Navigator
-      screenOptions={screenOptions}
-      initialRouteName={hasSeenOnboarding ? "Auth" : "Onboarding"}
-    >
-      <Stack.Screen
-        name="Onboarding"
-        component={OnboardingScreen}
-        options={{ headerShown: false }}
-      />
-      <Stack.Screen
-        name="Auth"
-        component={AuthScreen}
-        options={{ headerShown: false }}
-      />
+    <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#050505' } }}>
+      {status === "UNAUTHENTICATED" ? (
+        // Auth Flow
+        <Stack.Group screenOptions={screenOptions}>
+          {!hasSeenOnboarding && (
+            <Stack.Screen name="Onboarding" component={OnboardingScreen} />
+          )}
+          <Stack.Screen name="Auth" component={AuthScreen} />
+        </Stack.Group>
+      ) : status === "PROFILE_INCOMPLETE" ? (
+        // Force Profile Setup
+        <Stack.Screen
+          name="ProfileSetup"
+          component={ProfileSetupScreen}
+          options={{
+            presentation: 'modal',
+            animation: 'slide_from_bottom'
+          }}
+        />
+      ) : (
+        // Main App
+        <Stack.Screen name="App" component={AuthenticatedNavigator} />
+      )}
     </Stack.Navigator>
   );
 }
