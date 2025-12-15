@@ -8,8 +8,8 @@ import {
     Platform,
     Switch,
     Alert,
-    Image,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -46,6 +46,7 @@ import {
     ClipboardList,
     Heart,
     MailOpen,
+    XCircle,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -119,7 +120,10 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             .select("id, full_name, email, avatar_url, is_premium")
             .eq("id", user.id)
             .single();
-        if (data) setProfile(data);
+        if (data) {
+            console.log("Settings - Profile loaded, avatar_url:", data.avatar_url);
+            setProfile(data);
+        }
     };
 
     const fetchSettings = async () => {
@@ -307,10 +311,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                         onPress={() => navigation.navigate("EditProfile")}
                     >
                         <BlurView intensity={30} tint="dark" style={styles.profileCardContent}>
-                            {profile?.avatar_url ? (
+                            {profile?.avatar_url &&
+                                profile.avatar_url.trim() !== "" &&
+                                profile.avatar_url.startsWith("http") ? (
                                 <Image
                                     source={{ uri: profile.avatar_url }}
                                     style={styles.profileAvatar}
+                                    contentFit="cover"
+                                    transition={200}
                                 />
                             ) : (
                                 <View style={styles.profileAvatarPlaceholder}>
@@ -429,6 +437,50 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                                     </Pressable>
                                 );
                             })}
+                        </View>
+                    </Animated.View>
+                )}
+
+                {/* Cancelled Events (for event hosts) */}
+                {cancelledEvents.length > 0 && (
+                    <Animated.View entering={FadeInDown.delay(175)} style={styles.section}>
+                        <ThemedText style={styles.sectionTitle}>Cancelled Events</ThemedText>
+                        <View style={styles.sectionContent}>
+                            {cancelledEvents.map((event, index) => (
+                                <Pressable
+                                    key={`cancelled-${event.id}-${index}`}
+                                    style={[
+                                        styles.roleCard,
+                                        index > 0 && { borderTopWidth: 1, borderTopColor: '#1E1E1E' }
+                                    ]}
+                                    onPress={() => {
+                                        triggerHaptic();
+                                        navigation.navigate("EventRoleDashboard", { eventId: event.id });
+                                    }}
+                                >
+                                    <View style={[styles.roleIconContainer, { backgroundColor: 'rgba(239, 68, 68, 0.15)' }]}>
+                                        <XCircle size={18} color="#ef4444" />
+                                    </View>
+                                    <View style={styles.roleInfo}>
+                                        <ThemedText style={styles.roleEventTitle} numberOfLines={1}>
+                                            {event.title}
+                                        </ThemedText>
+                                        <View style={styles.roleDetails}>
+                                            <View style={styles.cancelledBadge}>
+                                                <ThemedText style={styles.cancelledBadgeText}>
+                                                    CANCELLED
+                                                </ThemedText>
+                                            </View>
+                                            {event.cancelled_at && (
+                                                <ThemedText style={styles.cancelledDate}>
+                                                    {new Date(event.cancelled_at).toLocaleDateString()}
+                                                </ThemedText>
+                                            )}
+                                        </View>
+                                    </View>
+                                    <ChevronRight size={20} color="#757575" />
+                                </Pressable>
+                            ))}
                         </View>
                     </Animated.View>
                 )}
@@ -862,5 +914,23 @@ const styles = StyleSheet.create({
     statusText: {
         fontSize: 11,
         fontWeight: "600",
+    },
+    cancelledBadge: {
+        backgroundColor: 'rgba(239, 68, 68, 0.15)',
+        borderWidth: 1,
+        borderColor: '#ef4444',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 4,
+    },
+    cancelledBadgeText: {
+        fontSize: 10,
+        fontWeight: "700",
+        color: "#ef4444",
+        letterSpacing: 1,
+    },
+    cancelledDate: {
+        fontSize: 12,
+        color: "#757575",
     },
 });

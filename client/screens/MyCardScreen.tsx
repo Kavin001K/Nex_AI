@@ -205,9 +205,28 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
     const handleShare = async () => {
         triggerHaptic();
         try {
+            const profileLink = `https://nex.app/profile/${user?.id}`;
+
+            // Create a rich share message with card info
+            const shareMessage = [
+                `🎴 ${profile?.full_name}'s Digital Business Card`,
+                "",
+                profile?.headline || profile?.job_title || "",
+                profile?.company_name ? `🏢 ${profile.company_name}` : "",
+                profile?.city ? `📍 ${profile.city}${profile?.country ? `, ${profile.country}` : ""}` : "",
+                "",
+                "━━━━━━━━━━━━━━━━━━━━━",
+                "",
+                "📱 Connect with me on NEX:",
+                profileLink,
+                "",
+                "🔗 Scan the QR code in my profile to instantly connect!",
+            ].filter(Boolean).join("\n");
+
             await Share.share({
-                message: `Connect with ${profile?.full_name} on NEX!\n\nnex://connect/${user?.id}`,
+                message: shareMessage,
                 title: `${profile?.full_name}'s Digital Card`,
+                url: profileLink, // iOS will use this for the share preview
             });
         } catch (e) {
             console.log("Share error:", e);
@@ -620,7 +639,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                             <View style={styles.actionTextContainer}>
                                 <ThemedText style={styles.actionTitle}>Share Card</ThemedText>
                                 <ThemedText style={styles.actionDesc}>
-                                    Send to others
+                                    Share card with profile link
                                 </ThemedText>
                             </View>
                         </BlurView>

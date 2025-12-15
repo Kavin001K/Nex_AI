@@ -65,6 +65,7 @@ import { TicketRevealModal } from "@/components/TicketRevealModal"; // Added
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import { paymentService } from "@/lib/paymentService";
 
 const { width, height } = Dimensions.get("window");
 
@@ -398,20 +399,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         } catch { }
     };
 
-    const initiatePayment = async (amount: number): Promise<{ success: boolean; paymentId?: string }> => {
-        // TODO: Integrate actual Payment Gateway (Stripe/Razorpay) here.
-        // For production, this MUST verify with backend before returning success.
-        return new Promise((resolve) => {
-            console.log(`Processing payment of ${amount}...`);
-            setTimeout(() => {
-                resolve({
-                    success: true,
-                    paymentId: `pay_${Math.random().toString(36).substring(7)}`,
-                });
-            }, 1500);
-        });
-    };
-
+    // Unified Payment & Registration Flow
     const handleRegister = useCallback(async () => {
         if (!user || !event) return;
 
@@ -419,60 +407,80 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         setIsRegistering(true);
 
         try {
-            let paymentId = null;
-
-            // Payment Logic
-            // Check both is_paid flag and price > 0 to be safe
+            // PAID EVENT FLOW
             if ((event.is_paid || (event.price ?? 0) > 0) && Number(event.price) > 0) {
-                const price = typeof event.price === 'string' ? parseFloat(event.price) : event.price;
 
-                // console.log("Initiating payment for:", price);
-                // Trigger Mock Payment
-                const paymentResult = await initiatePayment(price || 0);
+                // 1. Process Payment via Service
+                // This handles order creation, gateway interaction, and verification
+                const paymentResult = await paymentService.payAndRegisterForEvent(
+                    event.id,
+                    {
+                        email: user.email,
+                        name: user.user_metadata?.full_name
+                    }
+                );
 
                 if (!paymentResult.success) {
-                    Alert.alert("Payment Failed", "The transaction could not be completed.");
+                    if (paymentResult.error !== 'Payment cancelled') {
+                        Alert.alert("Payment Failed", paymentResult.error || "Transaction failed.");
+                    }
                     setIsRegistering(false);
                     return;
                 }
 
-                paymentId = paymentResult.paymentId;
-            }
+                // 2. Finalize Registration (Server-side strict check)
+                const { data: regData, error: regError } = await supabase.rpc("register_with_payment", {
+                    p_event_id: event.id,
+                    p_payment_id: paymentResult.payment_id
+                });
 
-            // Try RPC first
-            const { data, error } = await supabase.rpc("register_for_event", {
-                p_event_id: event.id,
-                p_payment_id: paymentId
-            });
+                if (regError || !regData?.success) {
+                    throw new Error(regData?.error || regError?.message || "Registration failed after payment.");
+                }
 
-            if (!error && data?.success) {
                 triggerHaptic("success");
-
-                // Normalizing response data
-                const newReg: MyRegistration = {
-                    id: data.ticket?.id || data.application_id,
-                    status: data.ticket?.status || data.status || "approved",
-                    entry_pass: data.ticket?.entry_pass || data.entry_pass,
+                setMyRegistration({
+                    id: regData.ticket_id,
+                    status: "approved",
+                    entry_pass: regData.entry_pass,
                     entry_time: null,
                     attendance_marked: false,
                     applied_at: new Date().toISOString(),
-                };
-
-                setMyRegistration(newReg);
+                });
                 setMyRole("participant");
-
-                // Trigger Reveal Animation
                 setShowTicketReveal(true);
-
-                // Refresh to get updated stats
                 fetchEventDetails();
+
             } else {
-                // Fallback: Direct insert
-                await registerDirectly(paymentId);
+                // FREE EVENT FLOW
+                // Try RPC first
+                const { data, error } = await supabase.rpc("register_for_event", {
+                    p_event_id: event.id,
+                    p_payment_id: null
+                });
+
+                if (!error && (data?.success || data?.ticket)) {
+                    triggerHaptic("success");
+                    const newReg: MyRegistration = {
+                        id: data.ticket?.id || data.application_id,
+                        status: data.ticket?.status || data.status || "approved",
+                        entry_pass: data.ticket?.entry_pass || data.entry_pass,
+                        entry_time: null,
+                        attendance_marked: false,
+                        applied_at: new Date().toISOString(),
+                    };
+                    setMyRegistration(newReg);
+                    setMyRole("participant");
+                    setShowTicketReveal(true);
+                    fetchEventDetails();
+                } else {
+                    // Fallback to direct insert for free events
+                    await registerDirectly();
+                }
             }
         } catch (e: any) {
-            console.log("RPC error, trying fallback:", e);
-            await registerDirectly();
+            console.error("Registration error:", e);
+            Alert.alert("Error", e.message || "Could not register for event.");
         } finally {
             setIsRegistering(false);
         }

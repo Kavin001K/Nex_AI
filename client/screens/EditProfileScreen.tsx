@@ -158,6 +158,56 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         setIsSaving(true);
 
         try {
+            let avatarUrl = formData.avatar_url;
+
+            // Upload avatar if it's a local file (new image picked)
+            if (avatarUrl && (avatarUrl.startsWith('file://') || avatarUrl.startsWith('content://'))) {
+                try {
+                    // Generate unique filename with user.id as folder for RLS
+                    const fileExt = avatarUrl.split('.').pop()?.toLowerCase() || 'jpg';
+                    const fileName = `avatar_${Date.now()}.${fileExt}`;
+                    // Store in user's folder for RLS policy: avatars/{user_id}/filename
+                    const filePath = `${user.id}/${fileName}`;
+
+                    // Read the file and convert to blob
+                    const response = await fetch(avatarUrl);
+                    const blob = await response.blob();
+
+                    // Upload to Supabase Storage - use 'avatars' bucket
+                    const { data: uploadData, error: uploadError } = await supabase.storage
+                        .from('avatars')
+                        .upload(filePath, blob, {
+                            cacheControl: '3600',
+                            upsert: true,
+                            contentType: `image/${fileExt}`,
+                        });
+
+                    if (uploadError) {
+                        console.log("Avatar upload error:", uploadError);
+                        // Keep the old avatar URL if upload fails
+                        avatarUrl = profile?.avatar_url || null;
+
+                        // Show user-friendly message
+                        Alert.alert(
+                            "Upload Issue",
+                            "Could not upload profile picture. Using previous image if available.",
+                            [{ text: "OK" }]
+                        );
+                    } else {
+                        // Get public URL
+                        const { data: urlData } = supabase.storage
+                            .from('avatars')
+                            .getPublicUrl(filePath);
+                        avatarUrl = urlData.publicUrl;
+                        console.log("Avatar uploaded successfully:", avatarUrl);
+                    }
+                } catch (uploadErr) {
+                    console.log("Error uploading avatar:", uploadErr);
+                    // Keep the old avatar URL if upload fails
+                    avatarUrl = profile?.avatar_url || null;
+                }
+            }
+
             const { error } = await supabase
                 .from("profiles")
                 .update({
@@ -168,7 +218,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                     company_name: formData.company_name,
                     city: formData.city,
                     country: formData.country,
-                    avatar_url: formData.avatar_url,
+                    avatar_url: avatarUrl,
                     linkedin_url: formData.linkedin_url,
                     website_url: formData.website_url,
                     phone: formData.phone,

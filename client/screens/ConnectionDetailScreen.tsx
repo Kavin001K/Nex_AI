@@ -6,7 +6,6 @@ import {
     ScrollView,
     Dimensions,
     Platform,
-    Image,
     Linking,
     Alert,
     Modal,
@@ -14,6 +13,7 @@ import {
     ActivityIndicator,
     RefreshControl,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -69,8 +69,10 @@ import {
 } from "lucide-react-native";
 
 import { ThemedText } from "@/components/ThemedText";
+import ConnectionSuccessModal from "@/components/ConnectionSuccessModal";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import NetworkService, { ConnectionStatus } from "@/lib/NetworkService";
 
 const { width } = Dimensions.get("window");
 
@@ -117,13 +119,18 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
 
     const [profile, setProfile] = useState<Profile | null>(null);
     const [connection, setConnection] = useState<Connection | null>(null);
-    const [isConnected, setIsConnected] = useState(false);
-    const [hasPendingRequest, setHasPendingRequest] = useState(false);
+    const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("not_connected");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
     const [isActionLoading, setIsActionLoading] = useState(false);
     const [mutualConnections, setMutualConnections] = useState<any[]>([]);
+    const [showSuccessModal, setShowSuccessModal] = useState(false);
+    const [myProfile, setMyProfile] = useState<{ full_name: string; avatar_url: string | null } | null>(null);
+
+    // Derived state for cleaner conditionals
+    const isConnected = connectionStatus === "connected";
+    const hasPendingRequest = connectionStatus === "pending_sent";
 
     // Animation values
     const pulseAnim = useSharedValue(1);
@@ -166,35 +173,37 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
                 .single();
 
             if (profileError) throw profileError;
+            console.log("Profile loaded:", profileData?.full_name, "| avatar_url:", profileData?.avatar_url);
             setProfile(profileData);
 
             if (user) {
-                // Check connection status
-                const { data: connectionData } = await supabase
-                    .from("connections")
-                    .select("*")
-                    .eq("user_id", user.id)
-                    .eq("connected_user_id", profileId)
-                    .single();
+                // Use NetworkService for smart connection status check
+                const statusResult = await NetworkService.checkConnectionStatus(user.id, profileId);
+                setConnectionStatus(statusResult.status);
 
-                if (connectionData) {
-                    setConnection(connectionData);
-                    setIsConnected(true);
+                // If connected, fetch connection details
+                if (statusResult.status === "connected" && statusResult.connectionId) {
+                    const { data: connectionData } = await supabase
+                        .from("connections")
+                        .select("*")
+                        .eq("id", statusResult.connectionId)
+                        .single();
+
+                    if (connectionData) {
+                        setConnection(connectionData);
+                    }
                 } else {
-                    setIsConnected(false);
                     setConnection(null);
                 }
 
-                // Check pending request
-                const { data: pendingData } = await supabase
-                    .from("connection_requests")
-                    .select("id")
-                    .eq("sender_id", user.id)
-                    .eq("receiver_id", profileId)
-                    .eq("status", "pending")
-                    .single();
-
-                setHasPendingRequest(!!pendingData);
+                // Fetch my profile for success modal
+                const myProfileData = await NetworkService.getUserProfile(user.id);
+                if (myProfileData) {
+                    setMyProfile({
+                        full_name: myProfileData.full_name,
+                        avatar_url: myProfileData.avatar_url,
+                    });
+                }
 
                 // Get mutual connections (simplified)
                 const { data: mutuals } = await supabase
@@ -293,24 +302,50 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
         setIsActionLoading(true);
 
         try {
-            const { error } = await supabase.from("connection_requests").insert({
-                sender_id: user.id,
-                receiver_id: profileId,
-                request_via: "profile",
-            });
+            const result = await NetworkService.sendConnectionRequest(user.id, profileId, "profile");
 
-            if (error) throw error;
-
-            setHasPendingRequest(true);
-            triggerHaptic("success");
-            Alert.alert("Request Sent! 🎉", "Your connection request has been sent!");
-        } catch (e: any) {
-            if (e.code === "23505") {
-                Alert.alert("Already Sent", "You've already sent a connection request.");
-                setHasPendingRequest(true);
+            if (result.success) {
+                setConnectionStatus("pending_sent");
+                triggerHaptic("success");
+                Alert.alert("Request Sent! 🎉", "Your connection request has been sent!");
             } else {
-                Alert.alert("Error", "Could not send request. Please try again.");
+                if (result.message.includes("already")) {
+                    setConnectionStatus("pending_sent");
+                }
+                Alert.alert("Notice", result.message);
             }
+        } catch (e: any) {
+            Alert.alert("Error", "Could not send request. Please try again.");
+        } finally {
+            setIsActionLoading(false);
+        }
+    };
+
+    // Instant Connect (for QR scans or direct connects)
+    const handleInstantConnect = async () => {
+        if (!user || !profileId || isConnected) return;
+        triggerHaptic();
+        setIsActionLoading(true);
+
+        try {
+            const result = await NetworkService.instantConnect(user.id, profileId, "profile");
+
+            if (result.success) {
+                setConnectionStatus("connected");
+                triggerHaptic("success");
+
+                // Show celebration modal!
+                if (!result.data?.alreadyConnected) {
+                    setShowSuccessModal(true);
+                }
+
+                // Refresh to get connection details
+                await fetchData();
+            } else {
+                Alert.alert("Error", result.message);
+            }
+        } catch (e: any) {
+            Alert.alert("Error", "Could not connect. Please try again.");
         } finally {
             setIsActionLoading(false);
         }
@@ -332,15 +367,16 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
                         triggerHaptic("error");
                         setIsActionLoading(true);
                         try {
-                            // Delete both directions of connection
-                            await supabase
-                                .from("connections")
-                                .delete()
-                                .or(`and(user_id.eq.${user.id},connected_user_id.eq.${profileId}),and(user_id.eq.${profileId},connected_user_id.eq.${user.id})`);
+                            // Use NetworkService for clean disconnection
+                            const result = await NetworkService.removeConnection(user.id, profileId);
 
-                            setIsConnected(false);
-                            setConnection(null);
-                            triggerHaptic("success");
+                            if (result.success) {
+                                setConnectionStatus("not_connected");
+                                setConnection(null);
+                                triggerHaptic("success");
+                            } else {
+                                Alert.alert("Error", result.message);
+                            }
                         } catch (e: any) {
                             Alert.alert("Error", e.message || "Could not disconnect.");
                         } finally {
@@ -503,8 +539,14 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
                                 colors={isConnected ? ["#22c55e", "#10b981", "#059669"] : ["#6366f1", "#a855f7", "#ec4899"]}
                                 style={styles.avatarRing}
                             >
-                                {profile.avatar_url ? (
-                                    <Image source={{ uri: profile.avatar_url }} style={styles.avatar} />
+                                {profile.avatar_url && profile.avatar_url.trim() !== "" ? (
+                                    <Image
+                                        source={{ uri: profile.avatar_url }}
+                                        style={styles.avatar}
+                                        contentFit="cover"
+                                        transition={200}
+                                        onError={() => console.log("Avatar load error for:", profile.avatar_url)}
+                                    />
                                 ) : (
                                     <View style={styles.avatarPlaceholder}>
                                         <ThemedText style={styles.avatarText}>
@@ -772,6 +814,16 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
                     </Animated.View>
                 )}
             </ScrollView>
+
+            {/* Connection Success Celebration Modal */}
+            <ConnectionSuccessModal
+                visible={showSuccessModal}
+                onDismiss={() => setShowSuccessModal(false)}
+                currentUserName={myProfile?.full_name || "You"}
+                currentUserAvatar={myProfile?.avatar_url}
+                connectedUserName={profile?.full_name || "User"}
+                connectedUserAvatar={profile?.avatar_url}
+            />
         </View>
     );
 }

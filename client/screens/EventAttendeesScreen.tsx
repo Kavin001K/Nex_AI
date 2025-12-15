@@ -146,7 +146,7 @@ export default function EventAttendeesScreen({ navigation, route }: { navigation
                 result = result.filter(a => !a.entry_time && a.status === "approved");
                 break;
             case "staff":
-                result = result.filter(a => a.role !== "participant");
+                result = result.filter(a => a.role && a.role !== "participant");
                 break;
         }
 
@@ -235,9 +235,10 @@ export default function EventAttendeesScreen({ navigation, route }: { navigation
     };
 
     const renderAttendee = ({ item, index }: { item: Attendee; index: number }) => {
-        const RoleIcon = getRoleIcon(item.role);
-        const roleColor = getRoleColor(item.role);
-        const isStaff = item.role !== "participant";
+        const role = item.role || "participant";
+        const RoleIcon = getRoleIcon(role);
+        const roleColor = getRoleColor(role);
+        const isStaff = role !== "participant";
         const isCheckedIn = !!item.entry_time;
 
         return (
@@ -276,7 +277,7 @@ export default function EventAttendeesScreen({ navigation, route }: { navigation
                                 <View style={[styles.roleBadge, { backgroundColor: roleColor + "20" }]}>
                                     <RoleIcon size={10} color={roleColor} />
                                     <ThemedText style={[styles.roleText, { color: roleColor }]}>
-                                        {item.role.charAt(0).toUpperCase() + item.role.slice(1)}
+                                        {role.charAt(0).toUpperCase() + role.slice(1)}
                                     </ThemedText>
                                 </View>
                             )}
@@ -421,7 +422,7 @@ export default function EventAttendeesScreen({ navigation, route }: { navigation
             {/* Attendee List */}
             <FlatList
                 data={filteredAttendees}
-                keyExtractor={(item) => item.application_id}
+                keyExtractor={(item, index) => item.application_id || item.user_id || `attendee-${index}`}
                 renderItem={renderAttendee}
                 contentContainerStyle={[styles.listContent, { paddingBottom: insets.bottom + 20 }]}
                 showsVerticalScrollIndicator={false}

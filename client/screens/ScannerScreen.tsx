@@ -33,9 +33,10 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { CameraView, useCameraPermissions } from "expo-camera";
 
 import { ThemedText } from "@/components/ThemedText";
+import ConnectionSuccessModal from "@/components/ConnectionSuccessModal";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
-import { ConnectionSuccessAnimation } from "@/components/ConnectionSuccessAnimation";
+import NetworkService from "@/lib/NetworkService";
 
 const { width, height } = Dimensions.get("window");
 
@@ -99,20 +100,64 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         setHasScanned(true);
         triggerHaptic();
 
-        try {
-            const parsed = JSON.parse(data);
+        console.log("Scanned QR data:", data);
 
-            if (parsed.type === "nex_connect" && parsed.userId) {
-                setScanResult(parsed);
-                // Automatically try to connect
+        try {
+            // Try to parse as JSON first
+            let parsed: any;
+
+            try {
+                parsed = JSON.parse(data);
+            } catch {
+                // Not JSON - check if it's a NEX deep link URL
+                if (data.startsWith("nex://connect/")) {
+                    const userId = data.replace("nex://connect/", "");
+                    if (userId && userId.length > 10) {
+                        parsed = { type: "nex_connect", userId };
+                    }
+                }
+            }
+
+            if (parsed && parsed.type === "nex_connect" && parsed.userId) {
+                // NEX Connect QR - networking card
+                setScanResult({
+                    type: parsed.type,
+                    userId: parsed.userId,
+                    name: parsed.name || "Unknown"
+                });
+                await handleConnect(parsed.userId);
+            } else if (parsed && parsed.type === "nex_event_pass" && parsed.code) {
+                // Event entry pass QR - redirect to event scanner info
+                Alert.alert(
+                    "Event Entry Pass",
+                    `This is an event entry pass.\n\nPass Code: ${parsed.code}${parsed.event ? `\nEvent: ${parsed.event}` : ""}\n\nUse the Event Scanner in your dashboard to check in attendees.`,
+                    [
+                        { text: "OK", onPress: () => { setHasScanned(false); } }
+                    ]
+                );
+            } else if (parsed && parsed.userId) {
+                // Generic NEX QR with userId
+                setScanResult({
+                    type: "nex_connect",
+                    userId: parsed.userId,
+                    name: parsed.name || "Unknown"
+                });
                 await handleConnect(parsed.userId);
             } else {
-                Alert.alert("Invalid QR Code", "This QR code is not a NEX networking card.");
-                setHasScanned(false);
+                // Unknown QR format
+                Alert.alert(
+                    "Invalid QR Code",
+                    "This QR code is not a NEX networking card. Make sure you're scanning a NEX user's QR code.",
+                    [{ text: "Try Again", onPress: () => setHasScanned(false) }]
+                );
             }
-        } catch (e) {
-            Alert.alert("Invalid QR Code", "Could not read this QR code.");
-            setHasScanned(false);
+        } catch (e: any) {
+            console.log("QR Scan error:", e);
+            Alert.alert(
+                "Scan Error",
+                "Could not process this QR code. Please try again.",
+                [{ text: "OK", onPress: () => setHasScanned(false) }]
+            );
         }
     };
 
@@ -128,13 +173,13 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         setIsConnecting(true);
 
         try {
-            // Check if already connected
+            // Check if already connected (both directions)
             const { data: existingConnection } = await supabase
                 .from("connections")
                 .select("id")
-                .eq("user_id", user.id)
-                .eq("connected_user_id", targetUserId)
-                .single();
+                .or(`and(user_id.eq.${user.id},connected_user_id.eq.${targetUserId}),and(user_id.eq.${targetUserId},connected_user_id.eq.${user.id})`)
+                .limit(1)
+                .maybeSingle();
 
             if (existingConnection) {
                 // Already connected - navigate to their profile
@@ -186,69 +231,41 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                 setMyProfile(myProfileResult.data);
             }
 
-            // Use secure RPC function to create bi-directional connection
-            // This handles RLS policies and creates both directions in one transaction
-            const { data: rpcResult, error: rpcError } = await supabase.rpc("create_connection", {
-                target_user_id: targetUserId,
-                connection_method: "qr"
-            });
+            // Use NetworkService for instant QR connection
+            const connectResult = await NetworkService.instantConnect(targetUserId, "qr");
 
-            if (rpcError) {
-                // Fallback: try direct insert if RPC doesn't exist
-                console.log("RPC failed, trying direct insert:", rpcError);
-
-                // Create connection - only insert our side (RLS will allow this)
-                const { error: insertError } = await supabase.from("connections").insert({
-                    user_id: user.id,
-                    connected_user_id: targetUserId,
-                    connected_via: "qr",
-                });
-
-                if (insertError) throw insertError;
-
-                // Update connection counts
-                try {
-                    await supabase.rpc("increment_connection_count", {
-                        user_id_1: user.id,
-                        user_id_2: targetUserId,
-                    });
-                } catch {
-                    // Manual update - just log, RPC handles counts
-                    console.log("increment_connection_count RPC not available");
-                }
-
-                // Send notification
-                await supabase.from("notifications").insert({
-                    user_id: targetUserId,
-                    title: "New Connection! 🤝",
-                    message: `Someone just connected with you via QR code.`,
-                    type: "connection_accepted",
-                    related_user_id: user.id,
-                });
-            } else if (rpcResult && !rpcResult.success) {
-                // RPC returned an error
-                throw new Error(rpcResult.error || "Connection failed");
+            if (!connectResult.success) {
+                throw new Error(connectResult.message || "Connection failed");
             }
 
             // Update scan count on target's business card
-            const { data: card } = await supabase
-                .from("business_cards")
-                .select("scan_count")
-                .eq("user_id", targetUserId)
-                .single();
-
-            if (card) {
-                await supabase
+            try {
+                const { data: card } = await supabase
                     .from("business_cards")
-                    .update({ scan_count: (card.scan_count || 0) + 1 })
-                    .eq("user_id", targetUserId);
+                    .select("scan_count")
+                    .eq("user_id", targetUserId)
+                    .single();
+
+                if (card) {
+                    await supabase
+                        .from("business_cards")
+                        .update({ scan_count: (card.scan_count || 0) + 1 })
+                        .eq("user_id", targetUserId);
+                }
+            } catch (e) {
+                console.log("Could not update scan count");
             }
 
             triggerHaptic("success");
             setConnectionStatus("success");
 
-            // Show celebration animation
-            setShowCelebration(true);
+            // Show celebration animation (skip if already connected)
+            if (!connectResult.alreadyConnected) {
+                setShowCelebration(true);
+            } else {
+                // Already connected, just navigate
+                navigation.replace("ConnectionDetail", { id: targetUserId });
+            }
         } catch (e: any) {
             console.log("Connection error:", e);
             triggerHaptic("error");
@@ -398,18 +415,19 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
             </View>
 
             {/* Connection Success Celebration */}
-            <ConnectionSuccessAnimation
+            <ConnectionSuccessModal
                 visible={showCelebration}
-                yourAvatar={myProfile?.avatar_url}
-                yourName={myProfile?.full_name || "You"}
-                theirAvatar={connectedProfile?.avatar_url}
-                theirName={connectedProfile?.full_name || scanResult?.name || "New Connection"}
-                onComplete={() => {
+                currentUserAvatar={myProfile?.avatar_url}
+                currentUserName={myProfile?.full_name || "You"}
+                connectedUserAvatar={connectedProfile?.avatar_url}
+                connectedUserName={connectedProfile?.full_name || scanResult?.name || "New Connection"}
+                onDismiss={() => {
                     setShowCelebration(false);
                     if (scanResult) {
                         navigation.replace("ConnectionDetail", { id: scanResult.userId });
                     }
                 }}
+                autoDismissMs={3500}
             />
         </View>
     );
