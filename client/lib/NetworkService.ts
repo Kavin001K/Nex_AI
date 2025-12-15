@@ -53,7 +53,7 @@ export async function checkConnectionStatus(
         // Note: The RPC returns a table, so we destructure the data array
         const { data, error } = await supabase.rpc(
             "get_connection_status_bidirectional",
-            { my_id: myId, their_id: theirId }
+            { val_my_id: myId, val_their_id: theirId }
         );
 
         if (error) {
