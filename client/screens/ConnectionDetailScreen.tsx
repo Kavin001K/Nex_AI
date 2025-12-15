@@ -302,12 +302,20 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
         setIsActionLoading(true);
 
         try {
-            const result = await NetworkService.sendConnectionRequest(user.id, profileId, "profile");
+            const result = await NetworkService.sendConnectionRequest(profileId, "profile");
 
             if (result.success) {
-                setConnectionStatus("pending_sent");
-                triggerHaptic("success");
-                Alert.alert("Request Sent! 🎉", "Your connection request has been sent!");
+                if (result.autoAccepted) {
+                    // They had sent us a request, so we're now connected!
+                    setConnectionStatus("connected");
+                    triggerHaptic("success");
+                    setShowSuccessModal(true);
+                    await fetchData(); // Refresh to get connection details
+                } else {
+                    setConnectionStatus("pending_sent");
+                    triggerHaptic("success");
+                    Alert.alert("Request Sent! 🎉", "Your connection request has been sent!");
+                }
             } else {
                 if (result.message.includes("already")) {
                     setConnectionStatus("pending_sent");
@@ -328,7 +336,7 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
         setIsActionLoading(true);
 
         try {
-            const result = await NetworkService.instantConnect(user.id, profileId, "profile");
+            const result = await NetworkService.instantConnect(profileId, "profile");
 
             if (result.success) {
                 setConnectionStatus("connected");
@@ -368,7 +376,7 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
                         setIsActionLoading(true);
                         try {
                             // Use NetworkService for clean disconnection
-                            const result = await NetworkService.removeConnection(user.id, profileId);
+                            const result = await NetworkService.disconnectUser(profileId);
 
                             if (result.success) {
                                 setConnectionStatus("not_connected");

@@ -2,7 +2,10 @@ export type ConnectionStatus =
     | "none"
     | "connected"
     | "request_sent"
-    | "request_received";
+    | "request_received"
+    | "not_connected"    // Alias for "none" used in UI
+    | "pending_sent"     // Alias for "request_sent" used in UI
+    | "pending_received"; // Alias for "request_received" used in UI
 
 export interface Profile {
     id: string;

@@ -150,7 +150,7 @@ export async function searchUsers(query: string): Promise<SearchResult[]> {
 
 export async function sendConnectionRequest(
     targetUserId: string,
-    source: string = "profile"
+    source: string = "search"
 ): Promise<ConnectionResult> {
     try {
         const { data: { user } } = await supabase.auth.getUser();
@@ -160,7 +160,7 @@ export async function sendConnectionRequest(
         const currentState = await checkConnectionStatus(user.id, targetUserId);
 
         if (currentState.status === "connected") {
-            return { success: false, message: "Use are already connected!" };
+            return { success: false, message: "You are already connected!" };
         }
         if (currentState.status === "request_sent") {
             return { success: false, message: "Request already sent." };
@@ -171,15 +171,15 @@ export async function sendConnectionRequest(
             return { success: false, message: "They already invited you! Check your inbox." };
         }
 
-        // 2. Insert Request
-        const { error } = await supabase
-            .from("connection_requests")
-            .insert({
-                sender_id: user.id,
-                receiver_id: targetUserId,
-                request_via: source,
-                status: "pending"
-            });
+        // 2. Use the RPC function for atomic, constraint-safe operation
+        // Map source to valid request_method values
+        const validMethod = mapSourceToRequestMethod(source);
+
+        const { data, error } = await supabase.rpc("send_connection_request", {
+            target_user_id: targetUserId,
+            request_method: validMethod,
+            request_message: null
+        });
 
         if (error) {
             if (error.code === '23505') { // Unique violation
@@ -188,12 +188,43 @@ export async function sendConnectionRequest(
             throw error;
         }
 
-        return { success: true, message: "Invitation sent!" };
+        // The RPC returns { success, message, auto_accepted?, error? }
+        if (data && data.success) {
+            if (data.auto_accepted) {
+                return {
+                    success: true,
+                    message: "You're now connected!",
+                    autoAccepted: true
+                };
+            }
+            return { success: true, message: "Invitation sent!" };
+        }
+
+        return {
+            success: false,
+            message: data?.error || "Failed to send request"
+        };
 
     } catch (e: any) {
         console.error("[NetworkService:SendRequest] Error:", e);
         return { success: false, message: e.message || "Failed to send request" };
     }
+}
+
+/**
+ * Maps UI source names to valid database request_method values
+ * The database constraint only allows specific values
+ */
+function mapSourceToRequestMethod(source: string): string {
+    const sourceMap: Record<string, string> = {
+        'profile': 'search',
+        'search': 'search',
+        'qr': 'qr',
+        'nfc': 'nfc',
+        'event': 'search',
+        'suggestions': 'search',
+    };
+    return sourceMap[source.toLowerCase()] || 'search';
 }
 
 // ============================================
@@ -261,6 +292,52 @@ export async function getUserProfile(userId: string): Promise<Profile | null> {
     return data;
 }
 
+// ============================================
+// 5. INSTANT CONNECT (QR/NFC)
+// ============================================
+
+/**
+ * Instantly connects two users (for QR scan or NFC tap).
+ * Uses the RPC function for atomic operation.
+ */
+export async function instantConnect(
+    targetUserId: string,
+    method: string = "qr"
+): Promise<ConnectionResult> {
+    try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) throw new Error("Not authenticated");
+
+        // Use the instant_connect RPC
+        const { data, error } = await supabase.rpc("instant_connect", {
+            target_user_id: targetUserId,
+            connection_method: method
+        });
+
+        if (error) throw error;
+
+        if (data && data.success) {
+            return {
+                success: true,
+                message: data.message,
+                data: { alreadyConnected: data.already_connected }
+            };
+        }
+
+        return {
+            success: false,
+            message: data?.error || "Connection failed"
+        };
+
+    } catch (e: any) {
+        console.error("[NetworkService:InstantConnect] Error:", e);
+        return { success: false, message: e.message || "Failed to connect" };
+    }
+}
+
+// Re-export types for backward compatibility
+export type { ConnectionStatus, ConnectionState, Profile } from "@/types/nex";
+
 export default {
     checkConnectionStatus,
     searchUsers,
@@ -268,5 +345,6 @@ export default {
     acceptRequest,
     disconnectUser,
     cancelRequest,
-    getUserProfile
+    getUserProfile,
+    instantConnect
 };
