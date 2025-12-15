@@ -156,6 +156,10 @@ export async function sendConnectionRequest(
         const { data: { user } } = await supabase.auth.getUser();
         if (!user) throw new Error("Not authenticated");
 
+        if (user.id.toLowerCase() === targetUserId.toLowerCase()) {
+            return { success: false, message: "You cannot connect with yourself." };
+        }
+
         // 1. DEFENSIVE CHECK: Verify current status again
         const currentState = await checkConnectionStatus(user.id, targetUserId);
 

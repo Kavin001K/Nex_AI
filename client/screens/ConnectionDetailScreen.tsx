@@ -465,6 +465,7 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
 
     const strengthInfo = connection ? getStrengthInfo(connection.relationship_strength || 50) : null;
     const isOwnProfile = user?.id === profileId;
+    console.log(`[ConnectionDetail] UserID: ${user?.id} | ProfileID: ${profileId} | isOwnProfile: ${isOwnProfile}`);
 
     return (
         <View style={styles.container}>
