@@ -107,8 +107,10 @@ export async function searchUsers(query: string): Promise<SearchResult[]> {
 
     try {
         // STRATEGY 1: Exact NEX-ID Match (Case Insensitive)
-        // If it looks like a NEX-ID (starts with NEX-), prioritize this.
-        if (cleanQuery.toUpperCase().startsWith("NEX-")) {
+        // STRATEGY 1: Exact NEX-ID Match (Case Insensitive)
+        // If it looks like a NEX-ID (starts with NEX- or NEXIN), prioritize this.
+        const upperQuery = cleanQuery.toUpperCase();
+        if (upperQuery.startsWith("NEX-") || upperQuery.startsWith("NEXIN")) {
             const { data: exactMatch } = await supabase
                 .from("profiles")
                 .select("id, nex_id, full_name, headline, avatar_url")

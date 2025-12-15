@@ -55,7 +55,8 @@ import {
     Shield,
     Heart,
     Instagram,
-    MoreVertical
+    MoreVertical,
+    Copy
 } from "lucide-react-native";
 
 import { ThemedText } from "@/components/ThemedText";
@@ -303,16 +304,23 @@ export default function UserProfileScreen({ navigation, route }: any) {
                                     <Text style={styles.initials}>{profile?.full_name?.charAt(0)}</Text>
                                 </View>
                             )}
-                            {profile?.nex_id && (
-                                <View style={styles.nexIdTag}>
-                                    <Shield size={10} color="#FFD700" fill="#FFD700" />
-                                    <Text style={styles.nexIdText}>{profile.nex_id}</Text>
-                                </View>
-                            )}
                         </Animated.View>
 
                         <ThemedText style={styles.name}>{profile?.full_name}</ThemedText>
                         <ThemedText style={styles.headline}>{profile?.headline || profile?.job_title || "Digital Professional"}</ThemedText>
+
+                        {profile?.nex_id && (
+                            <Pressable
+                                onPress={() => {
+                                    Share.share({ message: profile.nex_id || "" });
+                                }}
+                                style={styles.prominentIdTag}
+                            >
+                                <Shield size={12} color="#818cf8" fill="#312e81" />
+                                <Text style={styles.prominentIdText}>{profile.nex_id}</Text>
+                                <Copy size={12} color="#94a3b8" />
+                            </Pressable>
+                        )}
                         {profile?.company_name && (
                             <ThemedText style={styles.company}>@ {profile.company_name}</ThemedText>
                         )}
@@ -486,5 +494,25 @@ const styles = StyleSheet.create({
     linkButton: {
         width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)',
         justifyContent: 'center', alignItems: 'center'
+    },
+    prominentIdTag: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        gap: 8,
+        marginBottom: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(99, 102, 241, 0.3)',
+        alignSelf: 'center'
+    },
+    prominentIdText: {
+        fontSize: 13,
+        color: '#a5b4fc',
+        fontWeight: '700',
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        letterSpacing: 1
     }
 });

@@ -872,7 +872,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                     <View>
                         <ThemedText style={styles.footerLabel}>Price</ThemedText>
                         <ThemedText style={styles.footerPrice}>
-                            {event.is_paid ? `$${event.price}` : "Free"}
+                            {(event.is_paid && Number(event.price) > 0) ? `₹${event.price}` : "Free"}
                         </ThemedText>
                     </View>
                     <Pressable
@@ -885,7 +885,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                         ) : (
                             <>
                                 <ThemedText style={styles.footerButtonText}>
-                                    {stats?.spots_left === 0 ? "Waitlist" : (event.is_paid ? `Pay $${event.price}` : "Register")}
+                                    {stats?.spots_left === 0 ? "Waitlist" : ((event.is_paid && Number(event.price) > 0) ? `Pay ₹${event.price}` : "Register")}
                                 </ThemedText>
                                 <UserPlus size={20} color="#FFFFFF" />
                             </>

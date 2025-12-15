@@ -1,5 +1,5 @@
 -- ============================================
--- PAYMENT SYSTEM SCHEMA & LOGIC
+-- PAYMENT SYSTEM SCHEMA & LOGIC (INR SUPPORT)
 -- ============================================
 
 -- 1. Create Payments Table
@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS payments (
     user_id UUID REFERENCES auth.users(id) NOT NULL,
     event_id UUID REFERENCES events(id),
     amount NUMERIC NOT NULL,
-    currency TEXT DEFAULT 'USD',
+    currency TEXT DEFAULT 'INR',
     status TEXT DEFAULT 'pending', -- pending, completed, failed, refunded
     provider TEXT DEFAULT 'mock', -- razorpay, stripe, mock
     provider_order_id TEXT,
@@ -62,7 +62,7 @@ BEGIN
         'success', true, 
         'order_id', v_order_id, 
         'amount', v_event_price, 
-        'currency', 'USD',
+        'currency', 'INR',
         'description', 'Event Registration'
     );
 END;
