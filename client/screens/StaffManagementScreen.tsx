@@ -158,11 +158,29 @@ export default function StaffManagementScreen({ navigation, route }: StaffManage
             if (!error && data) {
                 // Filter out users who are already staff
                 const staffUserIds = staff.map(s => s.user_id);
-                const availableConnections = data.filter(
-                    (c: any) => !staffUserIds.includes(c.connected_user_id)
-                );
-                setConnections(availableConnections as Connection[]);
-                setFilteredConnections(availableConnections as Connection[]);
+
+                // Properly map the data - Supabase returns profile as array for joins
+                const mappedConnections: Connection[] = data
+                    .filter((c) => !staffUserIds.includes(c.connected_user_id))
+                    .map((c) => {
+                        // Profile can be array or single object depending on Supabase config
+                        const profileData = Array.isArray(c.profile) ? c.profile[0] : c.profile;
+                        return {
+                            id: c.id,
+                            connected_user_id: c.connected_user_id,
+                            profile: profileData || {
+                                id: c.connected_user_id,
+                                full_name: 'Unknown',
+                                avatar_url: null,
+                                job_title: '',
+                                company_name: '',
+                            },
+                        };
+                    })
+                    .filter((c) => c.profile !== null); // Remove any without profile data
+
+                setConnections(mappedConnections);
+                setFilteredConnections(mappedConnections);
             }
         } catch (error) {
             console.error("Error loading connections:", error);
