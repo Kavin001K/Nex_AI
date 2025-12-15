@@ -7,9 +7,10 @@ This folder contains all SQL scripts for the Nex AI application.
 | File | Purpose | Status |
 |------|---------|--------|
 | `event-system-v4.sql` | ⭐ **Complete event system** - Tables, RLS, Functions | ✅ Run First |
-| `push-notifications-system.sql` | 📱 **Push notifications** - Tokens, preferences, queue | ✅ Run Second |
-| `payment-system.sql` | 💳 **Payments** - Orders, transactions, Razorpay | ✅ Run Third |
-| `event-analytics-system.sql` | 📊 **Analytics** - Views, dashboards | ✅ Run Fourth |
+| `event-rbac-system.sql` | 🔐 **RBAC roles** - Staff, permissions, invites | ✅ Run Second |
+| `push-notifications-system.sql` | 📱 **Push notifications** - Tokens, preferences, queue | ✅ Run Third |
+| `payment-system.sql` | 💳 **Payments** - Orders, transactions, Razorpay | ✅ Run Fourth |
+| `event-analytics-system.sql` | 📊 **Analytics** - Views, dashboards | ✅ Run Fifth |
 | `grant-event-permission.sql` | Grant event creation permission to users | Run as needed |
 
 ## 🚀 Fresh Setup Order
@@ -19,11 +20,12 @@ Run these in order in Supabase SQL Editor:
 ```
 1. ../supabase-schema.sql (main schema - if starting fresh)
 2. event-system-v4.sql
-3. push-notifications-system.sql
-4. payment-system.sql
-5. event-analytics-system.sql
-6. setup-storage.sql
-7. grant-event-permission.sql (for yourself)
+3. event-rbac-system.sql
+4. push-notifications-system.sql
+5. payment-system.sql
+6. event-analytics-system.sql
+7. setup-storage.sql
+8. grant-event-permission.sql (for yourself)
 ```
 
 ## 🔧 Setup & Configuration

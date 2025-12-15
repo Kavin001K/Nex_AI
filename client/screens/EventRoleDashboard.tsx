@@ -1,0 +1,737 @@
+import React, { useState, useCallback } from "react";
+import {
+    StyleSheet,
+    View,
+    Pressable,
+    ScrollView,
+    ActivityIndicator,
+    Alert,
+    RefreshControl,
+    Image,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
+import Animated, { FadeIn, FadeInDown } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
+import {
+    ArrowLeft,
+    Crown,
+    Target,
+    ClipboardList,
+    Heart,
+    Users,
+    UserCheck,
+    QrCode,
+    Edit3,
+    BarChart3,
+    XCircle,
+    Calendar,
+    Clock,
+    MapPin,
+    CheckCircle,
+    AlertCircle,
+} from "lucide-react-native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { RouteProp } from "@react-navigation/native";
+
+import { ThemedText } from "@/components/ThemedText";
+import { supabase } from "@/lib/supabase";
+import { useAuth } from "@/hooks/useAuth";
+
+interface EventPermissions {
+    has_role: boolean;
+    role: string | null;
+    can_approve_requests: boolean;
+    can_scan_tickets: boolean;
+    can_manage_staff: boolean;
+    can_edit_event: boolean;
+    can_cancel_event: boolean;
+    can_view_analytics: boolean;
+}
+
+interface EventDetails {
+    id: string;
+    title: string;
+    cover_image_url: string | null;
+    start_date: string;
+    end_date: string;
+    location_name: string;
+    current_attendees: number;
+    max_attendees: number | null;
+    status: string;
+}
+
+interface EventRoleDashboardProps {
+    navigation: NativeStackNavigationProp<any>;
+    route: RouteProp<{ params: { eventId: string } }, 'params'>;
+}
+
+const ROLE_CONFIG: Record<string, { icon: any; color: string; label: string }> = {
+    chairman: { icon: Crown, color: "#fbbf24", label: "Chairman" },
+    coordinator: { icon: Target, color: "#f59e0b", label: "Coordinator" },
+    organizer: { icon: ClipboardList, color: "#22c55e", label: "Organizer" },
+    volunteer: { icon: Heart, color: "#ec4899", label: "Volunteer" },
+};
+
+export default function EventRoleDashboard({ navigation, route }: EventRoleDashboardProps) {
+    const { eventId } = route.params;
+    const insets = useSafeAreaInsets();
+    const { user } = useAuth();
+
+    const [isLoading, setIsLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [permissions, setPermissions] = useState<EventPermissions | null>(null);
+    const [event, setEvent] = useState<EventDetails | null>(null);
+    const [stats, setStats] = useState({
+        pending_requests: 0,
+        checked_in: 0,
+        total_staff: 0,
+    });
+
+    useFocusEffect(
+        useCallback(() => {
+            loadData();
+        }, [eventId])
+    );
+
+    const loadData = async () => {
+        try {
+            // Get permissions
+            const { data: permData } = await supabase.rpc('get_event_permissions', {
+                p_event_id: eventId,
+            });
+            setPermissions(permData);
+
+            // Get event details
+            const { data: eventData } = await supabase
+                .from('events')
+                .select('id, title, cover_image_url, start_date, end_date, location_name, current_attendees, max_attendees, status')
+                .eq('id', eventId)
+                .single();
+
+            if (eventData) setEvent(eventData);
+
+            // Get stats if coordinator or above
+            if (permData?.can_approve_requests) {
+                const { count: pendingCount } = await supabase
+                    .from('event_applications')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('event_id', eventId)
+                    .eq('status', 'pending');
+
+                const { count: checkedInCount } = await supabase
+                    .from('event_applications')
+                    .select('*', { count: 'exact', head: true })
+                    .eq('event_id', eventId)
+                    .not('entry_time', 'is', null);
+
+                const { data: staffData } = await supabase.rpc('get_event_staff', { p_event_id: eventId });
+
+                setStats({
+                    pending_requests: pendingCount || 0,
+                    checked_in: checkedInCount || 0,
+                    total_staff: staffData?.staff?.length || 0,
+                });
+            }
+        } catch (error) {
+            console.error("Error loading data:", error);
+        } finally {
+            setIsLoading(false);
+            setRefreshing(false);
+        }
+    };
+
+    const triggerHaptic = async () => {
+        try {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } catch { }
+    };
+
+    const handleCancelEvent = () => {
+        Alert.alert(
+            "Cancel Event",
+            "Are you sure you want to cancel this event? This action cannot be undone.",
+            [
+                { text: "No, Keep it", style: "cancel" },
+                {
+                    text: "Yes, Cancel",
+                    style: "destructive",
+                    onPress: async () => {
+                        try {
+                            const { error } = await supabase
+                                .from('events')
+                                .update({ status: 'cancelled' })
+                                .eq('id', eventId);
+
+                            if (!error) {
+                                Alert.alert("Event Cancelled", "The event has been cancelled.");
+                                navigation.goBack();
+                            }
+                        } catch (error: any) {
+                            Alert.alert("Error", error.message);
+                        }
+                    }
+                }
+            ]
+        );
+    };
+
+    const formatDate = (dateStr: string) => {
+        return new Date(dateStr).toLocaleDateString('en-US', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+        });
+    };
+
+    const formatTime = (dateStr: string) => {
+        return new Date(dateStr).toLocaleTimeString('en-US', {
+            hour: 'numeric',
+            minute: '2-digit',
+        });
+    };
+
+    if (isLoading) {
+        return (
+            <View style={[styles.container, styles.loadingContainer]}>
+                <ActivityIndicator size="large" color="#6366f1" />
+            </View>
+        );
+    }
+
+    if (!permissions?.has_role) {
+        return (
+            <View style={[styles.container, styles.loadingContainer]}>
+                <AlertCircle size={48} color="#ef4444" />
+                <ThemedText style={styles.errorText}>No access to this event</ThemedText>
+                <Pressable style={styles.backLink} onPress={() => navigation.goBack()}>
+                    <ThemedText style={styles.backLinkText}>Go Back</ThemedText>
+                </Pressable>
+            </View>
+        );
+    }
+
+    const RoleIcon = ROLE_CONFIG[permissions.role || 'volunteer']?.icon || ClipboardList;
+    const roleColor = ROLE_CONFIG[permissions.role || 'volunteer']?.color || "#6b7280";
+    const roleLabel = ROLE_CONFIG[permissions.role || 'volunteer']?.label || "Staff";
+
+    return (
+        <View style={styles.container}>
+            <LinearGradient
+                colors={["#0f172a", "#050505", "#050505"]}
+                style={StyleSheet.absoluteFill}
+            />
+
+            {/* Header */}
+            <Animated.View
+                entering={FadeIn}
+                style={[styles.header, { paddingTop: insets.top + 8 }]}
+            >
+                <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <ArrowLeft size={24} color="#FFFFFF" />
+                </Pressable>
+                <ThemedText style={styles.headerTitle}>Event Dashboard</ThemedText>
+                <View style={{ width: 44 }} />
+            </Animated.View>
+
+            <ScrollView
+                style={styles.content}
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => { setRefreshing(true); loadData(); }}
+                        tintColor="#6366f1"
+                    />
+                }
+            >
+                {/* Event Card */}
+                <Animated.View entering={FadeInDown.delay(100)} style={styles.eventCard}>
+                    {event?.cover_image_url && (
+                        <Image source={{ uri: event.cover_image_url }} style={styles.eventCover} />
+                    )}
+                    <View style={styles.eventCardOverlay}>
+                        <View style={[styles.roleBadge, { backgroundColor: roleColor + '20' }]}>
+                            <RoleIcon size={14} color={roleColor} />
+                            <ThemedText style={[styles.roleBadgeText, { color: roleColor }]}>
+                                {roleLabel}
+                            </ThemedText>
+                        </View>
+                    </View>
+                    <View style={styles.eventCardContent}>
+                        <ThemedText style={styles.eventTitle}>{event?.title}</ThemedText>
+                        <View style={styles.eventMeta}>
+                            <View style={styles.eventMetaItem}>
+                                <Calendar size={14} color="#6b7280" />
+                                <ThemedText style={styles.eventMetaText}>
+                                    {event?.start_date ? formatDate(event.start_date) : 'TBD'}
+                                </ThemedText>
+                            </View>
+                            <View style={styles.eventMetaItem}>
+                                <Clock size={14} color="#6b7280" />
+                                <ThemedText style={styles.eventMetaText}>
+                                    {event?.start_date ? formatTime(event.start_date) : 'TBD'}
+                                </ThemedText>
+                            </View>
+                        </View>
+                        {event?.location_name && (
+                            <View style={styles.eventMetaItem}>
+                                <MapPin size={14} color="#6b7280" />
+                                <ThemedText style={styles.eventMetaText} numberOfLines={1}>
+                                    {event.location_name}
+                                </ThemedText>
+                            </View>
+                        )}
+                    </View>
+                </Animated.View>
+
+                {/* Stats (visible to coordinators+) */}
+                {permissions.can_approve_requests && (
+                    <Animated.View entering={FadeInDown.delay(150)} style={styles.statsRow}>
+                        <View style={styles.statCard}>
+                            <ThemedText style={styles.statNumber}>{event?.current_attendees || 0}</ThemedText>
+                            <ThemedText style={styles.statLabel}>Registered</ThemedText>
+                        </View>
+                        <View style={styles.statCard}>
+                            <ThemedText style={[styles.statNumber, { color: "#22c55e" }]}>{stats.checked_in}</ThemedText>
+                            <ThemedText style={styles.statLabel}>Checked In</ThemedText>
+                        </View>
+                        <View style={styles.statCard}>
+                            <ThemedText style={[styles.statNumber, { color: "#f59e0b" }]}>{stats.pending_requests}</ThemedText>
+                            <ThemedText style={styles.statLabel}>Pending</ThemedText>
+                        </View>
+                    </Animated.View>
+                )}
+
+                {/* Action Buttons - Dynamic based on role */}
+                <Animated.View entering={FadeInDown.delay(200)} style={styles.actionsSection}>
+                    <ThemedText style={styles.sectionTitle}>Quick Actions</ThemedText>
+
+                    {/* SCAN TICKETS - All roles */}
+                    {permissions.can_scan_tickets && (
+                        <Pressable
+                            style={styles.actionCard}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.navigate('EventScanner', { eventId, mode: 'check-in' });
+                            }}
+                        >
+                            <LinearGradient
+                                colors={["#6366f1", "#8b5cf6"]}
+                                style={styles.actionGradient}
+                            >
+                                <QrCode size={28} color="#FFFFFF" />
+                            </LinearGradient>
+                            <View style={styles.actionInfo}>
+                                <ThemedText style={styles.actionTitle}>Scan Tickets</ThemedText>
+                                <ThemedText style={styles.actionDesc}>Check-in attendees</ThemedText>
+                            </View>
+                        </Pressable>
+                    )}
+
+                    {/* APPROVE REQUESTS - Coordinator + Chairman */}
+                    {permissions.can_approve_requests && (
+                        <Pressable
+                            style={styles.actionCard}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.navigate('EventAttendees', { eventId });
+                            }}
+                        >
+                            <View style={[styles.actionIcon, { backgroundColor: 'rgba(34, 197, 94, 0.15)' }]}>
+                                <UserCheck size={28} color="#22c55e" />
+                            </View>
+                            <View style={styles.actionInfo}>
+                                <ThemedText style={styles.actionTitle}>Manage Requests</ThemedText>
+                                <ThemedText style={styles.actionDesc}>
+                                    {stats.pending_requests > 0
+                                        ? `${stats.pending_requests} pending approvals`
+                                        : 'View & approve registrations'
+                                    }
+                                </ThemedText>
+                            </View>
+                            {stats.pending_requests > 0 && (
+                                <View style={styles.badge}>
+                                    <ThemedText style={styles.badgeText}>{stats.pending_requests}</ThemedText>
+                                </View>
+                            )}
+                        </Pressable>
+                    )}
+
+                    {/* MANAGE STAFF - Chairman only */}
+                    {permissions.can_manage_staff && (
+                        <Pressable
+                            style={styles.actionCard}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.navigate('StaffManagement', {
+                                    eventId,
+                                    eventTitle: event?.title
+                                });
+                            }}
+                        >
+                            <View style={[styles.actionIcon, { backgroundColor: 'rgba(168, 85, 247, 0.15)' }]}>
+                                <Users size={28} color="#a855f7" />
+                            </View>
+                            <View style={styles.actionInfo}>
+                                <ThemedText style={styles.actionTitle}>Manage Team</ThemedText>
+                                <ThemedText style={styles.actionDesc}>
+                                    {stats.total_staff} staff members
+                                </ThemedText>
+                            </View>
+                        </Pressable>
+                    )}
+
+                    {/* EDIT EVENT - Coordinator + Chairman */}
+                    {permissions.can_edit_event && (
+                        <Pressable
+                            style={styles.actionCard}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.navigate('CreateEvent', { eventId, mode: 'edit' });
+                            }}
+                        >
+                            <View style={[styles.actionIcon, { backgroundColor: 'rgba(14, 165, 233, 0.15)' }]}>
+                                <Edit3 size={28} color="#0ea5e9" />
+                            </View>
+                            <View style={styles.actionInfo}>
+                                <ThemedText style={styles.actionTitle}>Edit Event</ThemedText>
+                                <ThemedText style={styles.actionDesc}>Update details & settings</ThemedText>
+                            </View>
+                        </Pressable>
+                    )}
+
+                    {/* VIEW ANALYTICS - Coordinator + Chairman */}
+                    {permissions.can_view_analytics && (
+                        <Pressable
+                            style={styles.actionCard}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.navigate('EventAnalytics', { eventId });
+                            }}
+                        >
+                            <View style={[styles.actionIcon, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
+                                <BarChart3 size={28} color="#f59e0b" />
+                            </View>
+                            <View style={styles.actionInfo}>
+                                <ThemedText style={styles.actionTitle}>Analytics</ThemedText>
+                                <ThemedText style={styles.actionDesc}>View event statistics</ThemedText>
+                            </View>
+                        </Pressable>
+                    )}
+                </Animated.View>
+
+                {/* CANCEL EVENT - Chairman only */}
+                {permissions.can_cancel_event && (
+                    <Animated.View entering={FadeInDown.delay(300)} style={styles.dangerSection}>
+                        <Pressable
+                            style={styles.cancelButton}
+                            onPress={handleCancelEvent}
+                        >
+                            <XCircle size={20} color="#ef4444" />
+                            <ThemedText style={styles.cancelButtonText}>Cancel Event</ThemedText>
+                        </Pressable>
+                    </Animated.View>
+                )}
+
+                {/* Role Permission Info */}
+                <Animated.View entering={FadeInDown.delay(350)} style={styles.permissionInfo}>
+                    <ThemedText style={styles.permissionTitle}>Your Permissions</ThemedText>
+                    <View style={styles.permissionList}>
+                        <View style={styles.permissionItem}>
+                            {permissions.can_scan_tickets ? (
+                                <CheckCircle size={14} color="#22c55e" />
+                            ) : (
+                                <XCircle size={14} color="#6b7280" />
+                            )}
+                            <ThemedText style={[
+                                styles.permissionText,
+                                !permissions.can_scan_tickets && styles.permissionDisabled
+                            ]}>
+                                Scan Tickets
+                            </ThemedText>
+                        </View>
+                        <View style={styles.permissionItem}>
+                            {permissions.can_approve_requests ? (
+                                <CheckCircle size={14} color="#22c55e" />
+                            ) : (
+                                <XCircle size={14} color="#6b7280" />
+                            )}
+                            <ThemedText style={[
+                                styles.permissionText,
+                                !permissions.can_approve_requests && styles.permissionDisabled
+                            ]}>
+                                Approve Registrations
+                            </ThemedText>
+                        </View>
+                        <View style={styles.permissionItem}>
+                            {permissions.can_edit_event ? (
+                                <CheckCircle size={14} color="#22c55e" />
+                            ) : (
+                                <XCircle size={14} color="#6b7280" />
+                            )}
+                            <ThemedText style={[
+                                styles.permissionText,
+                                !permissions.can_edit_event && styles.permissionDisabled
+                            ]}>
+                                Edit Event
+                            </ThemedText>
+                        </View>
+                        <View style={styles.permissionItem}>
+                            {permissions.can_manage_staff ? (
+                                <CheckCircle size={14} color="#22c55e" />
+                            ) : (
+                                <XCircle size={14} color="#6b7280" />
+                            )}
+                            <ThemedText style={[
+                                styles.permissionText,
+                                !permissions.can_manage_staff && styles.permissionDisabled
+                            ]}>
+                                Manage Staff
+                            </ThemedText>
+                        </View>
+                    </View>
+                </Animated.View>
+            </ScrollView>
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: "#050505",
+    },
+    loadingContainer: {
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    errorText: {
+        fontSize: 16,
+        color: "#ef4444",
+        marginTop: 16,
+    },
+    backLink: {
+        marginTop: 16,
+    },
+    backLinkText: {
+        fontSize: 14,
+        color: "#6366f1",
+    },
+    header: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 16,
+        paddingBottom: 16,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    headerTitle: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    content: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 16,
+        paddingBottom: 100,
+    },
+
+    // Event Card
+    eventCard: {
+        backgroundColor: "#1a1a2e",
+        borderRadius: 20,
+        overflow: "hidden",
+        marginBottom: 16,
+    },
+    eventCover: {
+        width: "100%",
+        height: 120,
+    },
+    eventCardOverlay: {
+        position: "absolute",
+        top: 12,
+        right: 12,
+    },
+    roleBadge: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+    },
+    roleBadgeText: {
+        fontSize: 12,
+        fontWeight: "700",
+    },
+    eventCardContent: {
+        padding: 16,
+    },
+    eventTitle: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        marginBottom: 12,
+    },
+    eventMeta: {
+        flexDirection: "row",
+        gap: 16,
+        marginBottom: 8,
+    },
+    eventMetaItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+    },
+    eventMetaText: {
+        fontSize: 13,
+        color: "#9ca3af",
+    },
+
+    // Stats
+    statsRow: {
+        flexDirection: "row",
+        gap: 12,
+        marginBottom: 24,
+    },
+    statCard: {
+        flex: 1,
+        backgroundColor: "#1a1a2e",
+        borderRadius: 16,
+        padding: 16,
+        alignItems: "center",
+    },
+    statNumber: {
+        fontSize: 24,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    statLabel: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 4,
+    },
+
+    // Actions
+    actionsSection: {
+        marginBottom: 24,
+    },
+    sectionTitle: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        marginBottom: 12,
+    },
+    actionCard: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "#1a1a2e",
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: 12,
+    },
+    actionGradient: {
+        width: 56,
+        height: 56,
+        borderRadius: 16,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    actionIcon: {
+        width: 56,
+        height: 56,
+        borderRadius: 16,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    actionInfo: {
+        flex: 1,
+        marginLeft: 16,
+    },
+    actionTitle: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    actionDesc: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    badge: {
+        backgroundColor: "#ef4444",
+        borderRadius: 12,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        minWidth: 24,
+        alignItems: "center",
+    },
+    badgeText: {
+        fontSize: 12,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+
+    // Danger Section
+    dangerSection: {
+        marginBottom: 24,
+    },
+    cancelButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        backgroundColor: "rgba(239, 68, 68, 0.1)",
+        paddingVertical: 14,
+        borderRadius: 12,
+        borderWidth: 1,
+        borderColor: "rgba(239, 68, 68, 0.3)",
+    },
+    cancelButtonText: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#ef4444",
+    },
+
+    // Permission Info
+    permissionInfo: {
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+        borderRadius: 16,
+        padding: 16,
+    },
+    permissionTitle: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#6b7280",
+        marginBottom: 12,
+    },
+    permissionList: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 12,
+    },
+    permissionItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+    },
+    permissionText: {
+        fontSize: 13,
+        color: "#FFFFFF",
+    },
+    permissionDisabled: {
+        color: "#6b7280",
+    },
+});

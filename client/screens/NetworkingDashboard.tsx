@@ -195,31 +195,26 @@ export default function NetworkingDashboard({
     const fetchEventStaffRole = async () => {
         if (!user) return;
         try {
-            // Get the user's active event role (upcoming event where they are staff)
-            const { data } = await supabase
-                .from("event_roles")
-                .select(`
-                    role,
-                    event_id,
-                    events:event_id(id, title, start_date, end_date)
-                `)
-                .eq("user_id", user.id)
-                .order("created_at", { ascending: false })
-                .limit(1)
-                .maybeSingle();
+            // Use the new RBAC system
+            const { data } = await supabase.rpc('get_my_staff_roles');
 
-            if (data && data.events) {
-                // Check if event is upcoming or ongoing
-                const event = data.events as any;
-                const now = new Date();
-                const endDate = new Date(event.end_date || event.start_date);
-                if (endDate >= now) {
-                    setEventStaffRole(data.role);
-                    setMyEventId(data.event_id);
+            if (data?.success && data.roles && data.roles.length > 0) {
+                // Get the first active role (most recent/relevant)
+                const activeRole = data.roles.find((r: any) =>
+                    r.status === 'accepted' &&
+                    (r.event_status === 'upcoming' || r.event_status === 'ongoing')
+                );
+
+                if (activeRole) {
+                    setEventStaffRole(activeRole.role);
+                    setMyEventId(activeRole.event_id);
                 } else {
                     setEventStaffRole(null);
                     setMyEventId(null);
                 }
+            } else {
+                setEventStaffRole(null);
+                setMyEventId(null);
             }
         } catch (e) {
             console.log("Error fetching event staff role:", e);
@@ -325,7 +320,7 @@ export default function NetworkingDashboard({
                 break;
             case "manage":
                 if (myEventId && eventStaffRole) {
-                    navigation.navigate("EventManagement", { eventId: myEventId, role: eventStaffRole });
+                    navigation.navigate("EventRoleDashboard", { eventId: myEventId });
                 } else {
                     navigation.navigate("Events");
                 }
@@ -686,7 +681,7 @@ export default function NetworkingDashboard({
         const handleCenterPress = () => {
             triggerHaptic();
             if (isEventManager && myEventId) {
-                navigation.navigate("EventManagement", { eventId: myEventId, role: eventStaffRole });
+                navigation.navigate("EventRoleDashboard", { eventId: myEventId });
             } else {
                 navigation.navigate("Scanner");
             }
