@@ -466,6 +466,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     }}
                 >
                     {/* Cover Image */}
+                    {/* TODO: Add sharedTransitionTag when reanimated 3.3+ shared transitions are fully configured */}
                     {item.cover_image_url ? (
                         <Image
                             source={{ uri: item.cover_image_url }}
