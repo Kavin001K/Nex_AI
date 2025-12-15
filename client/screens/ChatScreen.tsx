@@ -123,7 +123,31 @@ export default function ChatScreen({ navigation }: ChatScreenProps) {
                 .eq("is_active", true)
                 .order("last_message_at", { ascending: false });
 
-            const allChats = [...(chats1 || []), ...(chats2 || [])].sort(
+            // Helper to map chat data properly
+            const mapChatData = (item: any): Chat => {
+                const otherUserData = Array.isArray(item.other_user) ? item.other_user[0] : item.other_user;
+                return {
+                    id: item.id,
+                    user1_id: item.user1_id,
+                    user2_id: item.user2_id,
+                    last_message_text: item.last_message_text,
+                    last_message_at: item.last_message_at,
+                    last_message_sender_id: item.last_message_sender_id,
+                    user1_unread_count: item.user1_unread_count,
+                    user2_unread_count: item.user2_unread_count,
+                    other_user: otherUserData || {
+                        id: '',
+                        full_name: 'Unknown',
+                        headline: '',
+                        avatar_url: null,
+                    },
+                };
+            };
+
+            const allChats = [
+                ...(chats1 || []).map(mapChatData),
+                ...(chats2 || []).map(mapChatData),
+            ].sort(
                 (a, b) =>
                     new Date(b.last_message_at || 0).getTime() -
                     new Date(a.last_message_at || 0).getTime()

@@ -20,5 +20,8 @@ export { LottieLoader, SkeletonLoader } from '../LottieLoader';
 // Shared Element Transitions
 export { SharedElement, SharedImage } from '../SharedElement';
 
+// Network Status
+export { OfflineBanner, useNetworkStatus } from '../OfflineBanner';
+
 // Existing Components
 export { ThemedText } from '../ThemedText';

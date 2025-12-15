@@ -132,7 +132,31 @@ export default function ConnectionsScreen({
                 .order("last_interaction_at", { ascending: false });
 
             if (error) throw error;
-            setConnections(data || []);
+
+            // Properly map Supabase join data (profile can be array or object)
+            const mappedConnections: Connection[] = (data || []).map((item) => {
+                const profileData = Array.isArray(item.profile) ? item.profile[0] : item.profile;
+                return {
+                    id: item.id,
+                    connected_user_id: item.connected_user_id,
+                    relationship_strength: item.relationship_strength,
+                    is_favorite: item.is_favorite,
+                    last_interaction_at: item.last_interaction_at,
+                    created_at: item.created_at,
+                    notes: item.notes,
+                    profile: profileData || {
+                        id: item.connected_user_id,
+                        full_name: 'Unknown',
+                        headline: '',
+                        avatar_url: null,
+                        job_title: '',
+                        company_name: '',
+                        professional_category: '',
+                    },
+                };
+            });
+
+            setConnections(mappedConnections);
         } catch (e) {
             console.log("Error fetching connections:", e);
         } finally {
