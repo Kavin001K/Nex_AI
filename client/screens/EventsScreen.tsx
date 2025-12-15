@@ -20,6 +20,7 @@ import Animated, {
     SlideInRight,
     ZoomIn,
 } from "react-native-reanimated";
+import { SharedImage } from "@/components/SharedElement";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     ArrowLeft,
@@ -465,10 +466,10 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                         navigation.navigate(filter === "managing" ? "EventRoleDashboard" : "EventDetail", { eventId: item.id });
                     }}
                 >
-                    {/* Cover Image */}
-                    {/* TODO: Add sharedTransitionTag when reanimated 3.3+ shared transitions are fully configured */}
+                    {/* Cover Image - Shared Element Transition */}
                     {item.cover_image_url ? (
-                        <Image
+                        <SharedImage
+                            tag={`event-cover-${item.id}`}
                             source={{ uri: item.cover_image_url }}
                             style={styles.eventCover}
                         />

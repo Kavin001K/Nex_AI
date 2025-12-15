@@ -28,6 +28,7 @@ import Animated, {
     withRepeat,
     withTiming,
 } from "react-native-reanimated";
+import { SharedImage } from "@/components/SharedElement";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     ArrowLeft,
@@ -720,10 +721,14 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                     />
                 }
             >
-                {/* Hero Section */}
+                {/* Hero Section - Shared Element Transition */}
                 <View style={styles.heroContainer}>
                     {event.cover_image ? (
-                        <Image source={{ uri: event.cover_image }} style={styles.heroImage} />
+                        <SharedImage
+                            tag={`event-cover-${eventId}`}
+                            source={{ uri: event.cover_image }}
+                            style={styles.heroImage}
+                        />
                     ) : (
                         <View style={styles.heroPlaceholder} />
                     )}

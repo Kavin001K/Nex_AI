@@ -17,5 +17,8 @@ export { StaggeredList, StaggeredItem, useStaggeredDelay } from '../StaggeredLis
 // Loading States
 export { LottieLoader, SkeletonLoader } from '../LottieLoader';
 
+// Shared Element Transitions
+export { SharedElement, SharedImage } from '../SharedElement';
+
 // Existing Components
 export { ThemedText } from '../ThemedText';
