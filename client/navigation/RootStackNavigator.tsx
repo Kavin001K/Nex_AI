@@ -291,7 +291,14 @@ function AuthenticatedNavigator() {
 
   return (
     <Stack.Navigator
-      screenOptions={screenOptions}
+      screenOptions={{
+        ...screenOptions,
+        headerShown: false,
+        animation: 'fade_from_bottom',
+        animationDuration: 300,
+        contentStyle: { backgroundColor: '#050505' },
+        fullScreenGestureEnabled: true,
+      }}
       initialRouteName={initialRouteName}
     >
       <Stack.Screen
@@ -302,6 +309,7 @@ function AuthenticatedNavigator() {
           gestureEnabled: false,
           presentation: 'modal',
           animation: 'slide_from_bottom',
+          animationDuration: 400,
         }}
       />
       <Stack.Screen
@@ -310,12 +318,16 @@ function AuthenticatedNavigator() {
         options={{
           headerShown: false,
           gestureEnabled: false,
+          animation: 'fade',
         }}
       />
       <Stack.Screen
         name="Dashboard"
         component={NetworkingDashboard}
-        options={{ headerShown: false }}
+        options={{
+          headerShown: false,
+          animation: 'none', // No animation for main screen
+        }}
       />
       <Stack.Screen
         name="MyCard"
