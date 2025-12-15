@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useCallback, useEffect } from "react";
 import {
     StyleSheet,
     View,
@@ -88,10 +88,11 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
 
-    // Edit mode params
-    const editMode = route?.params?.editMode || false;
+    // Edit mode params - support both 'mode' and 'editMode' params
+    const editMode = route?.params?.editMode || route?.params?.mode === 'edit';
     const eventId = route?.params?.eventId;
-    const eventData = route?.params?.eventData;
+    const [eventData, setEventData] = useState<any>(route?.params?.eventData || null);
+    const [isLoadingEvent, setIsLoadingEvent] = useState(editMode && !route?.params?.eventData);
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [activePicker, setActivePicker] = useState<'startDate' | 'startTime' | 'endDate' | 'endTime' | null>(null);
@@ -155,6 +156,56 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
     };
 
     const [formData, setFormData] = useState<EventFormData>(getInitialFormData());
+
+    // Fetch event data if in edit mode and not provided
+    useEffect(() => {
+        const fetchEventData = async () => {
+            if (editMode && eventId && !route?.params?.eventData) {
+                setIsLoadingEvent(true);
+                try {
+                    const { data, error } = await supabase
+                        .from('events')
+                        .select('*')
+                        .eq('id', eventId)
+                        .single();
+
+                    if (data && !error) {
+                        setEventData(data);
+                        setFormData({
+                            title: data.title || "",
+                            description: data.description || "",
+                            cover_image: data.cover_image_url || null,
+                            event_type: data.event_type || "in_person",
+                            category: data.category || "Networking",
+                            start_date: new Date(data.start_date),
+                            end_date: new Date(data.end_date),
+                            venue_name: data.venue_name || "",
+                            address: data.address || "",
+                            city: data.city || "",
+                            country: data.country || "",
+                            virtual_link: data.virtual_link || "",
+                            max_attendees: data.max_attendees?.toString() || "",
+                            is_public: data.is_public !== false,
+                            registration_deadline: data.registration_deadline ? new Date(data.registration_deadline) : null,
+                            registration_start_date: data.registration_start_date ? new Date(data.registration_start_date) : null,
+                            is_paid: data.is_paid || false,
+                            ticket_price: data.ticket_price?.toString() || "",
+                            currency: data.currency || "INR",
+                            auto_approve: data.auto_approve !== false,
+                            requires_approval: data.requires_approval || false,
+                            enable_waitlist: data.enable_waitlist !== false,
+                        });
+                    }
+                } catch (e) {
+                    console.log('Error fetching event for edit:', e);
+                } finally {
+                    setIsLoadingEvent(false);
+                }
+            }
+        };
+
+        fetchEventData();
+    }, [editMode, eventId]);
 
     const triggerHaptic = async () => {
         if (Platform.OS === "web") return;
@@ -253,19 +304,19 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
         }
     };
 
-    const nextStep = () => {
+    const nextStep = useCallback(() => {
         if (validateStep(currentStep)) {
             triggerHaptic();
             setCurrentStep(prev => Math.min(prev + 1, 6));
         }
-    };
+    }, [currentStep, formData]);
 
-    const prevStep = () => {
+    const prevStep = useCallback(() => {
         triggerHaptic();
         setCurrentStep(prev => Math.max(prev - 1, 1));
-    };
+    }, []);
 
-    const handleSubmit = async () => {
+    const handleSubmit = useCallback(async () => {
         if (!user) return;
         if (!validateStep(currentStep)) return;
 
@@ -396,6 +447,8 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
 
             // Upload gallery images (for both create and edit)
             if (galleryImages.length > 0) {
+                console.log(`Uploading ${galleryImages.length} gallery images...`);
+
                 for (let i = 0; i < galleryImages.length; i++) {
                     const img = galleryImages[i];
                     const fileName = `${user.id}/${eventDataResult.id}/${Date.now()}_${i}.jpg`;
@@ -403,20 +456,32 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                     try {
                         const response = await fetch(img.uri);
                         const blob = await response.blob();
+                        const arrayBuffer = await new Response(blob).arrayBuffer();
 
-                        const { data: uploadData } = await supabase.storage
+                        const { data: uploadData, error: storageError } = await supabase.storage
                             .from("event-images")
-                            .upload(fileName, blob, { contentType: "image/jpeg" });
+                            .upload(fileName, arrayBuffer, {
+                                contentType: "image/jpeg",
+                                upsert: true
+                            });
+
+                        if (storageError) {
+                            console.log(`Storage upload error for image ${i}:`, storageError);
+                            continue;
+                        }
 
                         if (uploadData) {
                             const { data: urlData } = supabase.storage
                                 .from("event-images")
                                 .getPublicUrl(fileName);
 
-                            // Add to event_media
-                            await supabase.rpc("add_event_media", {
+                            const mediaUrl = urlData.publicUrl;
+                            console.log(`Image ${i} uploaded: ${mediaUrl}`);
+
+                            // Try RPC first, fallback to direct insert
+                            const { data: rpcResult, error: rpcError } = await supabase.rpc("add_event_media", {
                                 p_event_id: eventDataResult.id,
-                                p_media_url: urlData.publicUrl,
+                                p_media_url: mediaUrl,
                                 p_media_type: img.type,
                                 p_title: null,
                                 p_description: null,
@@ -424,9 +489,33 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
                                 p_duration_seconds: null,
                                 p_is_featured: i === 0
                             });
+
+                            if (rpcError || !rpcResult?.success) {
+                                console.log(`RPC failed for image ${i}, using direct insert:`, rpcError?.message);
+
+                                // Fallback: Direct insert
+                                const { error: insertError } = await supabase
+                                    .from("event_media")
+                                    .insert({
+                                        event_id: eventDataResult.id,
+                                        media_url: mediaUrl,
+                                        media_type: img.type,
+                                        is_featured: i === 0,
+                                        display_order: i,
+                                        uploaded_by: user.id
+                                    });
+
+                                if (insertError) {
+                                    console.log(`Direct insert also failed for image ${i}:`, insertError.message);
+                                } else {
+                                    console.log(`Image ${i} saved via direct insert`);
+                                }
+                            } else {
+                                console.log(`Image ${i} saved via RPC`);
+                            }
                         }
-                    } catch (uploadErr) {
-                        console.log("Gallery upload error:", uploadErr);
+                    } catch (uploadErr: any) {
+                        console.log(`Gallery upload error for image ${i}:`, uploadErr?.message);
                     }
                 }
             }
@@ -445,7 +534,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
         } finally {
             setIsSubmitting(false);
         }
-    };
+    }, [user, currentStep, editMode, eventId, formData, galleryImages, navigation]);
 
     const renderSuccessView = () => (
         <Animated.View

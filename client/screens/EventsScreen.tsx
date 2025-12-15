@@ -66,6 +66,8 @@ interface Event {
     current_attendees: number;
     is_public: boolean;
     organizer_id: string;
+    status?: string;
+    myRole?: string;
     organizer?: {
         id: string;
         full_name: string;
@@ -88,13 +90,14 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     const { user } = useAuth();
     const [events, setEvents] = useState<Event[]>([]);
     const [myApplications, setMyApplications] = useState<Map<string, EventApplication>>(new Map());
-    const [filter, setFilter] = useState<"upcoming" | "registered" | "past">("upcoming");
+    const [filter, setFilter] = useState<"upcoming" | "registered" | "managing" | "past">("upcoming");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isEventHost, setIsEventHost] = useState(false);
     const [showTicketModal, setShowTicketModal] = useState(false);
     const [selectedTicket, setSelectedTicket] = useState<{ event: Event; pass: string } | null>(null);
     const [applyingEventId, setApplyingEventId] = useState<string | null>(null);
+    const [myManagedEvents, setMyManagedEvents] = useState<Event[]>([]);
 
     useEffect(() => {
         // Fetch applications first, then events
@@ -104,6 +107,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
         };
         loadData();
         checkEventHostStatus();
+        fetchMyManagedEvents();
 
         // Real-time subscription for events
         const channel = supabase
@@ -127,6 +131,55 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
             supabase.removeChannel(channel);
         };
     }, [filter, user?.id]);
+
+    // Fetch events where user is organizer or has a staff role
+    const fetchMyManagedEvents = useCallback(async () => {
+        if (!user) return;
+
+        try {
+            // Get events where user is organizer
+            const { data: hostedEvents } = await supabase
+                .from("events")
+                .select("*")
+                .eq("organizer_id", user.id)
+                .neq("status", "cancelled")
+                .order("start_date", { ascending: true });
+
+            // Get events where user has a role
+            const { data: roleEvents } = await supabase
+                .from("event_roles")
+                .select(`
+                    role,
+                    event:events(*)
+                `)
+                .eq("user_id", user.id);
+
+            // Combine and deduplicate
+            const eventsMap = new Map<string, Event>();
+
+            (hostedEvents || []).forEach(e => {
+                if (e.status !== 'cancelled') {
+                    eventsMap.set(e.id, { ...e, myRole: 'chairman' });
+                }
+            });
+
+            (roleEvents || []).forEach((item: any) => {
+                const e = item.event;
+                if (e && e.status !== 'cancelled' && !eventsMap.has(e.id)) {
+                    eventsMap.set(e.id, { ...e, myRole: item.role });
+                }
+            });
+
+            // Sort by start_date
+            const sortedEvents = Array.from(eventsMap.values()).sort(
+                (a, b) => new Date(a.start_date).getTime() - new Date(b.start_date).getTime()
+            );
+
+            setMyManagedEvents(sortedEvents);
+        } catch (e) {
+            console.log("Error fetching managed events:", e);
+        }
+    }, [user?.id]);
 
     const checkEventHostStatus = async () => {
         if (!user) {
@@ -409,7 +462,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                     ]}
                     onPress={() => {
                         triggerHaptic();
-                        navigation.navigate("EventDetail", { eventId: item.id });
+                        navigation.navigate(filter === "managing" ? "EventRoleDashboard" : "EventDetail", { eventId: item.id });
                     }}
                 >
                     {/* Cover Image */}
@@ -576,13 +629,31 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
         <View style={styles.emptyContainer}>
             <Calendar size={64} color="#757575" />
             <ThemedText style={styles.emptyTitle}>
-                {filter === "registered" ? "No Registrations" : "No Events"}
+                {filter === "managing"
+                    ? "No Events to Manage"
+                    : filter === "registered"
+                        ? "No Registrations"
+                        : "No Events"}
             </ThemedText>
             <ThemedText style={styles.emptyText}>
-                {filter === "registered"
-                    ? "You haven't registered for any events yet"
-                    : "No events found. Check back later!"}
+                {filter === "managing"
+                    ? "You're not managing any events yet. Create one!"
+                    : filter === "registered"
+                        ? "You haven't registered for any events yet"
+                        : "No events found. Check back later!"}
             </ThemedText>
+            {filter === "managing" && isEventHost && (
+                <Pressable
+                    style={styles.createEventButton}
+                    onPress={() => {
+                        triggerHaptic();
+                        navigation.navigate("CreateEvent");
+                    }}
+                >
+                    <Plus size={20} color="#FFFFFF" />
+                    <ThemedText style={styles.createEventButtonText}>Create Event</ThemedText>
+                </Pressable>
+            )}
         </View>
     );
 
@@ -710,22 +781,36 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                             filter === "upcoming" && styles.filterTabTextActive,
                         ]}
                     >
-                        Upcoming
+                        Discover
                     </ThemedText>
                 </Pressable>
+                {isEventHost && (
+                    <Pressable
+                        onPress={() => {
+                            triggerHaptic();
+                            setFilter("managing");
+                            fetchMyManagedEvents();
+                        }}
+                        style={[styles.filterTab, filter === "managing" && styles.filterTabActive]}
+                    >
+                        <ThemedText
+                            style={[
+                                styles.filterTabText,
+                                filter === "managing" && styles.filterTabTextActive,
+                            ]}
+                        >
+                            Managing
+                        </ThemedText>
+                    </Pressable>
+                )}
                 <Pressable
                     onPress={() => {
                         triggerHaptic();
                         navigation.navigate("MyTickets");
                     }}
-                    style={[styles.filterTab, filter === "registered" && styles.filterTabActive]}
+                    style={styles.filterTab}
                 >
-                    <ThemedText
-                        style={[
-                            styles.filterTabText,
-                            filter === "registered" && styles.filterTabTextActive,
-                        ]}
-                    >
+                    <ThemedText style={styles.filterTabText}>
                         My Tickets
                     </ThemedText>
                 </Pressable>
@@ -749,19 +834,26 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
 
             {/* Events List */}
             <FlatList
-                data={events}
+                data={filter === "managing" ? myManagedEvents : events}
                 renderItem={renderEvent}
                 keyExtractor={(item) => item.id}
                 contentContainerStyle={[
                     styles.listContent,
-                    events.length === 0 && styles.listContentEmpty,
+                    (filter === "managing" ? myManagedEvents : events).length === 0 && styles.listContentEmpty,
                 ]}
                 ListEmptyComponent={!isLoading ? renderEmpty : null}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl
                         refreshing={isRefreshing}
-                        onRefresh={onRefresh}
+                        onRefresh={() => {
+                            setIsRefreshing(true);
+                            if (filter === "managing") {
+                                fetchMyManagedEvents().finally(() => setIsRefreshing(false));
+                            } else {
+                                fetchEvents();
+                            }
+                        }}
                         tintColor="#6366f1"
                     />
                 }
@@ -1116,5 +1208,21 @@ const styles = StyleSheet.create({
         color: "#757575",
         marginTop: 20,
         textAlign: "center",
+    },
+    createEventButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: "#6366f1",
+        paddingHorizontal: 24,
+        paddingVertical: 14,
+        borderRadius: 16,
+        marginTop: 24,
+        gap: 8,
+    },
+    createEventButtonText: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
     },
 });

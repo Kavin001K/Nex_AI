@@ -102,12 +102,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     });
     const [staffRoles, setStaffRoles] = useState<any[]>([]);
     const [pendingInvites, setPendingInvites] = useState(0);
+    const [cancelledEvents, setCancelledEvents] = useState<any[]>([]);
 
     useEffect(() => {
         fetchProfile();
         fetchSettings();
         fetchStaffRoles();
         fetchPendingInvites();
+        fetchCancelledEvents();
     }, [user]);
 
     const fetchProfile = async () => {
@@ -165,6 +167,43 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             }
         } catch (e) {
             console.log("Error fetching pending invites:", e);
+        }
+    };
+
+    const fetchCancelledEvents = async () => {
+        if (!user) return;
+        try {
+            // Get cancelled events where user was organizer
+            const { data: hostedCancelled } = await supabase
+                .from("events")
+                .select("id, title, start_date, cover_image_url, cancelled_at")
+                .eq("organizer_id", user.id)
+                .eq("status", "cancelled")
+                .order("cancelled_at", { ascending: false });
+
+            // Get cancelled events where user had a chairman/coordinator role
+            const { data: roleCancelled } = await supabase
+                .from("event_roles")
+                .select("event:events(id, title, start_date, cover_image_url, cancelled_at, status)")
+                .eq("user_id", user.id)
+                .in("role", ["chairman", "coordinator"]);
+
+            const eventsMap = new Map();
+
+            (hostedCancelled || []).forEach(e => {
+                eventsMap.set(e.id, e);
+            });
+
+            (roleCancelled || []).forEach((item: any) => {
+                const e = item.event;
+                if (e && e.status === 'cancelled' && !eventsMap.has(e.id)) {
+                    eventsMap.set(e.id, e);
+                }
+            });
+
+            setCancelledEvents(Array.from(eventsMap.values()));
+        } catch (e) {
+            console.log("Error fetching cancelled events:", e);
         }
     };
 
@@ -352,7 +391,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
                                 return (
                                     <Pressable
-                                        key={role.event_id}
+                                        key={`${role.event_id}-${role.role}-${index}`}
                                         style={[
                                             styles.roleCard,
                                             index > 0 && { borderTopWidth: 1, borderTopColor: '#1E1E1E' }

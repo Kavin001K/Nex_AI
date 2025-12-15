@@ -41,7 +41,11 @@ import {
     X,
     Plus,
     ChevronRight,
+    ChevronDown,
+    Repeat,
+    ScanLine,
 } from "lucide-react-native";
+import { ZoomIn } from "react-native-reanimated";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RouteProp } from "@react-navigation/native";
 
@@ -101,14 +105,9 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
     const [otherEvents, setOtherEvents] = useState<any[]>([]);
     const [showEventSelector, setShowEventSelector] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
+    const [staffPreview, setStaffPreview] = useState<any[]>([]);
 
-    useFocusEffect(
-        useCallback(() => {
-            loadData();
-        }, [eventId])
-    );
-
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         try {
             // Get permissions
             const { data: permData } = await supabase.rpc('get_event_permissions', {
@@ -150,31 +149,37 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                     checked_in: checkedInCount || 0,
                     total_staff: staffData?.staff?.length || 0,
                 });
+
+                if (staffData?.staff) {
+                    setStaffPreview(staffData.staff.slice(0, 4));
+                }
             }
 
-            // Fetch other managed events for switching
+            // Fetch other managed events for switching (exclude cancelled)
             const { data: myEvents } = await supabase
                 .from('event_roles')
-                .select('event:events(id, title, start_date, cover_image_url)')
+                .select('event:events(id, title, start_date, cover_image_url, status)')
                 .eq('user_id', user?.id);
 
             const { data: hostedEvents } = await supabase
                 .from('events')
-                .select('id, title, start_date, cover_image_url')
+                .select('id, title, start_date, cover_image_url, status')
                 .eq('organizer_id', user?.id)
                 .neq('status', 'cancelled');
 
             const allEventsMap = new Map();
 
-            // Add hosted events
+            // Add hosted events (already filtered by neq status cancelled)
             hostedEvents?.forEach(e => {
                 if (e.id !== eventId) allEventsMap.set(e.id, e);
             });
 
-            // Add role-based events
+            // Add role-based events (filter out cancelled)
             myEvents?.forEach((item: any) => {
                 const e = item.event;
-                if (e && e.id !== eventId) allEventsMap.set(e.id, e);
+                if (e && e.id !== eventId && e.status !== 'cancelled') {
+                    allEventsMap.set(e.id, e);
+                }
             });
 
             setOtherEvents(Array.from(allEventsMap.values()));
@@ -184,15 +189,21 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
             setIsLoading(false);
             setRefreshing(false);
         }
-    };
+    }, [eventId, user?.id]);
 
-    const triggerHaptic = async () => {
+    useFocusEffect(
+        useCallback(() => {
+            loadData();
+        }, [loadData])
+    );
+
+    const triggerHaptic = useCallback(async () => {
         try {
             await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         } catch { }
-    };
+    }, []);
 
-    const handleCancelEvent = () => {
+    const handleCancelEvent = useCallback(() => {
         Alert.alert(
             "Cancel Event",
             "Are you sure you want to cancel this event? This action cannot be undone.",
@@ -219,9 +230,9 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                 }
             ]
         );
-    };
+    }, [eventId, navigation]);
 
-    const handleShare = async () => {
+    const handleShare = useCallback(async () => {
         setShowMenu(false);
         try {
             await Share.share({
@@ -231,7 +242,7 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
         } catch (error) {
             console.log('Share error:', error);
         }
-    };
+    }, [event?.title]);
 
     const formatDate = (dateStr: string) => {
         return new Date(dateStr).toLocaleDateString('en-US', {
@@ -316,7 +327,18 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                     <ArrowLeft size={24} color="#FFFFFF" />
                 </Pressable>
 
-                <ThemedText style={styles.headerTitle}>Dashboard</ThemedText>
+                <Pressable
+                    onPress={() => {
+                        if (otherEvents.length > 0) {
+                            triggerHaptic();
+                            setShowEventSelector(true);
+                        }
+                    }}
+                    style={styles.headerTitleContainer}
+                >
+                    <ThemedText style={styles.headerTitle}>Dashboard</ThemedText>
+                    {otherEvents.length > 0 && <ChevronDown size={16} color="#FFFFFF" style={{ opacity: 0.8 }} />}
+                </Pressable>
 
                 <Pressable onPress={() => setShowMenu(true)} style={styles.headerButton}>
                     <MoreVertical size={24} color="#FFFFFF" />
@@ -349,6 +371,20 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                             <Eye size={20} color="#9ca3af" />
                             <ThemedText style={styles.menuItemText}>View Event Page</ThemedText>
                         </Pressable>
+
+                        {/* Switch Event */}
+                        {otherEvents.length > 0 && (
+                            <Pressable
+                                style={styles.menuItem}
+                                onPress={() => {
+                                    setShowMenu(false);
+                                    setTimeout(() => setShowEventSelector(true), 250);
+                                }}
+                            >
+                                <Repeat size={20} color="#6366f1" />
+                                <ThemedText style={[styles.menuItemText, { color: '#6366f1' }]}>Switch Event</ThemedText>
+                            </Pressable>
+                        )}
 
                         {/* Share Event */}
                         <Pressable style={styles.menuItem} onPress={handleShare}>
@@ -462,6 +498,16 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                         <View style={styles.eventCardMain}>
                             <ThemedText style={styles.eventTitleLarge}>{event?.title || "Loading..."}</ThemedText>
 
+                            {/* CANCELLED STAMP */}
+                            {event?.status === 'cancelled' && (
+                                <View style={styles.cancelledStamp}>
+                                    <View style={styles.cancelledStampInner}>
+                                        <XCircle size={16} color="#ef4444" />
+                                        <ThemedText style={styles.cancelledStampText}>CANCELLED</ThemedText>
+                                    </View>
+                                </View>
+                            )}
+
                             <View style={styles.eventMetaRow}>
                                 <View style={styles.eventMetaTag}>
                                     <Calendar size={14} color="#e5e5e5" />
@@ -491,17 +537,57 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                 {/* Stats (visible to coordinators+) */}
                 {permissions.can_approve_requests && (
                     <Animated.View entering={FadeInDown.delay(150)} style={styles.statsRow}>
-                        <View style={styles.statCard}>
-                            <ThemedText style={styles.statNumber}>{event?.current_attendees || 0}</ThemedText>
-                            <ThemedText style={styles.statLabel}>Registered</ThemedText>
+                        {/* Capacity / Registered Card */}
+                        <View style={[styles.statCard, styles.statCardWide]}>
+                            <View style={styles.statHeader}>
+                                <View>
+                                    <ThemedText style={styles.statNumber}>{event?.current_attendees || 0}</ThemedText>
+                                    <ThemedText style={styles.statLabel}>Total Attendees</ThemedText>
+                                </View>
+                                <View style={[styles.iconCircle, { backgroundColor: 'rgba(99, 102, 241, 0.15)' }]}>
+                                    <Users size={20} color="#6366f1" />
+                                </View>
+                            </View>
+
+                            {/* Capacity Bar */}
+                            {event?.max_attendees && (
+                                <View style={styles.capacityContainer}>
+                                    <View style={styles.capacityBarBG}>
+                                        <View
+                                            style={[
+                                                styles.capacityBarFill,
+                                                { width: `${Math.min(((event.current_attendees || 0) / event.max_attendees) * 100, 100)}%` }
+                                            ]}
+                                        />
+                                    </View>
+                                    <View style={styles.capacityMeta}>
+                                        <ThemedText style={styles.capacityText}>
+                                            {Math.round(((event.current_attendees || 0) / event.max_attendees) * 100)}% Full
+                                        </ThemedText>
+                                        <ThemedText style={styles.capacityText}>
+                                            {event.max_attendees - (event.current_attendees || 0)} spots left
+                                        </ThemedText>
+                                    </View>
+                                </View>
+                            )}
                         </View>
-                        <View style={styles.statCard}>
-                            <ThemedText style={[styles.statNumber, { color: "#22c55e" }]}>{stats.checked_in}</ThemedText>
-                            <ThemedText style={styles.statLabel}>Checked In</ThemedText>
-                        </View>
-                        <View style={styles.statCard}>
-                            <ThemedText style={[styles.statNumber, { color: "#f59e0b" }]}>{stats.pending_requests}</ThemedText>
-                            <ThemedText style={styles.statLabel}>Pending</ThemedText>
+
+                        {/* Smaller Stats Column */}
+                        <View style={styles.statsColumn}>
+                            <View style={styles.statCardSmall}>
+                                <View>
+                                    <ThemedText style={[styles.statNumberSmall, { color: "#22c55e" }]}>{stats.checked_in}</ThemedText>
+                                    <ThemedText style={styles.statLabelSmall}>Checked In</ThemedText>
+                                </View>
+                                <CheckCircle size={16} color="#22c55e" opacity={0.6} />
+                            </View>
+                            <View style={styles.statCardSmall}>
+                                <View>
+                                    <ThemedText style={[styles.statNumberSmall, { color: "#f59e0b" }]}>{stats.pending_requests}</ThemedText>
+                                    <ThemedText style={styles.statLabelSmall}>Pending</ThemedText>
+                                </View>
+                                <AlertCircle size={16} color="#f59e0b" opacity={0.6} />
+                            </View>
                         </View>
                     </Animated.View>
                 )}
@@ -578,9 +664,26 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                             </View>
                             <View style={styles.actionInfo}>
                                 <ThemedText style={styles.actionTitle}>Manage Team</ThemedText>
-                                <ThemedText style={styles.actionDesc}>
-                                    {stats.total_staff} staff members
-                                </ThemedText>
+                                {staffPreview.length > 0 ? (
+                                    <View style={styles.staffPreviewRow}>
+                                        {staffPreview.map((member, i) => (
+                                            <Image
+                                                key={i}
+                                                source={{ uri: member.avatar_url || 'https://via.placeholder.com/40' }}
+                                                style={[styles.staffAvatar, { marginLeft: i > 0 ? -12 : 0, zIndex: 4 - i }]}
+                                            />
+                                        ))}
+                                        {stats.total_staff > 4 && (
+                                            <View style={[styles.staffMoreBadge, { marginLeft: -12, zIndex: 0 }]}>
+                                                <ThemedText style={styles.staffMoreText}>+{stats.total_staff - 4}</ThemedText>
+                                            </View>
+                                        )}
+                                    </View>
+                                ) : (
+                                    <ThemedText style={styles.actionDesc}>
+                                        {stats.total_staff} staff members
+                                    </ThemedText>
+                                )}
                             </View>
                         </Pressable>
                     )}
@@ -738,6 +841,21 @@ export default function EventRoleDashboard({ navigation, route }: EventRoleDashb
                     </Animated.View>
                 </Pressable>
             </Modal>
+            {/* Scanning FAB */}
+            {permissions?.can_scan_tickets && (
+                <Animated.View entering={ZoomIn.delay(500)} style={styles.fabContainer}>
+                    <Pressable
+                        style={({ pressed }) => [styles.fab, pressed && { transform: [{ scale: 0.95 }] }]}
+                        onPress={() => {
+                            triggerHaptic();
+                            navigation.navigate('EventScanner', { eventId, mode: 'check-in' });
+                        }}
+                    >
+                        <ScanLine size={24} color="#FFFFFF" strokeWidth={2.5} />
+                        <ThemedText style={styles.fabText}>Scan</ThemedText>
+                    </Pressable>
+                </Animated.View>
+            )}
         </View>
     );
 }
@@ -857,6 +975,15 @@ const styles = StyleSheet.create({
         fontSize: 20,
         fontWeight: "700",
         color: "#FFFFFF",
+    },
+    headerTitleContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 20,
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
     },
     content: {
         flex: 1,
@@ -1043,9 +1170,70 @@ const styles = StyleSheet.create({
     statCard: {
         flex: 1,
         backgroundColor: "#1a1a2e",
-        borderRadius: 16,
+        borderRadius: 20,
         padding: 16,
-        alignItems: "center",
+    },
+    statCardWide: {
+        flex: 1.5,
+    },
+    statsColumn: {
+        flex: 1,
+        gap: 12,
+    },
+    statCardSmall: {
+        flex: 1,
+        backgroundColor: "#1a1a2e",
+        borderRadius: 20,
+        padding: 16,
+        paddingVertical: 14,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+    },
+    statHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'flex-start',
+        marginBottom: 16,
+    },
+    iconCircle: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    capacityContainer: {
+        gap: 8,
+    },
+    capacityBarBG: {
+        height: 6,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        borderRadius: 3,
+        overflow: 'hidden',
+    },
+    capacityBarFill: {
+        height: '100%',
+        backgroundColor: '#6366f1',
+        borderRadius: 3,
+    },
+    capacityMeta: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+    },
+    capacityText: {
+        fontSize: 11,
+        color: '#9ca3af',
+        fontWeight: '500',
+    },
+    statNumberSmall: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    statLabelSmall: {
+        fontSize: 11,
+        color: "#6b7280",
     },
     statNumber: {
         fontSize: 24,
@@ -1162,6 +1350,80 @@ const styles = StyleSheet.create({
     permissionDisabled: {
         color: "#6b7280",
     },
-
+    staffPreviewRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        marginTop: 6,
+    },
+    staffAvatar: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        borderWidth: 2,
+        borderColor: '#1a1a2e',
+        backgroundColor: '#333',
+    },
+    staffMoreBadge: {
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: '#2a2a3e',
+        borderWidth: 2,
+        borderColor: '#1a1a2e',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    staffMoreText: {
+        fontSize: 10,
+        color: '#FFFFFF',
+        fontWeight: '700',
+    },
+    fabContainer: {
+        position: 'absolute',
+        bottom: 32,
+        right: 20,
+        zIndex: 100,
+    },
+    fab: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: '#6366f1',
+        paddingVertical: 14,
+        paddingHorizontal: 20,
+        borderRadius: 30,
+        elevation: 8,
+        shadowColor: '#6366f1',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.4,
+        shadowRadius: 8,
+    },
+    fabText: {
+        color: '#FFFFFF',
+        fontWeight: '700',
+        fontSize: 16,
+    },
+    cancelledStamp: {
+        marginTop: 8,
+        alignSelf: 'flex-start',
+    },
+    cancelledStampInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: 'rgba(239, 68, 68, 0.2)',
+        borderWidth: 2,
+        borderColor: '#ef4444',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 6,
+        transform: [{ rotate: '-3deg' }],
+    },
+    cancelledStampText: {
+        color: '#ef4444',
+        fontWeight: '800',
+        fontSize: 14,
+        letterSpacing: 2,
+    },
 });
 

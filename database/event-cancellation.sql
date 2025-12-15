@@ -2,6 +2,12 @@
 -- EVENT CANCELLATION & NOTIFICAITON LOGIC
 -- =====================================================
 
+-- Add cancelled_at column if it doesn't exist
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMP WITH TIME ZONE;
+
+-- Drop existing function to recreate
+DROP FUNCTION IF EXISTS public.cancel_event_and_notify(UUID);
+
 CREATE OR REPLACE FUNCTION public.cancel_event_and_notify(p_event_id UUID)
 RETURNS JSON
 LANGUAGE plpgsql

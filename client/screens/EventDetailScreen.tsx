@@ -61,6 +61,7 @@ import {
 } from "lucide-react-native";
 import QRCode from "react-native-qrcode-svg";
 
+import { TicketRevealModal } from "@/components/TicketRevealModal"; // Added
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
@@ -174,87 +175,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         fetchEventDetails();
     }, [eventId]);
 
-    const fetchEventDetails = async () => {
-        if (!eventId) return;
-
-        try {
-            // Try RPC first
-            const { data, error } = await supabase.rpc("get_event_details", {
-                p_event_id: eventId
-            });
-
-            if (!error && data?.event) {
-                // Map event data - handle both cover_image and cover_image_url
-                const eventInfo = data.event;
-                setEvent({
-                    ...eventInfo,
-                    cover_image: eventInfo.cover_image_url || eventInfo.cover_image || null,
-                    is_paid: eventInfo.is_paid,
-                    price: eventInfo.price,
-                });
-
-                // Map organizer
-                if (data.organizer) {
-                    setOrganizer({
-                        id: data.organizer.id,
-                        name: data.organizer.full_name,
-                        avatar: data.organizer.avatar_url,
-                        headline: data.organizer.headline || "",
-                        title: data.organizer.job_title || "",
-                        company: data.organizer.company_name || "",
-                    });
-                }
-
-                // Map registration
-                if (data.my_application) {
-                    setMyRegistration({
-                        id: data.my_application.id,
-                        status: data.my_application.status,
-                        entry_pass: data.my_application.entry_pass,
-                        entry_time: null,
-                        attendance_marked: !!data.my_application.scanned_at,
-                        applied_at: "",
-                    });
-                }
-
-                setMyRole(data.my_role || null);
-                setConnections(data.connected_attendees || []);
-
-                // Map media
-                if (data.media) {
-                    setMedia({
-                        poster: data.media.poster || [],
-                        gallery: data.media.gallery || [],
-                        videos: data.media.videos || [],
-                        previous: data.media.previous_photos || [],
-                    });
-                }
-
-                // Map stats
-                if (data.stats) {
-                    setStats({
-                        registered: data.stats.total_registered || 0,
-                        approved: data.stats.total_registered || 0,
-                        checked_in: 0,
-                        spots_left: data.stats.spots_left,
-                    });
-                }
-            } else {
-                // Fallback: Direct queries if RPC doesn't work
-                console.log("RPC failed or no event, using fallback:", error?.message);
-                await fetchEventDirectly();
-            }
-        } catch (e: any) {
-            console.log("Error fetching event:", e);
-            // Fallback to direct queries
-            await fetchEventDirectly();
-        } finally {
-            setIsLoading(false);
-            setIsRefreshing(false);
-        }
-    };
-
-    const fetchEventDirectly = async () => {
+    const fetchEventDirectly = useCallback(async () => {
         try {
             // Get event
             const { data: eventData, error: eventError } = await supabase
@@ -347,32 +268,122 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                     : null,
             });
 
-            // Fetch media from event_media table
-            const { data: mediaData } = await supabase
-                .from("event_media")
-                .select("id, media_url, media_type, title, thumbnail_url, is_featured, display_order")
-                .eq("event_id", eventId)
-                .order("display_order", { ascending: true });
+            // Fetch media from event_media table (with fallback if table doesn't exist)
+            try {
+                const { data: mediaData, error: mediaError } = await supabase
+                    .from("event_media")
+                    .select("id, media_url, media_type, title, thumbnail_url, is_featured, display_order")
+                    .eq("event_id", eventId)
+                    .order("display_order", { ascending: true });
 
-            if (mediaData && mediaData.length > 0) {
-                const poster = mediaData.filter(m => m.media_type === "poster").map(m => ({ id: m.id, url: m.media_url, title: m.title }));
-                const gallery = mediaData.filter(m => m.media_type === "gallery").map(m => ({ id: m.id, url: m.media_url, title: m.title, is_featured: m.is_featured }));
-                const videos = mediaData.filter(m => m.media_type === "video").map(m => ({ id: m.id, url: m.media_url, title: m.title, thumbnail: m.thumbnail_url }));
-                const previous = mediaData.filter(m => m.media_type === "previous_photo").map(m => ({ id: m.id, url: m.media_url, title: m.title }));
+                if (mediaError) {
+                    console.log("Media fetch error (table may not exist):", mediaError.message);
+                    setMedia({ poster: [], gallery: [], videos: [], previous: [] });
+                } else if (mediaData && mediaData.length > 0) {
+                    const poster = mediaData.filter(m => m.media_type === "poster").map(m => ({ id: m.id, url: m.media_url, title: m.title }));
+                    const gallery = mediaData.filter(m => m.media_type === "gallery").map(m => ({ id: m.id, url: m.media_url, title: m.title, is_featured: m.is_featured }));
+                    const videos = mediaData.filter(m => m.media_type === "video").map(m => ({ id: m.id, url: m.media_url, title: m.title, thumbnail: m.thumbnail_url }));
+                    const previous = mediaData.filter(m => m.media_type === "previous_photo").map(m => ({ id: m.id, url: m.media_url, title: m.title }));
 
-                setMedia({ poster, gallery, videos, previous });
+                    setMedia({ poster, gallery, videos, previous });
+                } else {
+                    setMedia({ poster: [], gallery: [], videos: [], previous: [] });
+                }
+            } catch (mediaErr) {
+                console.log("Media fetch catch:", mediaErr);
+                setMedia({ poster: [], gallery: [], videos: [], previous: [] });
             }
 
         } catch (e: any) {
             console.log("Error in fallback fetch:", e);
             Alert.alert("Error", e.message || "Could not load event");
         }
-    };
+    }, [eventId, user?.id]);
+
+    const fetchEventDetails = useCallback(async () => {
+        if (!eventId) return;
+
+        try {
+            // Try RPC first
+            const { data, error } = await supabase.rpc("get_event_details", {
+                p_event_id: eventId
+            });
+
+            if (!error && data?.event) {
+                // Map event data - handle both cover_image and cover_image_url
+                const eventInfo = data.event;
+                setEvent({
+                    ...eventInfo,
+                    cover_image: eventInfo.cover_image_url || eventInfo.cover_image || null,
+                    is_paid: eventInfo.is_paid,
+                    price: eventInfo.price,
+                });
+
+                // Map organizer
+                if (data.organizer) {
+                    setOrganizer({
+                        id: data.organizer.id,
+                        name: data.organizer.full_name,
+                        avatar: data.organizer.avatar_url,
+                        headline: data.organizer.headline || "",
+                        title: data.organizer.job_title || "",
+                        company: data.organizer.company_name || "",
+                    });
+                }
+
+                // Map registration
+                if (data.my_application) {
+                    setMyRegistration({
+                        id: data.my_application.id,
+                        status: data.my_application.status,
+                        entry_pass: data.my_application.entry_pass,
+                        entry_time: null,
+                        attendance_marked: !!data.my_application.scanned_at,
+                        applied_at: "",
+                    });
+                }
+
+                setMyRole(data.my_role || null);
+                setConnections(data.connected_attendees || []);
+
+                // Map media
+                if (data.media) {
+                    setMedia({
+                        poster: data.media.poster || [],
+                        gallery: data.media.gallery || [],
+                        videos: data.media.videos || [],
+                        previous: data.media.previous_photos || [],
+                    });
+                }
+
+                // Map stats
+                if (data.stats) {
+                    setStats({
+                        registered: data.stats.total_registered || 0,
+                        approved: data.stats.total_registered || 0,
+                        checked_in: 0,
+                        spots_left: data.stats.spots_left,
+                    });
+                }
+            } else {
+                // Fallback: Direct queries if RPC doesn't work
+                console.log("RPC failed or no event, using fallback:", error?.message);
+                await fetchEventDirectly();
+            }
+        } catch (e: any) {
+            console.log("Error fetching event:", e);
+            // Fallback to direct queries
+            await fetchEventDirectly();
+        } finally {
+            setIsLoading(false);
+            setIsRefreshing(false);
+        }
+    }, [eventId, fetchEventDirectly]);
 
     const onRefresh = useCallback(() => {
         setIsRefreshing(true);
         fetchEventDetails();
-    }, [eventId]);
+    }, [fetchEventDetails]);
 
     const triggerHaptic = async (type: "light" | "success" | "error" = "light") => {
         if (Platform.OS === "web") return;
@@ -388,23 +399,20 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
     };
 
     const initiatePayment = async (amount: number): Promise<{ success: boolean; paymentId?: string }> => {
+        // TODO: Integrate actual Payment Gateway (Stripe/Razorpay) here.
+        // For production, this MUST verify with backend before returning success.
         return new Promise((resolve) => {
-            // Mock payment delay
+            console.log(`Processing payment of ${amount}...`);
             setTimeout(() => {
-                const isSuccess = true; // Simulate success
-                if (isSuccess) {
-                    resolve({
-                        success: true,
-                        paymentId: `pay_${Math.random().toString(36).substring(7)}`,
-                    });
-                } else {
-                    resolve({ success: false });
-                }
-            }, 2000);
+                resolve({
+                    success: true,
+                    paymentId: `pay_${Math.random().toString(36).substring(7)}`,
+                });
+            }, 1500);
         });
     };
 
-    const handleRegister = async () => {
+    const handleRegister = useCallback(async () => {
         if (!user || !event) return;
 
         triggerHaptic();
@@ -415,7 +423,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
 
             // Payment Logic
             // Check both is_paid flag and price > 0 to be safe
-            if ((event.is_paid || event.price) && Number(event.price) > 0) {
+            if ((event.is_paid || (event.price ?? 0) > 0) && Number(event.price) > 0) {
                 const price = typeof event.price === 'string' ? parseFloat(event.price) : event.price;
 
                 // console.log("Initiating payment for:", price);
@@ -468,22 +476,35 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         } finally {
             setIsRegistering(false);
         }
-    };
+    }, [user, event, fetchEventDetails]);
 
     const registerDirectly = async (paymentId: string | null = null) => {
         if (!user || !event) return;
 
         try {
-            // Check if already registered
+            // Check if already registered - get full registration data
             const { data: existing } = await supabase
                 .from("event_applications")
-                .select("id")
+                .select("id, status, entry_pass_code, entry_time, attendance_marked_at, applied_at")
                 .eq("event_id", event.id)
                 .eq("user_id", user.id)
                 .single();
 
             if (existing) {
-                Alert.alert("Already Registered", "You are already registered for this event.");
+                // User already registered - update state and show ticket
+                triggerHaptic("success");
+                setMyRegistration({
+                    id: existing.id,
+                    status: existing.status,
+                    entry_pass: existing.entry_pass_code,
+                    entry_time: existing.entry_time,
+                    attendance_marked: !!existing.attendance_marked_at,
+                    applied_at: existing.applied_at,
+                });
+                setMyRole("participant");
+
+                // Show ticket reveal animation
+                setShowTicketReveal(true);
                 return;
             }
 
@@ -530,6 +551,9 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
             });
             setMyRole("participant");
 
+            // Show beautiful ticket reveal animation
+            setShowTicketReveal(true);
+
             fetchEventDetails();
         } catch (e: any) {
             triggerHaptic("error");
@@ -537,7 +561,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
         }
     };
 
-    const handleShare = async () => {
+    const handleShare = useCallback(async () => {
         triggerHaptic();
         try {
             await Share.share({
@@ -545,7 +569,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                 title: event?.title,
             });
         } catch { }
-    };
+    }, [event?.title, event?.start_date, event?.city]);
 
     const openGallery = (index: number) => {
         triggerHaptic();
@@ -595,93 +619,7 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
 
 
 
-    const renderTicketReveal = () => {
-        if (!showTicketReveal || !myRegistration) return null;
 
-        return (
-            <Modal
-                visible={showTicketReveal}
-                transparent
-                animationType="fade"
-                onRequestClose={() => setShowTicketReveal(false)}
-            >
-                <View style={styles.revealContainer}>
-                    <LinearGradient
-                        colors={["rgba(5, 5, 5, 0.95)", "rgba(15, 23, 42, 0.98)"]}
-                        style={StyleSheet.absoluteFill}
-                    />
-
-                    <Animated.View
-                        entering={FadeInDown.springify()}
-                        style={styles.revealContent}
-                    >
-                        {/* Success Header */}
-                        <View style={styles.revealHeader}>
-                            <View style={styles.revealIconContainer}>
-                                <LinearGradient
-                                    colors={["#22c55e", "#16a34a"]}
-                                    style={StyleSheet.absoluteFill}
-                                />
-                                <Check size={40} color="#FFFFFF" strokeWidth={4} />
-                            </View>
-                            <ThemedText style={styles.revealTitle}>You're In!</ThemedText>
-                            <ThemedText style={styles.revealSubtitle}>
-                                Registration Successful
-                            </ThemedText>
-                        </View>
-
-                        {/* Ticket Card */}
-                        <Animated.View
-                            entering={ZoomIn.delay(500).springify()}
-                            style={styles.revealCard}
-                        >
-                            <LinearGradient
-                                colors={["#1e1b4b", "#312e81"]}
-                                style={StyleSheet.absoluteFill}
-                            />
-
-                            <View style={styles.revealCardHeader}>
-                                <ThemedText style={styles.revealEventTitle}>{event?.title}</ThemedText>
-                                <ThemedText style={styles.revealDate}>
-                                    {event?.start_date && new Date(event.start_date).toDateString()}
-                                </ThemedText>
-                            </View>
-
-                            <View style={styles.revealDivider}>
-                                <View style={[styles.punchHole, styles.punchLeft]} />
-                                <View style={styles.dashedLine} />
-                                <View style={[styles.punchHole, styles.punchRight]} />
-                            </View>
-
-                            <View style={styles.revealQrSection}>
-                                <View style={styles.qrContainer}>
-                                    <QRCode
-                                        value={myRegistration.entry_pass || "PENDING"}
-                                        size={140}
-                                        backgroundColor="transparent"
-                                        color="#FFFFFF"
-                                    />
-                                </View>
-                                <ThemedText style={styles.revealPassCode}>
-                                    {myRegistration.entry_pass}
-                                </ThemedText>
-                                <ThemedText style={styles.revealHint}>
-                                    Show this at the entrance
-                                </ThemedText>
-                            </View>
-                        </Animated.View>
-
-                        <Pressable
-                            style={styles.revealCloseButton}
-                            onPress={() => setShowTicketReveal(false)}
-                        >
-                            <ThemedText style={styles.revealCloseText}>Done</ThemedText>
-                        </Pressable>
-                    </Animated.View>
-                </View>
-            </Modal>
-        );
-    };
 
     if (isLoading || !event) {
         return (
@@ -713,7 +651,14 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
 
 
 
-            {renderTicketReveal()}
+            <TicketRevealModal
+                visible={showTicketReveal}
+                onClose={() => setShowTicketReveal(false)}
+                eventTitle={event.title}
+                eventDate={event.start_date}
+                eventLocation={event.venue_name || event.city || "Virtual Event"}
+                entryPass={myRegistration?.entry_pass || ''}
+            />
 
             {/* Cancelled Banner */}
             {event.status === 'cancelled' && (
