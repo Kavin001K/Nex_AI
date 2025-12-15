@@ -83,6 +83,33 @@ Run these in order in Supabase SQL Editor:
 
 ---
 
+## 🔄 Drizzle ORM Integration
+
+This project uses a hybrid approach for database management:
+
+### TypeScript Schema (Drizzle ORM)
+Location: `shared/schema.ts`
+- **Purpose**: TypeScript type definitions and Zod validation
+- **Use for**: Type safety, runtime validation, basic table definitions
+- **Run with**: `npm run db:push` (drizzle-kit push)
+
+### Raw SQL Files (This folder)
+- **Purpose**: Complex database features that Drizzle doesn't support
+- **Use for**: 
+  - Row Level Security (RLS) policies
+  - Database functions (PL/pgSQL)
+  - Triggers
+  - Complex indexes
+  - Stored procedures
+
+### Best Practices
+1. **Table structure changes** → Update `shared/schema.ts` first, then run `drizzle-kit push`
+2. **RLS/Triggers/Functions** → Create SQL files in this folder, run manually in Supabase SQL Editor
+3. **Keep in sync** → If you modify tables via SQL, update `shared/schema.ts` to match
+4. **Naming convention** → SQL files should be descriptive: `feature-name-description.sql`
+
+---
+
 ## ⚠️ Notes
 
 - All SQL files are idempotent (safe to run multiple times)

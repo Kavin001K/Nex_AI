@@ -4,7 +4,7 @@ import { useScreenOptions } from "@/hooks/useScreenOptions";
 import { useAuth } from "@/hooks/useAuth";
 import { ActivityIndicator, View, StyleSheet } from "react-native";
 import { Colors } from "@/constants/theme";
-import { supabase } from "@/lib/supabase";
+import { profileService } from "@/lib/ProfileService";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // Screens
@@ -39,6 +39,7 @@ import EventAnalyticsDashboard from "@/screens/EventAnalyticsDashboard";
 import StaffManagementScreen from "@/screens/StaffManagementScreen";
 import StaffInvitationsScreen from "@/screens/StaffInvitationsScreen";
 import EventRoleDashboard from "@/screens/EventRoleDashboard";
+import FullscreenWebViewScreen from "@/screens/FullscreenWebViewScreen";
 
 // AsyncStorage keys
 const ONBOARDING_COMPLETE_KEY = "@nex_onboarding_complete";
@@ -76,6 +77,7 @@ export type RootStackParamList = {
   StaffManagement: { eventId: string; eventTitle?: string };
   StaffInvitations: undefined;
   EventRoleDashboard: { eventId: string };
+  FullscreenWebView: { html: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -135,22 +137,11 @@ function AuthenticatedNavigator() {
       // Check if app tour has been completed
       const tourComplete = await AsyncStorage.getItem(APP_TOUR_COMPLETE_KEY);
 
-      // Check if profile exists and is complete
-      const { data: profileData, error: profileError } = await supabase
-        .from("profiles")
-        .select("is_profile_complete, full_name, job_title")
-        .eq("id", user.id)
-        .maybeSingle();
-
-      if (profileError) {
-        console.log("Profile fetch error:", profileError);
-      }
+      // Check if profile exists and is complete using ProfileService
+      const profileStatus = await profileService.checkProfileStatus(user.id);
 
       // Determine if profile needs setup
-      const profileExists = !!profileData;
-      const hasName = profileData?.full_name && profileData.full_name.trim().length > 0;
-      const hasJobTitle = profileData?.job_title && profileData.job_title.trim().length > 0;
-      const isProfileComplete = profileData?.is_profile_complete === true;
+      const { exists: profileExists, hasName, hasJobTitle, isComplete: isProfileComplete } = profileStatus;
 
       // IMPORTANT: Show profile setup if:
       // 1. Profile doesn't exist at all, OR
@@ -387,6 +378,11 @@ function AuthenticatedNavigator() {
       <Stack.Screen
         name="EventRoleDashboard"
         component={EventRoleDashboard}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="FullscreenWebView"
+        component={FullscreenWebViewScreen}
         options={{ headerShown: false }}
       />
     </Stack.Navigator>
