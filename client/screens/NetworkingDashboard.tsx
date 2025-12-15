@@ -675,16 +675,10 @@ export default function NetworkingDashboard({
     );
 
     const renderBottomNav = () => {
-        // Determine center button behavior based on user role
-        const isEventManager = !!eventStaffRole;
-
         const handleCenterPress = () => {
             triggerHaptic();
-            if (isEventManager && myEventId) {
-                navigation.navigate("EventRoleDashboard", { eventId: myEventId });
-            } else {
-                navigation.navigate("Scanner");
-            }
+            // Always go to Scanner for adding connections
+            navigation.navigate("Scanner");
         };
 
         return (
@@ -705,30 +699,19 @@ export default function NetworkingDashboard({
                         <ThemedText style={styles.navLabel}>Network</ThemedText>
                     </Pressable>
 
-                    {/* Center Button - Scan or Manager */}
+                    {/* Center Button - Scanner for adding connections */}
                     <Pressable
                         style={styles.navItemCenter}
                         onPress={handleCenterPress}
                     >
                         {/* Outer glow ring */}
-                        <View style={[
-                            styles.centerButtonGlow,
-                            isEventManager && styles.centerButtonGlowManager
-                        ]} />
+                        <View style={styles.centerButtonGlow} />
                         <LinearGradient
-                            colors={isEventManager ? ["#f59e0b", "#d97706"] : ["#6366f1", "#8b5cf6"]}
+                            colors={["#6366f1", "#8b5cf6"]}
                             style={styles.navItemCenterButton}
                         >
-                            {isEventManager ? (
-                                <Crown size={26} color="#FFFFFF" strokeWidth={2} />
-                            ) : (
-                                <Scan size={26} color="#FFFFFF" strokeWidth={2} />
-                            )}
+                            <Scan size={26} color="#FFFFFF" strokeWidth={2} />
                         </LinearGradient>
-                        {/* Label below button */}
-                        {isEventManager && (
-                            <ThemedText style={styles.managerLabel}>Manager</ThemedText>
-                        )}
                     </Pressable>
 
                     {/* Chat */}
