@@ -2,12 +2,29 @@
 
 This folder contains all SQL scripts for the Nex AI application.
 
-## 📋 Main Files
+## 📋 Main System Files
 
 | File | Purpose | Status |
 |------|---------|--------|
-| `event-system-v4.sql` | ⭐ **Complete event system** - Tables, RLS, Functions | ✅ Active |
+| `event-system-v4.sql` | ⭐ **Complete event system** - Tables, RLS, Functions | ✅ Run First |
+| `push-notifications-system.sql` | 📱 **Push notifications** - Tokens, preferences, queue | ✅ Run Second |
+| `payment-system.sql` | 💳 **Payments** - Orders, transactions, Razorpay | ✅ Run Third |
+| `event-analytics-system.sql` | 📊 **Analytics** - Views, dashboards | ✅ Run Fourth |
 | `grant-event-permission.sql` | Grant event creation permission to users | Run as needed |
+
+## 🚀 Fresh Setup Order
+
+Run these in order in Supabase SQL Editor:
+
+```
+1. ../supabase-schema.sql (main schema - if starting fresh)
+2. event-system-v4.sql
+3. push-notifications-system.sql
+4. payment-system.sql
+5. event-analytics-system.sql
+6. setup-storage.sql
+7. grant-event-permission.sql (for yourself)
+```
 
 ## 🔧 Setup & Configuration
 
@@ -35,19 +52,38 @@ This folder contains all SQL scripts for the Nex AI application.
 
 ---
 
-## 🚀 Fresh Setup Order
+## 📱 Feature Files Summary
 
-```
-1. ../supabase-schema.sql (main schema)
-2. event-system-v4.sql
-3. setup-storage.sql
-4. grant-event-permission.sql (for yourself)
-```
+### Event System V4 (`event-system-v4.sql`)
+- ✅ Events table with paid event support
+- ✅ Event applications & roles
+- ✅ Recursion-free RLS policies
+- ✅ Smart registration flow
+- ✅ QR ticket scanning
+
+### Push Notifications (`push-notifications-system.sql`)
+- ✅ Push tokens storage
+- ✅ Notification preferences per user
+- ✅ Notification queue for scheduled sends
+- ✅ Notification log for tracking
+
+### Payment System (`payment-system.sql`)
+- ✅ Payment orders
+- ✅ Transaction logging
+- ✅ Refund tracking
+- ✅ Razorpay integration ready
+
+### Analytics (`event-analytics-system.sql`)
+- ✅ Event analytics view
+- ✅ Organizer dashboard
+- ✅ Attendee management
+- ✅ Revenue tracking
 
 ---
 
 ## ⚠️ Notes
 
-- `event-system-v4.sql` is idempotent (safe to run multiple times)
+- All SQL files are idempotent (safe to run multiple times)
 - Always backup before running migrations
 - Test in development first
+- Some functions require `event-system-v4.sql` to be run first

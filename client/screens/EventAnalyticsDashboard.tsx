@@ -1,0 +1,770 @@
+import React, { useState, useCallback } from "react";
+import {
+    StyleSheet,
+    View,
+    Pressable,
+    ScrollView,
+    Dimensions,
+    RefreshControl,
+    ActivityIndicator,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
+import Animated, { FadeIn, FadeInDown, FadeInUp } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
+import {
+    ArrowLeft,
+    Calendar,
+    Users,
+    TrendingUp,
+    DollarSign,
+    UserCheck,
+    Clock,
+    ChevronRight,
+    BarChart3,
+    PieChart,
+    Target,
+    Ticket,
+} from "lucide-react-native";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { RouteProp } from "@react-navigation/native";
+
+import { ThemedText } from "@/components/ThemedText";
+import { supabase } from "@/lib/supabase";
+
+const { width } = Dimensions.get("window");
+
+interface EventAnalyticsDashboardProps {
+    navigation: NativeStackNavigationProp<any>;
+    route: RouteProp<any>;
+}
+
+interface Analytics {
+    event_id: string;
+    title: string;
+    event_status: string;
+    max_attendees: number | null;
+    registrations: {
+        confirmed: number;
+        pending: number;
+        cancelled: number;
+        total: number;
+    };
+    attendance: {
+        checked_in: number;
+        checked_out: number;
+        attendance_rate: number;
+    };
+    capacity: {
+        max: number | null;
+        current: number;
+        percentage: number | null;
+        is_full: boolean;
+    };
+    revenue: {
+        total: number;
+        currency: string;
+        avg_per_registration: number;
+    };
+    registration_trend: Array<{ date: string; count: number }>;
+}
+
+interface OrganizerSummary {
+    total_events: number;
+    upcoming_events: number;
+    ongoing_events: number;
+    completed_events: number;
+    total_registrations: number;
+    total_revenue: number;
+}
+
+interface EventSummary {
+    id: string;
+    title: string;
+    cover_image: string | null;
+    start_date: string;
+    end_date: string;
+    status: string;
+    registrations: number;
+    checked_in: number;
+    max_attendees: number | null;
+    revenue: number;
+}
+
+export default function EventAnalyticsDashboard({ navigation, route }: EventAnalyticsDashboardProps) {
+    const insets = useSafeAreaInsets();
+    const eventId = route?.params?.eventId;
+
+    const [isLoading, setIsLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [viewMode, setViewMode] = useState<'dashboard' | 'event'>(eventId ? 'event' : 'dashboard');
+
+    // Dashboard data
+    const [summary, setSummary] = useState<OrganizerSummary | null>(null);
+    const [events, setEvents] = useState<EventSummary[]>([]);
+
+    // Event-specific analytics
+    const [analytics, setAnalytics] = useState<Analytics | null>(null);
+
+    useFocusEffect(
+        useCallback(() => {
+            loadData();
+        }, [eventId])
+    );
+
+    const loadData = async () => {
+        setIsLoading(true);
+        try {
+            if (eventId) {
+                await loadEventAnalytics(eventId);
+            } else {
+                await loadDashboard();
+            }
+        } finally {
+            setIsLoading(false);
+            setRefreshing(false);
+        }
+    };
+
+    const loadDashboard = async () => {
+        const { data, error } = await supabase.rpc('get_organizer_dashboard');
+
+        if (!error && data?.success) {
+            setSummary(data.summary);
+            setEvents(data.events || []);
+        }
+    };
+
+    const loadEventAnalytics = async (id: string) => {
+        const { data, error } = await supabase.rpc('get_event_analytics', {
+            p_event_id: id,
+        });
+
+        if (!error && data?.success) {
+            setAnalytics(data.analytics);
+        }
+    };
+
+    const triggerHaptic = async () => {
+        try {
+            await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        } catch { }
+    };
+
+    const formatCurrency = (amount: number) => {
+        return new Intl.NumberFormat('en-IN', {
+            style: 'currency',
+            currency: 'INR',
+            minimumFractionDigits: 0,
+        }).format(amount);
+    };
+
+    const getStatusColor = (status: string) => {
+        switch (status) {
+            case 'ongoing': return '#22c55e';
+            case 'upcoming': return '#6366f1';
+            case 'completed': return '#9ca3af';
+            case 'cancelled': return '#ef4444';
+            default: return '#6b7280';
+        }
+    };
+
+    // Render Dashboard View
+    const renderDashboard = () => (
+        <>
+            {/* Summary Cards */}
+            <Animated.View entering={FadeInDown.delay(100)} style={styles.summaryGrid}>
+                <View style={[styles.summaryCard, { backgroundColor: 'rgba(99, 102, 241, 0.15)' }]}>
+                    <Calendar size={24} color="#6366f1" />
+                    <ThemedText style={styles.summaryNumber}>{summary?.total_events || 0}</ThemedText>
+                    <ThemedText style={styles.summaryLabel}>Total Events</ThemedText>
+                </View>
+                <View style={[styles.summaryCard, { backgroundColor: 'rgba(34, 197, 94, 0.15)' }]}>
+                    <Users size={24} color="#22c55e" />
+                    <ThemedText style={styles.summaryNumber}>{summary?.total_registrations || 0}</ThemedText>
+                    <ThemedText style={styles.summaryLabel}>Registrations</ThemedText>
+                </View>
+                <View style={[styles.summaryCard, { backgroundColor: 'rgba(245, 158, 11, 0.15)' }]}>
+                    <TrendingUp size={24} color="#f59e0b" />
+                    <ThemedText style={styles.summaryNumber}>{summary?.ongoing_events || 0}</ThemedText>
+                    <ThemedText style={styles.summaryLabel}>Live Now</ThemedText>
+                </View>
+                <View style={[styles.summaryCard, { backgroundColor: 'rgba(168, 85, 247, 0.15)' }]}>
+                    <DollarSign size={24} color="#a855f7" />
+                    <ThemedText style={styles.summaryNumber}>{formatCurrency(summary?.total_revenue || 0)}</ThemedText>
+                    <ThemedText style={styles.summaryLabel}>Revenue</ThemedText>
+                </View>
+            </Animated.View>
+
+            {/* Events List */}
+            <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
+                <View style={styles.sectionHeader}>
+                    <ThemedText style={styles.sectionTitle}>Your Events</ThemedText>
+                    <ThemedText style={styles.sectionSubtitle}>{events.length} total</ThemedText>
+                </View>
+
+                {events.map((event, index) => (
+                    <Animated.View
+                        key={event.id}
+                        entering={FadeInDown.delay(300 + index * 50)}
+                    >
+                        <Pressable
+                            style={styles.eventCard}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.push('EventAnalytics', { eventId: event.id });
+                            }}
+                        >
+                            <View style={styles.eventCardContent}>
+                                <View style={styles.eventInfo}>
+                                    <View style={styles.eventTitleRow}>
+                                        <ThemedText style={styles.eventTitle} numberOfLines={1}>
+                                            {event.title}
+                                        </ThemedText>
+                                        <View style={[styles.statusBadge, { backgroundColor: getStatusColor(event.status) + '20' }]}>
+                                            <View style={[styles.statusDot, { backgroundColor: getStatusColor(event.status) }]} />
+                                            <ThemedText style={[styles.statusText, { color: getStatusColor(event.status) }]}>
+                                                {event.status}
+                                            </ThemedText>
+                                        </View>
+                                    </View>
+                                    <View style={styles.eventStats}>
+                                        <View style={styles.eventStat}>
+                                            <Ticket size={14} color="#6b7280" />
+                                            <ThemedText style={styles.eventStatText}>
+                                                {event.registrations} / {event.max_attendees || '∞'}
+                                            </ThemedText>
+                                        </View>
+                                        <View style={styles.eventStat}>
+                                            <UserCheck size={14} color="#6b7280" />
+                                            <ThemedText style={styles.eventStatText}>
+                                                {event.checked_in} checked in
+                                            </ThemedText>
+                                        </View>
+                                        {event.revenue > 0 && (
+                                            <View style={styles.eventStat}>
+                                                <DollarSign size={14} color="#22c55e" />
+                                                <ThemedText style={[styles.eventStatText, { color: '#22c55e' }]}>
+                                                    {formatCurrency(event.revenue)}
+                                                </ThemedText>
+                                            </View>
+                                        )}
+                                    </View>
+                                </View>
+                                <ChevronRight size={20} color="#6b7280" />
+                            </View>
+                        </Pressable>
+                    </Animated.View>
+                ))}
+
+                {events.length === 0 && (
+                    <View style={styles.emptyState}>
+                        <BarChart3 size={48} color="#374151" />
+                        <ThemedText style={styles.emptyTitle}>No events yet</ThemedText>
+                        <ThemedText style={styles.emptyText}>
+                            Create your first event to see analytics
+                        </ThemedText>
+                    </View>
+                )}
+            </Animated.View>
+        </>
+    );
+
+    // Render Event Analytics View
+    const renderEventAnalytics = () => {
+        if (!analytics) return null;
+
+        return (
+            <>
+                {/* Event Title & Status */}
+                <Animated.View entering={FadeInDown.delay(100)} style={styles.eventHeader}>
+                    <ThemedText style={styles.eventTitleLarge}>{analytics.title}</ThemedText>
+                    <View style={[styles.statusBadgeLarge, { backgroundColor: getStatusColor(analytics.event_status) + '20' }]}>
+                        <View style={[styles.statusDot, { backgroundColor: getStatusColor(analytics.event_status) }]} />
+                        <ThemedText style={[styles.statusTextLarge, { color: getStatusColor(analytics.event_status) }]}>
+                            {analytics.event_status}
+                        </ThemedText>
+                    </View>
+                </Animated.View>
+
+                {/* Key Metrics */}
+                <Animated.View entering={FadeInDown.delay(150)} style={styles.metricsGrid}>
+                    <View style={styles.metricCard}>
+                        <LinearGradient colors={['#6366f1', '#8b5cf6']} style={styles.metricCardGradient}>
+                            <Users size={28} color="#FFFFFF" />
+                            <ThemedText style={styles.metricNumber}>{analytics.registrations.confirmed}</ThemedText>
+                            <ThemedText style={styles.metricLabel}>Confirmed</ThemedText>
+                        </LinearGradient>
+                    </View>
+                    <View style={styles.metricCard}>
+                        <LinearGradient colors={['#22c55e', '#16a34a']} style={styles.metricCardGradient}>
+                            <UserCheck size={28} color="#FFFFFF" />
+                            <ThemedText style={styles.metricNumber}>{analytics.attendance.checked_in}</ThemedText>
+                            <ThemedText style={styles.metricLabel}>Checked In</ThemedText>
+                        </LinearGradient>
+                    </View>
+                    <View style={styles.metricCard}>
+                        <LinearGradient colors={['#f59e0b', '#d97706']} style={styles.metricCardGradient}>
+                            <Target size={28} color="#FFFFFF" />
+                            <ThemedText style={styles.metricNumber}>{analytics.attendance.attendance_rate}%</ThemedText>
+                            <ThemedText style={styles.metricLabel}>Attendance</ThemedText>
+                        </LinearGradient>
+                    </View>
+                </Animated.View>
+
+                {/* Registration Breakdown */}
+                <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
+                    <View style={styles.sectionHeader}>
+                        <PieChart size={20} color="#6366f1" />
+                        <ThemedText style={styles.sectionTitle}>Registrations</ThemedText>
+                    </View>
+                    <View style={styles.breakdownGrid}>
+                        <View style={styles.breakdownItem}>
+                            <View style={[styles.breakdownDot, { backgroundColor: '#22c55e' }]} />
+                            <ThemedText style={styles.breakdownLabel}>Confirmed</ThemedText>
+                            <ThemedText style={styles.breakdownValue}>{analytics.registrations.confirmed}</ThemedText>
+                        </View>
+                        <View style={styles.breakdownItem}>
+                            <View style={[styles.breakdownDot, { backgroundColor: '#f59e0b' }]} />
+                            <ThemedText style={styles.breakdownLabel}>Pending</ThemedText>
+                            <ThemedText style={styles.breakdownValue}>{analytics.registrations.pending}</ThemedText>
+                        </View>
+                        <View style={styles.breakdownItem}>
+                            <View style={[styles.breakdownDot, { backgroundColor: '#ef4444' }]} />
+                            <ThemedText style={styles.breakdownLabel}>Cancelled</ThemedText>
+                            <ThemedText style={styles.breakdownValue}>{analytics.registrations.cancelled}</ThemedText>
+                        </View>
+                    </View>
+                </Animated.View>
+
+                {/* Capacity */}
+                {analytics.capacity.max && (
+                    <Animated.View entering={FadeInDown.delay(250)} style={styles.section}>
+                        <View style={styles.sectionHeader}>
+                            <Target size={20} color="#a855f7" />
+                            <ThemedText style={styles.sectionTitle}>Capacity</ThemedText>
+                            <ThemedText style={styles.capacityText}>
+                                {analytics.capacity.current} / {analytics.capacity.max}
+                            </ThemedText>
+                        </View>
+                        <View style={styles.capacityBar}>
+                            <View
+                                style={[
+                                    styles.capacityFill,
+                                    {
+                                        width: `${Math.min(analytics.capacity.percentage || 0, 100)}%`,
+                                        backgroundColor: analytics.capacity.is_full ? '#ef4444' : '#6366f1'
+                                    }
+                                ]}
+                            />
+                        </View>
+                        <ThemedText style={styles.capacityPercentage}>
+                            {analytics.capacity.percentage}% filled
+                            {analytics.capacity.is_full && ' • FULL'}
+                        </ThemedText>
+                    </Animated.View>
+                )}
+
+                {/* Revenue */}
+                {analytics.revenue.total > 0 && (
+                    <Animated.View entering={FadeInDown.delay(300)} style={styles.section}>
+                        <View style={styles.sectionHeader}>
+                            <DollarSign size={20} color="#22c55e" />
+                            <ThemedText style={styles.sectionTitle}>Revenue</ThemedText>
+                        </View>
+                        <View style={styles.revenueCard}>
+                            <ThemedText style={styles.revenueTotal}>
+                                {formatCurrency(analytics.revenue.total)}
+                            </ThemedText>
+                            <ThemedText style={styles.revenueAvg}>
+                                Avg. {formatCurrency(analytics.revenue.avg_per_registration)} per registration
+                            </ThemedText>
+                        </View>
+                    </Animated.View>
+                )}
+
+                {/* Quick Actions */}
+                <Animated.View entering={FadeInDown.delay(350)} style={styles.actionsRow}>
+                    <Pressable
+                        style={styles.actionButton}
+                        onPress={() => {
+                            triggerHaptic();
+                            navigation.navigate('EventAttendees', { eventId: analytics.event_id });
+                        }}
+                    >
+                        <Users size={20} color="#FFFFFF" />
+                        <ThemedText style={styles.actionButtonText}>View Attendees</ThemedText>
+                    </Pressable>
+                    <Pressable
+                        style={[styles.actionButton, styles.actionButtonSecondary]}
+                        onPress={() => {
+                            triggerHaptic();
+                            navigation.navigate('Scanner', { eventId: analytics.event_id });
+                        }}
+                    >
+                        <UserCheck size={20} color="#6366f1" />
+                        <ThemedText style={[styles.actionButtonText, { color: '#6366f1' }]}>
+                            Check-in
+                        </ThemedText>
+                    </Pressable>
+                </Animated.View>
+            </>
+        );
+    };
+
+    return (
+        <View style={styles.container}>
+            <LinearGradient
+                colors={["#0f172a", "#050505", "#050505"]}
+                style={StyleSheet.absoluteFill}
+            />
+
+            {/* Header */}
+            <Animated.View
+                entering={FadeIn}
+                style={[styles.header, { paddingTop: insets.top + 8 }]}
+            >
+                <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                    <ArrowLeft size={24} color="#FFFFFF" />
+                </Pressable>
+                <ThemedText style={styles.headerTitle}>
+                    {eventId ? 'Event Analytics' : 'Analytics Dashboard'}
+                </ThemedText>
+                <View style={{ width: 44 }} />
+            </Animated.View>
+
+            {isLoading ? (
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color="#6366f1" />
+                </View>
+            ) : (
+                <ScrollView
+                    style={styles.content}
+                    contentContainerStyle={styles.scrollContent}
+                    showsVerticalScrollIndicator={false}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={refreshing}
+                            onRefresh={() => {
+                                setRefreshing(true);
+                                loadData();
+                            }}
+                            tintColor="#6366f1"
+                        />
+                    }
+                >
+                    {eventId ? renderEventAnalytics() : renderDashboard()}
+                </ScrollView>
+            )}
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+        backgroundColor: "#050505",
+    },
+    header: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 16,
+        paddingBottom: 16,
+    },
+    backButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    headerTitle: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    loadingContainer: {
+        flex: 1,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    content: {
+        flex: 1,
+    },
+    scrollContent: {
+        paddingHorizontal: 16,
+        paddingBottom: 100,
+    },
+
+    // Summary Grid
+    summaryGrid: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 12,
+        marginBottom: 24,
+    },
+    summaryCard: {
+        width: (width - 44) / 2,
+        padding: 16,
+        borderRadius: 16,
+        alignItems: "center",
+    },
+    summaryNumber: {
+        fontSize: 24,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        marginTop: 8,
+    },
+    summaryLabel: {
+        fontSize: 12,
+        color: "#9ca3af",
+        marginTop: 4,
+    },
+
+    // Section
+    section: {
+        backgroundColor: "#1a1a2e",
+        borderRadius: 16,
+        padding: 16,
+        marginBottom: 16,
+    },
+    sectionHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginBottom: 16,
+    },
+    sectionTitle: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        flex: 1,
+    },
+    sectionSubtitle: {
+        fontSize: 14,
+        color: "#6b7280",
+    },
+
+    // Event Card
+    eventCard: {
+        backgroundColor: "rgba(255, 255, 255, 0.05)",
+        borderRadius: 12,
+        padding: 16,
+        marginBottom: 8,
+    },
+    eventCardContent: {
+        flexDirection: "row",
+        alignItems: "center",
+    },
+    eventInfo: {
+        flex: 1,
+    },
+    eventTitleRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginBottom: 8,
+    },
+    eventTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        flex: 1,
+    },
+    statusBadge: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+        paddingHorizontal: 8,
+        paddingVertical: 4,
+        borderRadius: 8,
+    },
+    statusDot: {
+        width: 6,
+        height: 6,
+        borderRadius: 3,
+    },
+    statusText: {
+        fontSize: 11,
+        fontWeight: "600",
+        textTransform: "capitalize",
+    },
+    eventStats: {
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: 12,
+    },
+    eventStat: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 4,
+    },
+    eventStatText: {
+        fontSize: 12,
+        color: "#9ca3af",
+    },
+
+    // Event Header (Analytics View)
+    eventHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        marginBottom: 20,
+    },
+    eventTitleLarge: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        flex: 1,
+    },
+    statusBadgeLarge: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 12,
+    },
+    statusTextLarge: {
+        fontSize: 13,
+        fontWeight: "600",
+        textTransform: "capitalize",
+    },
+
+    // Metrics Grid
+    metricsGrid: {
+        flexDirection: "row",
+        gap: 12,
+        marginBottom: 16,
+    },
+    metricCard: {
+        flex: 1,
+        borderRadius: 16,
+        overflow: "hidden",
+    },
+    metricCardGradient: {
+        padding: 16,
+        alignItems: "center",
+    },
+    metricNumber: {
+        fontSize: 28,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        marginTop: 8,
+    },
+    metricLabel: {
+        fontSize: 12,
+        color: "rgba(255, 255, 255, 0.8)",
+        marginTop: 4,
+    },
+
+    // Breakdown
+    breakdownGrid: {
+        gap: 12,
+    },
+    breakdownItem: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+    },
+    breakdownDot: {
+        width: 12,
+        height: 12,
+        borderRadius: 6,
+    },
+    breakdownLabel: {
+        fontSize: 14,
+        color: "#9ca3af",
+        flex: 1,
+    },
+    breakdownValue: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+
+    // Capacity
+    capacityText: {
+        fontSize: 14,
+        color: "#6b7280",
+    },
+    capacityBar: {
+        height: 8,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        borderRadius: 4,
+        overflow: "hidden",
+    },
+    capacityFill: {
+        height: "100%",
+        borderRadius: 4,
+    },
+    capacityPercentage: {
+        fontSize: 12,
+        color: "#9ca3af",
+        marginTop: 8,
+        textAlign: "right",
+    },
+
+    // Revenue
+    revenueCard: {
+        alignItems: "center",
+        padding: 16,
+    },
+    revenueTotal: {
+        fontSize: 32,
+        fontWeight: "700",
+        color: "#22c55e",
+    },
+    revenueAvg: {
+        fontSize: 13,
+        color: "#9ca3af",
+        marginTop: 4,
+    },
+
+    // Actions
+    actionsRow: {
+        flexDirection: "row",
+        gap: 12,
+        marginTop: 8,
+    },
+    actionButton: {
+        flex: 1,
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        backgroundColor: "#6366f1",
+        paddingVertical: 14,
+        borderRadius: 12,
+    },
+    actionButtonSecondary: {
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.3)",
+    },
+    actionButtonText: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+
+    // Empty
+    emptyState: {
+        alignItems: "center",
+        paddingVertical: 40,
+    },
+    emptyTitle: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        marginTop: 16,
+    },
+    emptyText: {
+        fontSize: 14,
+        color: "#6b7280",
+        marginTop: 4,
+    },
+});

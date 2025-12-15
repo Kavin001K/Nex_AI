@@ -34,6 +34,8 @@ import EventScannerScreen from "@/screens/EventScannerScreen";
 import EventAttendeesScreen from "@/screens/EventAttendeesScreen";
 import EventManagementScreen from "@/screens/EventManagementScreen";
 import MyTicketsScreen from "@/screens/MyTicketsScreen";
+import NotificationSettingsScreen from "@/screens/NotificationSettingsScreen";
+import EventAnalyticsDashboard from "@/screens/EventAnalyticsDashboard";
 
 // AsyncStorage keys
 const ONBOARDING_COMPLETE_KEY = "@nex_onboarding_complete";
@@ -66,6 +68,8 @@ export type RootStackParamList = {
   EventAttendees: { eventId: string };
   EventManagement: { eventId: string; role: string };
   MyTickets: undefined;
+  NotificationSettings: undefined;
+  EventAnalytics: { eventId?: string };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -352,6 +356,16 @@ function AuthenticatedNavigator() {
       <Stack.Screen
         name="MyTickets"
         component={MyTicketsScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="NotificationSettings"
+        component={NotificationSettingsScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="EventAnalytics"
+        component={EventAnalyticsDashboard}
         options={{ headerShown: false }}
       />
     </Stack.Navigator>
