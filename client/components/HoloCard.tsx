@@ -2,41 +2,51 @@ import React from 'react';
 import { StyleSheet, View, Dimensions } from 'react-native';
 import Animated, {
     useAnimatedStyle,
-    useAnimatedSensor,
-    SensorType,
-    withSpring,
+    useSharedValue,
+    withRepeat,
+    withTiming,
     interpolate,
-    Extrapolation
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 
 const { width } = Dimensions.get('window');
 
+/**
+ * HoloCard - Premium animated card wrapper
+ * Uses a subtle floating animation that works in Expo Go
+ * Gyroscope tilt requires dev build, so we use CSS-based animation as fallback
+ */
 export const HoloCard = ({ children }: { children: React.ReactNode }) => {
-    // 1. Activate Gyroscope
-    const sensor = useAnimatedSensor(SensorType.GYROSCOPE);
+    const floatAnim = useSharedValue(0);
+
+    React.useEffect(() => {
+        // Gentle floating animation
+        floatAnim.value = withRepeat(
+            withTiming(1, { duration: 4000 }),
+            -1,
+            true
+        );
+    }, []);
 
     const animatedStyle = useAnimatedStyle(() => {
-        const { x, y } = sensor.sensor.value;
-
-        // 2. Map rotation to tilt (Limited to 10 degrees for subtlety)
-        const rotateX = interpolate(y, [-1, 1], [10, -10], Extrapolation.CLAMP);
-        const rotateY = interpolate(x, [-1, 1], [-10, 10], Extrapolation.CLAMP);
+        const rotateX = interpolate(floatAnim.value, [0, 0.5, 1], [-1.5, 1.5, -1.5]);
+        const rotateY = interpolate(floatAnim.value, [0, 0.5, 1], [1, -1, 1]);
+        const translateY = interpolate(floatAnim.value, [0, 0.5, 1], [0, -3, 0]);
 
         return {
             transform: [
-                { perspective: 1000 },
-                { rotateX: `${withSpring(rotateX)}deg` },
-                { rotateY: `${withSpring(rotateY)}deg` }
+                { perspective: 1200 },
+                { rotateX: `${rotateX}deg` },
+                { rotateY: `${rotateY}deg` },
+                { translateY },
             ],
         };
     });
 
     return (
         <Animated.View style={[styles.cardContainer, animatedStyle]}>
-            {/* 3. Glassmorphism Background */}
             <LinearGradient
-                colors={['rgba(255,255,255,0.1)', 'rgba(255,255,255,0.05)']}
+                colors={['rgba(255,255,255,0.08)', 'rgba(255,255,255,0.02)']}
                 style={styles.gradient}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
@@ -51,21 +61,25 @@ export const HoloCard = ({ children }: { children: React.ReactNode }) => {
 const styles = StyleSheet.create({
     cardContainer: {
         width: width * 0.9,
-        height: 220,
+        height: 320,
         borderRadius: 24,
         marginVertical: 20,
         alignSelf: 'center',
+        shadowColor: '#6366f1',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.25,
+        shadowRadius: 20,
+        elevation: 15,
     },
     gradient: {
         flex: 1,
         borderRadius: 24,
-        padding: 1, // For border effect
         overflow: 'hidden',
     },
     innerBorder: {
         ...StyleSheet.absoluteFillObject,
         borderRadius: 24,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.2)',
+        borderColor: 'rgba(255,255,255,0.12)',
     }
 });
