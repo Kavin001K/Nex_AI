@@ -53,8 +53,7 @@ export interface PaymentResult {
 // Configuration - Replace with your keys
 const RAZORPAY_CONFIG = {
     // These will be replaced with actual keys from environment
-    key_id: process.env.RAZORPAY_KEY_ID || 'RAZORPAY_KEY_ID_PLACEHOLDER',
-    key_secret: process.env.RAZORPAY_KEY_SECRET || 'RAZORPAY_KEY_SECRET_PLACEHOLDER',
+    key_id: process.env.EXPO_PUBLIC_RAZORPAY_KEY_ID || 'RAZORPAY_KEY_ID_PLACEHOLDER',
 
     // App branding
     app_name: 'Nex AI',
