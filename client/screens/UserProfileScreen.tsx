@@ -19,6 +19,7 @@ import {
     ActivityIndicator,
     Text
 } from "react-native";
+import * as Clipboard from 'expo-clipboard';
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -232,6 +233,12 @@ export default function UserProfileScreen({ navigation, route }: any) {
         else Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     };
 
+    const handleCopyId = async (id: string) => {
+        await Clipboard.setStringAsync(id);
+        triggerHaptic("success");
+        Alert.alert("Copied!", "NEX ID copied to clipboard.");
+    };
+
     const openLink = (url?: string) => {
         if (!url) return;
         Linking.openURL(url.startsWith("http") ? url : `https://${url}`);
@@ -309,17 +316,28 @@ export default function UserProfileScreen({ navigation, route }: any) {
                         <ThemedText style={styles.name}>{profile?.full_name}</ThemedText>
                         <ThemedText style={styles.headline}>{profile?.headline || profile?.job_title || "Digital Professional"}</ThemedText>
 
+                        {/* PREMIUM ID BADGE */}
                         <Pressable
-                            onPress={() => {
-                                Share.share({ message: profile?.nex_id || profile?.id || "" });
-                            }}
+                            onPress={() => handleCopyId(profile?.nex_id || profile?.id || "")}
                             style={styles.prominentIdTag}
                         >
-                            <Shield size={12} color="#818cf8" fill="#312e81" />
-                            <Text style={styles.prominentIdText}>
-                                {profile?.nex_id || profile?.id?.substring(0, 8) + '...'}
-                            </Text>
-                            <Copy size={12} color="#94a3b8" />
+                            <LinearGradient
+                                colors={["rgba(99, 102, 241, 0.2)", "rgba(139, 92, 246, 0.2)"]}
+                                style={StyleSheet.absoluteFill}
+                                start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+                            />
+                            <View style={styles.idIconContainer}>
+                                <Shield size={14} color="#a5b4fc" fill="#4f46e5" />
+                            </View>
+                            <View style={styles.idTextContainer}>
+                                <ThemedText style={styles.idLabel}>NEX ID</ThemedText>
+                                <ThemedText style={styles.prominentIdText}>
+                                    {profile?.nex_id || (profile?.id ? `UUID-${profile.id.substring(0, 8)}` : "Generating...")}
+                                </ThemedText>
+                            </View>
+                            <View style={styles.copyIconContainer}>
+                                <Copy size={14} color="#94a3b8" />
+                            </View>
                         </Pressable>
                         {profile?.company_name && (
                             <ThemedText style={styles.company}>@ {profile.company_name}</ThemedText>
@@ -498,21 +516,45 @@ const styles = StyleSheet.create({
     prominentIdTag: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: 'rgba(99, 102, 241, 0.1)',
         paddingHorizontal: 12,
-        paddingVertical: 6,
+        paddingVertical: 8,
         borderRadius: 20,
-        gap: 8,
-        marginBottom: 8,
+        gap: 12,
+        marginBottom: 16,
+        alignSelf: 'center',
+        overflow: 'hidden',
+        minWidth: 200,
+        backgroundColor: 'rgba(99, 102, 241, 0.1)',
         borderWidth: 1,
         borderColor: 'rgba(99, 102, 241, 0.3)',
-        alignSelf: 'center'
+    },
+    idIconContainer: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: 'rgba(99, 102, 241, 0.2)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    idTextContainer: {
+        flex: 1,
+        alignItems: 'center',
+    },
+    idLabel: {
+        fontSize: 10,
+        color: '#a5b4fc',
+        fontWeight: '600',
+        letterSpacing: 1.5,
+        marginBottom: 2,
     },
     prominentIdText: {
-        fontSize: 13,
-        color: '#a5b4fc',
-        fontWeight: '700',
+        fontSize: 14,
+        color: 'white',
+        fontWeight: 'bold',
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-        letterSpacing: 1
+        letterSpacing: 1,
+    },
+    copyIconContainer: {
+        opacity: 0.7,
     }
 });

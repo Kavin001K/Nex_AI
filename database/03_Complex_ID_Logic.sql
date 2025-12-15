@@ -73,9 +73,9 @@ BEGIN
     WHERE lock_id = TRUE;
 
     -- 5. Construct the ID
-    -- Format: NEXIN + YY + XXXX + S
+    -- Format: NEXID + YY + XXXX + S
     -- LPAD ensures 0001 format
-    v_new_id := 'NEXIN' || v_year || LPAD(v_seq::TEXT, 4, '0') || v_suffix;
+    v_new_id := 'NEXID' || v_year || LPAD(v_seq::TEXT, 4, '0') || v_suffix;
 
     RETURN v_new_id;
 END;
