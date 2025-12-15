@@ -41,6 +41,11 @@ import {
     Star,
     Database,
     RotateCcw,
+    Crown,
+    Target,
+    ClipboardList,
+    Heart,
+    MailOpen,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -95,10 +100,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         haptic_feedback: true,
         sound_effects: true,
     });
+    const [staffRoles, setStaffRoles] = useState<any[]>([]);
+    const [pendingInvites, setPendingInvites] = useState(0);
 
     useEffect(() => {
         fetchProfile();
         fetchSettings();
+        fetchStaffRoles();
+        fetchPendingInvites();
     }, [user]);
 
     const fetchProfile = async () => {
@@ -132,6 +141,30 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                 haptic_feedback: data.haptic_feedback ?? true,
                 sound_effects: data.sound_effects ?? true,
             });
+        }
+    };
+
+    const fetchStaffRoles = async () => {
+        if (!user) return;
+        try {
+            const { data } = await supabase.rpc('get_my_staff_roles');
+            if (data?.success && data.roles) {
+                setStaffRoles(data.roles);
+            }
+        } catch (e) {
+            console.log("Error fetching staff roles:", e);
+        }
+    };
+
+    const fetchPendingInvites = async () => {
+        if (!user) return;
+        try {
+            const { data } = await supabase.rpc('get_pending_staff_invites');
+            if (data?.success && data.invites) {
+                setPendingInvites(data.invites.length);
+            }
+        } catch (e) {
+            console.log("Error fetching pending invites:", e);
         }
     };
 
@@ -265,6 +298,101 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                         </BlurView>
                     </Pressable>
                 </Animated.View>
+
+                {/* My Staff Roles */}
+                {(staffRoles.length > 0 || pendingInvites > 0) && (
+                    <Animated.View entering={FadeInDown.delay(150)} style={styles.section}>
+                        <ThemedText style={styles.sectionTitle}>My Event Roles</ThemedText>
+                        <View style={styles.sectionContent}>
+                            {/* Pending Invites Banner */}
+                            {pendingInvites > 0 && (
+                                <Pressable
+                                    style={styles.pendingInvitesBanner}
+                                    onPress={() => {
+                                        triggerHaptic();
+                                        navigation.navigate("StaffInvitations");
+                                    }}
+                                >
+                                    <View style={styles.pendingInviteIcon}>
+                                        <MailOpen size={20} color="#fbbf24" />
+                                    </View>
+                                    <View style={styles.pendingInviteInfo}>
+                                        <ThemedText style={styles.pendingInviteTitle}>
+                                            Pending Invitations
+                                        </ThemedText>
+                                        <ThemedText style={styles.pendingInviteSubtitle}>
+                                            {pendingInvites} {pendingInvites === 1 ? 'invite' : 'invites'} waiting
+                                        </ThemedText>
+                                    </View>
+                                    <ChevronRight size={20} color="#fbbf24" />
+                                </Pressable>
+                            )}
+
+                            {/* Active Roles */}
+                            {staffRoles.map((role, index) => {
+                                const getRoleIcon = () => {
+                                    switch (role.role) {
+                                        case 'chairman': return <Crown size={18} color="#fbbf24" />;
+                                        case 'coordinator': return <Target size={18} color="#f59e0b" />;
+                                        case 'organizer': return <ClipboardList size={18} color="#22c55e" />;
+                                        case 'volunteer': return <Heart size={18} color="#ec4899" />;
+                                        default: return <Users size={18} color="#6b7280" />;
+                                    }
+                                };
+
+                                const getRoleColor = () => {
+                                    switch (role.role) {
+                                        case 'chairman': return "#fbbf24";
+                                        case 'coordinator': return "#f59e0b";
+                                        case 'organizer': return "#22c55e";
+                                        case 'volunteer': return "#ec4899";
+                                        default: return "#6b7280";
+                                    }
+                                };
+
+                                return (
+                                    <Pressable
+                                        key={role.event_id}
+                                        style={[
+                                            styles.roleCard,
+                                            index > 0 && { borderTopWidth: 1, borderTopColor: '#1E1E1E' }
+                                        ]}
+                                        onPress={() => {
+                                            triggerHaptic();
+                                            navigation.navigate("EventRoleDashboard", { eventId: role.event_id });
+                                        }}
+                                    >
+                                        <View style={[styles.roleIconContainer, { backgroundColor: getRoleColor() + '20' }]}>
+                                            {getRoleIcon()}
+                                        </View>
+                                        <View style={styles.roleInfo}>
+                                            <ThemedText style={styles.roleEventTitle} numberOfLines={1}>
+                                                {role.event_title}
+                                            </ThemedText>
+                                            <View style={styles.roleDetails}>
+                                                <ThemedText style={[styles.roleName, { color: getRoleColor() }]}>
+                                                    {role.role.charAt(0).toUpperCase() + role.role.slice(1)}
+                                                </ThemedText>
+                                                <View style={[
+                                                    styles.statusBadge,
+                                                    { backgroundColor: role.event_status === 'ongoing' ? '#22c55e20' : '#6366f120' }
+                                                ]}>
+                                                    <ThemedText style={[
+                                                        styles.statusText,
+                                                        { color: role.event_status === 'ongoing' ? '#22c55e' : '#6366f1' }
+                                                    ]}>
+                                                        {role.event_status === 'ongoing' ? '🔴 Live' : '📅 Upcoming'}
+                                                    </ThemedText>
+                                                </View>
+                                            </View>
+                                        </View>
+                                        <ChevronRight size={20} color="#757575" />
+                                    </Pressable>
+                                );
+                            })}
+                        </View>
+                    </Animated.View>
+                )}
 
                 {/* Notifications */}
                 <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
@@ -624,5 +752,76 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: "600",
         color: "#ef4444",
+    },
+    // Staff Roles Section
+    pendingInvitesBanner: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 16,
+        backgroundColor: "rgba(251, 191, 36, 0.1)",
+        borderBottomWidth: 1,
+        borderBottomColor: "#1E1E1E",
+    },
+    pendingInviteIcon: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: "rgba(251, 191, 36, 0.2)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    pendingInviteInfo: {
+        flex: 1,
+        marginLeft: 12,
+    },
+    pendingInviteTitle: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#fbbf24",
+    },
+    pendingInviteSubtitle: {
+        fontSize: 13,
+        color: "#9ca3af",
+        marginTop: 2,
+    },
+    roleCard: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 16,
+    },
+    roleIconContainer: {
+        width: 40,
+        height: 40,
+        borderRadius: 10,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    roleInfo: {
+        flex: 1,
+        marginLeft: 12,
+    },
+    roleEventTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    roleDetails: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginTop: 4,
+    },
+    roleName: {
+        fontSize: 13,
+        fontWeight: "600",
+    },
+    statusBadge: {
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 6,
+    },
+    statusText: {
+        fontSize: 11,
+        fontWeight: "600",
     },
 });

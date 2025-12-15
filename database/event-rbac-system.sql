@@ -351,6 +351,24 @@ BEGIN
             )::jsonb,
             false
         );
+        
+        -- Queue push notification to chairman
+        BEGIN
+            PERFORM public.queue_notification(
+                v_invite.invited_by,
+                CASE WHEN p_accept THEN '✅ Invitation Accepted' ELSE '❌ Invitation Declined' END,
+                (SELECT full_name FROM public.profiles WHERE id = v_user_id) ||
+                CASE WHEN p_accept THEN ' is now ' || v_invite.role || ' for "' || v_event.title || '"' 
+                     ELSE ' declined to join "' || v_event.title || '"' END,
+                'staff_response',
+                json_build_object('event_id', p_event_id, 'user_id', v_user_id, 'accepted', p_accept)::jsonb,
+                p_event_id,
+                'event'
+            );
+        EXCEPTION WHEN OTHERS THEN
+            -- Silently ignore if queue_notification doesn't exist
+            NULL;
+        END;
     END IF;
     
     RETURN json_build_object(
