@@ -17,24 +17,43 @@ ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS is_event_host BOOLEAN DEFAU
 ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS host_verified_at TIMESTAMP WITH TIME ZONE;
 
 -- =====================================================
--- PART 1: DROP ALL EXISTING FUNCTIONS FIRST
+-- PART 1: DROP ALL POLICIES FIRST (before functions!)
 -- =====================================================
 
-DROP FUNCTION IF EXISTS public.is_event_staff(UUID, UUID);
-DROP FUNCTION IF EXISTS public.is_event_organizer(UUID);
-DROP FUNCTION IF EXISTS public.is_event_organizer();
-DROP FUNCTION IF EXISTS public.get_user_event_role(UUID, UUID);
-DROP FUNCTION IF EXISTS public.compute_event_status(TIMESTAMP WITH TIME ZONE, TIMESTAMP WITH TIME ZONE, BOOLEAN);
-DROP FUNCTION IF EXISTS public.update_event_status_trigger();
-DROP FUNCTION IF EXISTS public.register_for_event(UUID, TEXT);
-DROP FUNCTION IF EXISTS public.apply_to_event(UUID, TEXT, JSONB);
-DROP FUNCTION IF EXISTS public.get_my_tickets();
-DROP FUNCTION IF EXISTS public.check_registration_status(UUID);
-DROP FUNCTION IF EXISTS public.scan_ticket_qr(UUID, TEXT, TEXT);
-DROP FUNCTION IF EXISTS public.scan_event_qr(UUID, TEXT, TEXT);
+DO $$
+DECLARE
+    pol RECORD;
+BEGIN
+    FOR pol IN SELECT policyname FROM pg_policies WHERE tablename = 'event_applications' LOOP
+        EXECUTE 'DROP POLICY IF EXISTS "' || pol.policyname || '" ON public.event_applications';
+    END LOOP;
+    FOR pol IN SELECT policyname FROM pg_policies WHERE tablename = 'event_roles' LOOP
+        EXECUTE 'DROP POLICY IF EXISTS "' || pol.policyname || '" ON public.event_roles';
+    END LOOP;
+    FOR pol IN SELECT policyname FROM pg_policies WHERE tablename = 'events' LOOP
+        EXECUTE 'DROP POLICY IF EXISTS "' || pol.policyname || '" ON public.events';
+    END LOOP;
+END $$;
 
 -- =====================================================
--- PART 2: HELPER FUNCTIONS (SECURITY DEFINER)
+-- PART 2: DROP ALL EXISTING FUNCTIONS (with CASCADE)
+-- =====================================================
+
+DROP FUNCTION IF EXISTS public.is_event_staff(UUID, UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_event_organizer(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.is_event_organizer() CASCADE;
+DROP FUNCTION IF EXISTS public.get_user_event_role(UUID, UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.compute_event_status(TIMESTAMP WITH TIME ZONE, TIMESTAMP WITH TIME ZONE, BOOLEAN) CASCADE;
+DROP FUNCTION IF EXISTS public.update_event_status_trigger() CASCADE;
+DROP FUNCTION IF EXISTS public.register_for_event(UUID, TEXT) CASCADE;
+DROP FUNCTION IF EXISTS public.apply_to_event(UUID, TEXT, JSONB) CASCADE;
+DROP FUNCTION IF EXISTS public.get_my_tickets() CASCADE;
+DROP FUNCTION IF EXISTS public.check_registration_status(UUID) CASCADE;
+DROP FUNCTION IF EXISTS public.scan_ticket_qr(UUID, TEXT, TEXT) CASCADE;
+DROP FUNCTION IF EXISTS public.scan_event_qr(UUID, TEXT, TEXT) CASCADE;
+
+-- =====================================================
+-- PART 3: HELPER FUNCTIONS (SECURITY DEFINER)
 -- =====================================================
 
 CREATE OR REPLACE FUNCTION public.is_event_staff(

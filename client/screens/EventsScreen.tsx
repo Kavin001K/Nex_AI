@@ -726,7 +726,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                 <Pressable
                     onPress={() => {
                         triggerHaptic();
-                        setFilter("registered");
+                        navigation.navigate("MyTickets");
                     }}
                     style={[styles.filterTab, filter === "registered" && styles.filterTabActive]}
                 >
