@@ -71,7 +71,7 @@ import {
 import { ThemedText } from "@/components/ThemedText";
 import ConnectionSuccessModal from "@/components/ConnectionSuccessModal";
 import { supabase } from "@/lib/supabase";
-import { useAuth } from "@/hooks/useAuth";
+import { useAuthContext } from "@/context/AuthContext";
 import NetworkService, { ConnectionStatus } from "@/lib/NetworkService";
 
 const { width } = Dimensions.get("window");
@@ -115,11 +115,14 @@ interface Connection {
 export default function ConnectionDetailScreen({ navigation, route }: { navigation: any; route: any }) {
     const { id: profileId } = route.params;
     const insets = useSafeAreaInsets();
-    const { user } = useAuth();
+    const { userId } = useAuthContext();
+    // Also keep user object if needed elsewhere, but userId is primary for checks
+    const { user } = useAuthContext();
 
     const [profile, setProfile] = useState<Profile | null>(null);
     const [connection, setConnection] = useState<Connection | null>(null);
-    const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("not_connected");
+    // Updated state to include "self"
+    const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus | "self">("not_connected");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [showMenu, setShowMenu] = useState(false);
@@ -176,28 +179,34 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
             console.log("Profile loaded:", profileData?.full_name, "| avatar_url:", profileData?.avatar_url);
             setProfile(profileData);
 
-            if (user) {
-                // Use NetworkService for smart connection status check
-                const statusResult = await NetworkService.checkConnectionStatus(user.id, profileId);
-                setConnectionStatus(statusResult.status);
-
-                // If connected, fetch connection details
-                if (statusResult.status === "connected" && statusResult.connectionId) {
-                    const { data: connectionData } = await supabase
-                        .from("connections")
-                        .select("*")
-                        .eq("id", statusResult.connectionId)
-                        .single();
-
-                    if (connectionData) {
-                        setConnection(connectionData);
-                    }
+            if (userId) {
+                // 1. CRITICAL: Check if looking at yourself
+                if (userId === profileId) {
+                    setConnectionStatus("self");
+                    // Continue to load other data if needed, or return if we only care about profile
                 } else {
-                    setConnection(null);
+                    // Use NetworkService for smart connection status check
+                    const statusResult = await NetworkService.checkConnectionStatus(userId, profileId);
+                    setConnectionStatus(statusResult.status);
+
+                    // If connected, fetch connection details
+                    if (statusResult.status === "connected" && statusResult.connectionId) {
+                        const { data: connectionData } = await supabase
+                            .from("connections")
+                            .select("*")
+                            .eq("id", statusResult.connectionId)
+                            .single();
+
+                        if (connectionData) {
+                            setConnection(connectionData);
+                        }
+                    } else {
+                        setConnection(null);
+                    }
                 }
 
                 // Fetch my profile for success modal
-                const myProfileData = await NetworkService.getUserProfile(user.id);
+                const myProfileData = await NetworkService.getUserProfile(userId);
                 if (myProfileData) {
                     setMyProfile({
                         full_name: myProfileData.full_name,
@@ -209,7 +218,7 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
                 const { data: mutuals } = await supabase
                     .from("connections")
                     .select("connected_user_id, profiles:connected_user_id(id, full_name, avatar_url)")
-                    .eq("user_id", user.id)
+                    .eq("user_id", userId)
                     .limit(5);
 
                 // Filter to find actual mutuals (for demo, just show some connections)
@@ -464,8 +473,7 @@ export default function ConnectionDetailScreen({ navigation, route }: { navigati
     }
 
     const strengthInfo = connection ? getStrengthInfo(connection.relationship_strength || 50) : null;
-    const isOwnProfile = user?.id === profileId;
-
+    const isOwnProfile = userId === profileId || connectionStatus === "self";
     return (
         <View style={styles.container}>
             <LinearGradient colors={["#0f172a", "#080818", "#050505"]} style={StyleSheet.absoluteFill} />

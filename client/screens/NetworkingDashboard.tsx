@@ -8,7 +8,10 @@ import {
     Platform,
     Image,
     RefreshControl,
+    TextInput,
 } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { HoloCard } from "@/components/HoloCard";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -45,7 +48,7 @@ import { useFocusEffect } from "@react-navigation/native";
 
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
-import { useAuth } from "@/hooks/useAuth";
+import { useAuthContext } from "@/context/AuthContext";
 import QRCode from "react-native-qrcode-svg";
 
 const { width } = Dimensions.get("window");
@@ -112,11 +115,120 @@ const QUICK_ACTIONS = [
     },
 ];
 
+// Optimized Dashboard Header
+const DashboardHeader = ({ user }: any) => {
+    return (
+        <BlurView intensity={80} tint="dark" style={dhStyles.headerContainer}>
+            {/* Top Row: Greeting & Notification */}
+            <View style={dhStyles.headerTopRow}>
+                <View>
+                    <ThemedText style={dhStyles.greetingText}>
+                        Hello, <ThemedText style={dhStyles.usernameText}>{user?.email?.split('@')[0] || "User"}</ThemedText>
+                    </ThemedText>
+                    <ThemedText style={dhStyles.subGreeting}>Welcome back to Nex</ThemedText>
+                </View>
+
+                <Pressable style={dhStyles.notificationButton}>
+                    <Ionicons name="notifications-outline" size={20} color="white" />
+                    <View style={dhStyles.notificationDot} />
+                </Pressable>
+            </View>
+
+            {/* Search Bar - "Do Anything" Fixed */}
+            <View style={dhStyles.searchContainer}>
+                <Ionicons name="search" size={18} color="rgba(255,255,255,0.5)" />
+                <TextInput
+                    style={dhStyles.searchInput}
+                    placeholder="Do anything..."
+                    placeholderTextColor="rgba(255,255,255,0.4)"
+                />
+                <View style={dhStyles.commandIcon}>
+                    <ThemedText style={dhStyles.commandText}>⌘K</ThemedText>
+                </View>
+            </View>
+        </BlurView>
+    );
+};
+
+const dhStyles = StyleSheet.create({
+    headerContainer: {
+        paddingTop: 60, // Safe area
+        paddingHorizontal: 20,
+        paddingBottom: 20,
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(255,255,255,0.05)',
+    },
+    headerTopRow: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 16,
+    },
+    greetingText: {
+        fontSize: 16, // Reduced from 24
+        color: 'rgba(255,255,255,0.8)',
+    },
+    usernameText: {
+        fontWeight: 'bold',
+        color: '#fff',
+    },
+    subGreeting: {
+        fontSize: 12,
+        color: 'rgba(255,255,255,0.5)',
+    },
+    notificationButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    notificationDot: {
+        position: 'absolute',
+        top: 10,
+        right: 10,
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: '#FF3B30',
+    },
+    // The "Do Anything" Bar Optimization
+    searchContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        backgroundColor: 'rgba(0,0,0,0.3)', // Darker for contrast
+        borderRadius: 12,
+        paddingHorizontal: 12,
+        height: 44, // Standard touch height, not too big
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.1)',
+    },
+    searchInput: {
+        flex: 1,
+        marginLeft: 10,
+        color: 'white',
+        fontSize: 14, // Reduced size to look cleaner
+        fontWeight: '500',
+    },
+    commandIcon: {
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        paddingHorizontal: 6,
+        paddingVertical: 3,
+        borderRadius: 4,
+    },
+    commandText: {
+        fontSize: 10,
+        color: 'rgba(255,255,255,0.5)',
+        fontWeight: 'bold',
+    }
+});
+
 export default function NetworkingDashboard({
     navigation,
 }: DashboardScreenProps) {
     const insets = useSafeAreaInsets();
-    const { user } = useAuth();
+    const { user } = useAuthContext();
     const [profile, setProfile] = useState<Profile | null>(null);
     const [recentConnections, setRecentConnections] = useState<Connection[]>([]);
     const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -379,7 +491,7 @@ export default function NetworkingDashboard({
 
     // Flippable Business Card
     const renderBusinessCard = () => (
-        <Animated.View entering={FadeInDown.delay(200)} style={styles.businessCardContainer}>
+        <HoloCard>
             <Pressable onPress={flipCard} style={styles.cardPressable}>
                 {/* Front Side */}
                 <Animated.View style={[styles.cardFace, frontCardStyle]}>
@@ -510,7 +622,7 @@ export default function NetworkingDashboard({
                     </LinearGradient>
                 </Animated.View>
             </Pressable>
-        </Animated.View>
+        </HoloCard>
     );
 
     const renderQuickActions = () => {
@@ -736,31 +848,7 @@ export default function NetworkingDashboard({
             />
 
             {/* Header */}
-            <Animated.View
-                entering={FadeIn}
-                style={[styles.header, { paddingTop: insets.top + 12 }]}
-            >
-                <View style={styles.headerLeft}>
-                    <ThemedText style={styles.greeting}>{getGreeting()},</ThemedText>
-                    <ThemedText style={styles.userName}>{getFirstName()}</ThemedText>
-                    <ThemedText style={styles.subGreeting}>
-                        Ready to expand your network?
-                    </ThemedText>
-                </View>
-                <Pressable
-                    style={styles.notificationButton}
-                    onPress={() => navigation.navigate("Notifications")}
-                >
-                    <Bell size={22} color="#FFFFFF" />
-                    {unreadNotifications > 0 && (
-                        <View style={styles.notificationBadge}>
-                            <ThemedText style={styles.notificationBadgeText}>
-                                {unreadNotifications > 9 ? "9+" : unreadNotifications}
-                            </ThemedText>
-                        </View>
-                    )}
-                </Pressable>
-            </Animated.View>
+            <DashboardHeader user={user} />
 
             <ScrollView
                 style={styles.scrollView}

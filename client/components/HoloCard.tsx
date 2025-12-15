@@ -1,56 +1,27 @@
-/**
- * HoloCard.tsx - Gyroscopic 3D Card Effect
- * 
- * A premium card component that tilts based on device orientation (gyroscope),
- * creating a holographic/parallax effect. Perfect for profile cards.
- */
-
 import React from 'react';
-import { StyleSheet, Dimensions, View, Platform } from 'react-native';
+import { StyleSheet, View, Dimensions } from 'react-native';
 import Animated, {
-    useSharedValue,
     useAnimatedStyle,
     useAnimatedSensor,
     SensorType,
     withSpring,
     interpolate,
-    Extrapolation,
+    Extrapolation
 } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
-import { BlurView } from 'expo-blur';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width } = Dimensions.get('window');
 
-interface HoloCardProps {
-    children: React.ReactNode;
-    width?: number;
-    height?: number;
-    borderRadius?: number;
-    glowColor?: string;
-    intensity?: number;
-}
+export const HoloCard = ({ children }: { children: React.ReactNode }) => {
+    // 1. Activate Gyroscope
+    const sensor = useAnimatedSensor(SensorType.GYROSCOPE);
 
-export const HoloCard: React.FC<HoloCardProps> = ({
-    children,
-    width = SCREEN_WIDTH * 0.9,
-    height = 220,
-    borderRadius = 24,
-    glowColor = '#6366f1',
-    intensity = 40,
-}) => {
-    // Gyroscope sensor for parallax effect
-    const sensor = useAnimatedSensor(SensorType.GYROSCOPE, {
-        interval: 20, // 50Hz update rate
-    });
-
-    const cardStyle = useAnimatedStyle(() => {
+    const animatedStyle = useAnimatedStyle(() => {
         const { x, y } = sensor.sensor.value;
 
-        // Convert gyro data to rotation degrees (clamped)
-        // x axis tilt -> rotateY
-        // y axis tilt -> rotateX
-        const rotateX = interpolate(y, [-2, 2], [10, -10], Extrapolation.CLAMP);
-        const rotateY = interpolate(x, [-2, 2], [-10, 10], Extrapolation.CLAMP);
+        // 2. Map rotation to tilt (Limited to 10 degrees for subtlety)
+        const rotateX = interpolate(y, [-1, 1], [10, -10], Extrapolation.CLAMP);
+        const rotateY = interpolate(x, [-1, 1], [-10, 10], Extrapolation.CLAMP);
 
         return {
             transform: [
@@ -61,98 +32,40 @@ export const HoloCard: React.FC<HoloCardProps> = ({
         };
     });
 
-    const shineStyle = useAnimatedStyle(() => {
-        const { x, y } = sensor.sensor.value;
-        // Move shine based on tilt
-        const translateX = interpolate(x, [-2, 2], [-100, 100], Extrapolation.CLAMP);
-        const translateY = interpolate(y, [-2, 2], [-100, 100], Extrapolation.CLAMP);
-
-        return {
-            transform: [{ translateX }, { translateY }],
-            opacity: interpolate(Math.abs(x) + Math.abs(y), [0, 3], [0, 0.5], Extrapolation.CLAMP),
-        };
-    });
-
     return (
-        <Animated.View style={[styles.container, cardStyle, { width, height, borderRadius }]}>
-            {/* Glow Effect */}
-            <View style={[styles.glow, { backgroundColor: glowColor, borderRadius }]} />
-
-            {/* Glass Background */}
-            {Platform.OS === 'ios' ? (
-                <BlurView intensity={intensity} tint="dark" style={[StyleSheet.absoluteFill, { borderRadius }]}>
-                    <LinearGradient
-                        colors={['rgba(255,255,255,0.12)', 'rgba(255,255,255,0.04)']}
-                        style={StyleSheet.absoluteFill}
-                    />
-                </BlurView>
-            ) : (
-                <View style={[StyleSheet.absoluteFill, styles.androidGlass, { borderRadius }]}>
-                    <LinearGradient
-                        colors={['rgba(255,255,255,0.12)', 'rgba(255,255,255,0.04)']}
-                        style={StyleSheet.absoluteFill}
-                    />
-                </View>
-            )}
-
-            {/* Content */}
-            <View style={styles.content}>
+        <Animated.View style={[styles.cardContainer, animatedStyle]}>
+            {/* 3. Glassmorphism Background */}
+            <LinearGradient
+                colors={['rgba(255,255,255,0.1)', 'rgba(255,255,255,0.05)']}
+                style={styles.gradient}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+            >
+                <View style={styles.innerBorder} />
                 {children}
-            </View>
-
-            {/* Shine Overlay */}
-            <Animated.View style={[styles.shine, shineStyle]} pointerEvents="none">
-                <LinearGradient
-                    colors={['transparent', 'rgba(255,255,255,0.4)', 'transparent']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={StyleSheet.absoluteFill}
-                />
-            </Animated.View>
-
-            {/* Border */}
-            <View style={[styles.border, { borderRadius }]} pointerEvents="none" />
+            </LinearGradient>
         </Animated.View>
     );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        overflow: 'hidden',
-        position: 'relative',
+    cardContainer: {
+        width: width * 0.9,
+        height: 220,
+        borderRadius: 24,
+        marginVertical: 20,
+        alignSelf: 'center',
     },
-    glow: {
-        position: 'absolute',
-        top: -4,
-        left: -4,
-        right: -4,
-        bottom: -4,
-        opacity: 0.4,
-        shadowColor: '#6366f1',
-        shadowOffset: { width: 0, height: 0 },
-        shadowOpacity: 0.8,
-        shadowRadius: 20,
-        elevation: 10,
-    },
-    androidGlass: {
-        backgroundColor: 'rgba(20, 20, 35, 0.9)',
-    },
-    content: {
+    gradient: {
         flex: 1,
-        zIndex: 1,
+        borderRadius: 24,
+        padding: 1, // For border effect
+        overflow: 'hidden',
     },
-    shine: {
+    innerBorder: {
         ...StyleSheet.absoluteFillObject,
-        width: '150%',
-        height: '150%',
-        left: '-25%',
-        top: '-25%',
-    },
-    border: {
-        ...StyleSheet.absoluteFillObject,
+        borderRadius: 24,
         borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.15)',
-    },
+        borderColor: 'rgba(255,255,255,0.2)',
+    }
 });
-
-export default HoloCard;
