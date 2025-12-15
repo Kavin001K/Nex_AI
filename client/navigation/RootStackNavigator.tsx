@@ -2,10 +2,11 @@ import React, { useState, useEffect, useCallback } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
 import { useAuth } from "@/hooks/useAuth";
-import { ActivityIndicator, View, StyleSheet } from "react-native";
+import { ActivityIndicator, View, StyleSheet, Animated, Easing } from "react-native";
 import { Colors } from "@/constants/theme";
 import { profileService } from "@/lib/ProfileService";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { LinearGradient } from "expo-linear-gradient";
 
 // Screens
 import AuthScreen from "@/screens/AuthScreen";
@@ -82,11 +83,79 @@ export type RootStackParamList = {
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-// Placeholder screen for screens not yet implemented
-function PlaceholderScreen({ navigation }: any) {
+// Skeleton Loading Screen - Premium shimmer effect
+function SkeletonScreen() {
+  const shimmerAnim = React.useRef(new Animated.Value(0)).current;
+
+  React.useEffect(() => {
+    const shimmer = Animated.loop(
+      Animated.timing(shimmerAnim, {
+        toValue: 1,
+        duration: 1500,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    shimmer.start();
+    return () => shimmer.stop();
+  }, []);
+
+  const translateX = shimmerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-200, 200],
+  });
+
+  const SkeletonBox = ({ width, height, style }: any) => (
+    <View style={[styles.skeletonBox, { width, height }, style]}>
+      <Animated.View
+        style={[
+          styles.shimmer,
+          { transform: [{ translateX }] },
+        ]}
+      >
+        <LinearGradient
+          colors={['transparent', 'rgba(255,255,255,0.1)', 'transparent']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </View>
+  );
+
   return (
-    <View style={styles.placeholderContainer}>
-      <ActivityIndicator size="large" color={Colors.dark.accent} />
+    <View style={styles.skeletonContainer}>
+      <LinearGradient
+        colors={["#0f172a", "#050505", "#050505"]}
+        style={StyleSheet.absoluteFill}
+      />
+      {/* Header skeleton */}
+      <View style={styles.skeletonHeader}>
+        <SkeletonBox width={48} height={48} style={{ borderRadius: 24 }} />
+        <SkeletonBox width={150} height={24} style={{ borderRadius: 8 }} />
+        <SkeletonBox width={48} height={48} style={{ borderRadius: 24 }} />
+      </View>
+      {/* Profile card skeleton */}
+      <View style={styles.skeletonCard}>
+        <SkeletonBox width={80} height={80} style={{ borderRadius: 40, alignSelf: 'center' }} />
+        <SkeletonBox width="60%" height={20} style={{ borderRadius: 6, alignSelf: 'center', marginTop: 16 }} />
+        <SkeletonBox width="40%" height={16} style={{ borderRadius: 6, alignSelf: 'center', marginTop: 8 }} />
+      </View>
+      {/* Action buttons skeleton */}
+      <View style={styles.skeletonActions}>
+        <SkeletonBox width="45%" height={50} style={{ borderRadius: 12 }} />
+        <SkeletonBox width="45%" height={50} style={{ borderRadius: 12 }} />
+      </View>
+      {/* List items skeleton */}
+      {[1, 2, 3].map((i) => (
+        <View key={i} style={styles.skeletonListItem}>
+          <SkeletonBox width={50} height={50} style={{ borderRadius: 25 }} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <SkeletonBox width="70%" height={16} style={{ borderRadius: 6 }} />
+            <SkeletonBox width="50%" height={12} style={{ borderRadius: 6, marginTop: 8 }} />
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -198,14 +267,10 @@ function AuthenticatedNavigator() {
     setShouldShowTour(false);
   }, []);
 
-  // Show loading while checking profile status
+  // Show skeleton loading while checking profile status
   // IMPORTANT: Also wait for shouldShowSetup to be determined (not null)
   if (isLoading || shouldShowSetup === null) {
-    return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={Colors.dark.accent} />
-      </View>
-    );
+    return <SkeletonScreen />;
   }
 
   // Determine initial route:
@@ -235,6 +300,8 @@ function AuthenticatedNavigator() {
         options={{
           headerShown: false,
           gestureEnabled: false,
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
         }}
       />
       <Stack.Screen
@@ -258,7 +325,11 @@ function AuthenticatedNavigator() {
       <Stack.Screen
         name="Scanner"
         component={ScannerScreen}
-        options={{ headerShown: false }}
+        options={{
+          headerShown: false,
+          presentation: 'fullScreenModal',
+          animation: 'slide_from_bottom',
+        }}
       />
       <Stack.Screen
         name="Search"
@@ -328,7 +399,11 @@ function AuthenticatedNavigator() {
       <Stack.Screen
         name="CreateEvent"
         component={CreateEventScreen}
-        options={{ headerShown: false }}
+        options={{
+          headerShown: false,
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
+        }}
       />
       <Stack.Screen
         name="EventDetail"
@@ -338,7 +413,11 @@ function AuthenticatedNavigator() {
       <Stack.Screen
         name="EventScanner"
         component={EventScannerScreen}
-        options={{ headerShown: false }}
+        options={{
+          headerShown: false,
+          presentation: 'fullScreenModal',
+          animation: 'slide_from_bottom',
+        }}
       />
       <Stack.Screen
         name="EventAttendees"
@@ -459,6 +538,46 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     backgroundColor: Colors.dark.backgroundRoot,
+  },
+  // Skeleton Screen Styles
+  skeletonContainer: {
+    flex: 1,
+    backgroundColor: "#050505",
+    paddingTop: 60,
+    paddingHorizontal: 20,
+  },
+  skeletonHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 32,
+  },
+  skeletonCard: {
+    backgroundColor: "rgba(255, 255, 255, 0.05)",
+    borderRadius: 20,
+    padding: 24,
+    marginBottom: 24,
+  },
+  skeletonActions: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: 24,
+  },
+  skeletonListItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.03)",
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 12,
+  },
+  skeletonBox: {
+    backgroundColor: "rgba(255, 255, 255, 0.08)",
+    overflow: "hidden",
+  },
+  shimmer: {
+    width: 200,
+    height: "100%",
   },
 });
 

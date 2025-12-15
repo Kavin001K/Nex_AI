@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
     StyleSheet,
     View,
@@ -19,6 +19,7 @@ import Animated, {
     FadeInDown,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
 import {
     ArrowLeft,
     Camera,
@@ -68,7 +69,26 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     const [connectedProfile, setConnectedProfile] = useState<ConnectedProfile | null>(null);
     const [myProfile, setMyProfile] = useState<ConnectedProfile | null>(null);
 
+    // Battery optimization: pause camera when screen is not focused
+    const [isCameraActive, setIsCameraActive] = useState(true);
+
     const scanLinePosition = useSharedValue(0);
+
+    // Battery Optimization: Pause camera when screen loses focus
+    useFocusEffect(
+        useCallback(() => {
+            // Screen is focused - activate camera
+            setIsCameraActive(true);
+            console.log("[Scanner] Camera activated - screen focused");
+
+            return () => {
+                // Screen is unfocused - deactivate camera to save battery
+                setIsCameraActive(false);
+                setFlashOn(false); // Turn off flash when leaving
+                console.log("[Scanner] Camera deactivated - screen unfocused");
+            };
+        }, [])
+    );
 
     useEffect(() => {
         // Animate scan line
@@ -324,16 +344,18 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
 
     return (
         <View style={styles.container}>
-            {/* Camera View */}
-            <CameraView
-                style={StyleSheet.absoluteFill}
-                facing="back"
-                enableTorch={flashOn}
-                barcodeScannerSettings={{
-                    barcodeTypes: ["qr"],
-                }}
-                onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
-            />
+            {/* Camera View - Only active when screen is focused (battery optimization) */}
+            {isCameraActive && (
+                <CameraView
+                    style={StyleSheet.absoluteFill}
+                    facing="back"
+                    enableTorch={flashOn}
+                    barcodeScannerSettings={{
+                        barcodeTypes: ["qr"],
+                    }}
+                    onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
+                />
+            )}
 
             {/* Overlay */}
             <View style={styles.overlay}>
