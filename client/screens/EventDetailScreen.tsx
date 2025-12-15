@@ -314,15 +314,12 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                     });
                 }
 
-                // Get my role
-                const { data: roleData } = await supabase
-                    .from("event_roles")
-                    .select("role")
-                    .eq("event_id", eventId)
-                    .eq("user_id", user.id)
-                    .single();
+                // Get my role using RBAC system
+                const { data: roleData } = await supabase.rpc('get_user_event_role', {
+                    p_event_id: eventId
+                });
 
-                if (roleData) {
+                if (roleData?.success && roleData.role) {
                     setMyRole(roleData.role);
                 } else if (eventData.organizer_id === user.id) {
                     setMyRole("chairman");
@@ -1043,21 +1040,29 @@ export default function EventDetailScreen({ navigation, route }: { navigation: a
                                         myRole === "coordinator" ? "🎯 Coordinator" :
                                             myRole === "organizer" ? "📋 Organizer" : "🙋 Volunteer"}
                                 </ThemedText>
-                                <ThemedText style={styles.freeText}>{stats?.registered || 0} registered</ThemedText>
+                                <ThemedText style={styles.freeText}>
+                                    {myRole === "chairman" || myRole === "coordinator"
+                                        ? "Tap to manage your event"
+                                        : `${stats?.registered || 0} registered`}
+                                </ThemedText>
                             </View>
                             <Pressable
                                 onPress={() => {
                                     triggerHaptic();
-                                    navigation.navigate("EventManagement", { eventId: event.id, role: myRole });
+                                    navigation.navigate("EventRoleDashboard", { eventId: event.id });
                                 }}
                                 style={styles.manageButton}
                             >
                                 <LinearGradient
-                                    colors={["#f59e0b", "#d97706"]}
+                                    colors={myRole === "chairman" ? ["#fbbf24", "#f59e0b"] :
+                                        myRole === "coordinator" ? ["#f59e0b", "#d97706"] :
+                                            ["#22c55e", "#16a34a"]}
                                     style={styles.registerButtonGradient}
                                 >
                                     <Settings size={20} color="#FFFFFF" />
-                                    <ThemedText style={styles.registerButtonText}>Manage</ThemedText>
+                                    <ThemedText style={styles.registerButtonText}>
+                                        {myRole === "chairman" || myRole === "coordinator" ? "Manage" : "Check-In"}
+                                    </ThemedText>
                                 </LinearGradient>
                             </Pressable>
                         </View>

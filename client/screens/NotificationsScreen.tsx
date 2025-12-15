@@ -28,6 +28,8 @@ import {
     Trash2,
     UserPlus,
     Sparkles,
+    Crown,
+    ChevronRight,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -58,11 +60,13 @@ export default function NotificationsScreen({
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
     const [notifications, setNotifications] = useState<Notification[]>([]);
+    const [pendingStaffInvites, setPendingStaffInvites] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
     useEffect(() => {
         fetchNotifications();
+        fetchPendingStaffInvites();
     }, [user]);
 
     const fetchNotifications = async () => {
@@ -83,6 +87,18 @@ export default function NotificationsScreen({
         } finally {
             setIsLoading(false);
             setIsRefreshing(false);
+        }
+    };
+
+    const fetchPendingStaffInvites = async () => {
+        if (!user) return;
+        try {
+            const { data } = await supabase.rpc('get_pending_staff_invites');
+            if (data?.success && data.invites) {
+                setPendingStaffInvites(data.invites.length);
+            }
+        } catch (e) {
+            console.log("Error fetching staff invites:", e);
         }
     };
 
@@ -140,6 +156,9 @@ export default function NotificationsScreen({
             case "event_invite":
             case "event_reminder":
                 return <Calendar size={20} color="#f59e0b" />;
+            case "staff_invite":
+            case "staff_response":
+                return <Crown size={20} color="#fbbf24" />;
             case "system":
                 return <Sparkles size={20} color="#06b6d4" />;
             default:
@@ -169,10 +188,16 @@ export default function NotificationsScreen({
         if (notification.type === "system" || notification.title.includes("Welcome")) {
             // Welcome notification - show app tour
             navigation.navigate("AppTour");
+        } else if (notification.type === "staff_invite") {
+            // Staff invite - go to invitations screen
+            navigation.navigate("StaffInvitations");
+        } else if (notification.type === "staff_response" && notification.related_event_id) {
+            // Staff response - go to event dashboard
+            navigation.navigate("EventRoleDashboard", { eventId: notification.related_event_id });
         } else if (notification.related_user_id) {
             navigation.navigate("ConnectionDetail", { id: notification.related_user_id });
         } else if (notification.related_event_id) {
-            navigation.navigate("Events");
+            navigation.navigate("EventDetail", { eventId: notification.related_event_id });
         }
     };
 
@@ -269,6 +294,32 @@ export default function NotificationsScreen({
                     <ThemedText style={styles.unreadText}>
                         {unreadCount} unread notification{unreadCount > 1 ? "s" : ""}
                     </ThemedText>
+                </Animated.View>
+            )}
+
+            {/* Staff Invites Banner */}
+            {pendingStaffInvites > 0 && (
+                <Animated.View entering={FadeInDown.delay(150)}>
+                    <Pressable
+                        style={styles.staffInviteBanner}
+                        onPress={() => {
+                            triggerHaptic();
+                            navigation.navigate("StaffInvitations");
+                        }}
+                    >
+                        <View style={styles.staffInviteIcon}>
+                            <Crown size={20} color="#fbbf24" />
+                        </View>
+                        <View style={styles.staffInviteContent}>
+                            <ThemedText style={styles.staffInviteTitle}>
+                                Staff Invitations
+                            </ThemedText>
+                            <ThemedText style={styles.staffInviteText}>
+                                {pendingStaffInvites} pending {pendingStaffInvites === 1 ? 'invite' : 'invites'}
+                            </ThemedText>
+                        </View>
+                        <ChevronRight size={20} color="#fbbf24" />
+                    </Pressable>
                 </Animated.View>
             )}
 
@@ -433,5 +484,38 @@ const styles = StyleSheet.create({
         color: "#757575",
         marginTop: 8,
         textAlign: "center",
+    },
+    staffInviteBanner: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "rgba(251, 191, 36, 0.1)",
+        marginHorizontal: 16,
+        marginBottom: 16,
+        padding: 16,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: "rgba(251, 191, 36, 0.3)",
+    },
+    staffInviteIcon: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: "rgba(251, 191, 36, 0.2)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    staffInviteContent: {
+        flex: 1,
+        marginLeft: 12,
+    },
+    staffInviteTitle: {
+        fontSize: 16,
+        fontWeight: "700",
+        color: "#fbbf24",
+    },
+    staffInviteText: {
+        fontSize: 13,
+        color: "#9ca3af",
+        marginTop: 2,
     },
 });
