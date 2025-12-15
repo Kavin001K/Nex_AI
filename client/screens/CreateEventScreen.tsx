@@ -94,10 +94,7 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
     const eventData = route?.params?.eventData;
 
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const [showStartDate, setShowStartDate] = useState(false);
-    const [showStartTime, setShowStartTime] = useState(false);
-    const [showEndDate, setShowEndDate] = useState(false);
-    const [showEndTime, setShowEndTime] = useState(false);
+    const [activePicker, setActivePicker] = useState<'startDate' | 'startTime' | 'endDate' | 'endTime' | null>(null);
     const [currentStep, setCurrentStep] = useState(1);
     const [galleryImages, setGalleryImages] = useState<GalleryImage[]>([]);
 
@@ -522,141 +519,219 @@ export default function CreateEventScreen({ navigation, route }: { navigation: a
         </Animated.View>
     );
 
-    const renderStep2 = () => (
-        <Animated.View entering={FadeInDown}>
-            <ThemedText style={styles.stepTitle}>Date & Time</ThemedText>
+    const renderStep2 = () => {
+        const togglePicker = (picker: 'startDate' | 'startTime' | 'endDate' | 'endTime') => {
+            triggerHaptic();
+            setActivePicker(current => current === picker ? null : picker);
+        };
 
-            {/* Event Type */}
-            <View style={styles.inputGroup}>
-                <ThemedText style={styles.label}>Event Type</ThemedText>
-                <View style={styles.eventTypeRow}>
-                    {[
-                        { key: "in_person", label: "In Person", icon: Building2 },
-                        { key: "virtual", label: "Virtual", icon: Video },
-                        { key: "hybrid", label: "Hybrid", icon: Globe },
-                    ].map((type) => (
+        const handleDateChange = (field: 'start_date' | 'end_date', date: Date | undefined) => {
+            if (date) {
+                updateField(field, date);
+            }
+            // Don't close the picker - let user keep adjusting
+        };
+
+        const closePicker = () => {
+            setActivePicker(null);
+        };
+
+        return (
+            <Animated.View entering={FadeInDown}>
+                <ThemedText style={styles.stepTitle}>Date & Time</ThemedText>
+
+                {/* Event Type */}
+                <View style={styles.inputGroup}>
+                    <ThemedText style={styles.label}>Event Type</ThemedText>
+                    <View style={styles.eventTypeRow}>
+                        {[
+                            { key: "in_person", label: "In Person", icon: Building2 },
+                            { key: "virtual", label: "Virtual", icon: Video },
+                            { key: "hybrid", label: "Hybrid", icon: Globe },
+                        ].map((type) => (
+                            <Pressable
+                                key={type.key}
+                                onPress={() => { triggerHaptic(); updateField("event_type", type.key); closePicker(); }}
+                                style={[
+                                    styles.eventTypeButton,
+                                    formData.event_type === type.key && styles.eventTypeButtonActive,
+                                ]}
+                            >
+                                <type.icon
+                                    size={18}
+                                    color={formData.event_type === type.key ? "#FFFFFF" : "#9ca3af"}
+                                />
+                                <ThemedText
+                                    style={[
+                                        styles.eventTypeText,
+                                        formData.event_type === type.key && styles.eventTypeTextActive,
+                                    ]}
+                                >
+                                    {type.label}
+                                </ThemedText>
+                            </Pressable>
+                        ))}
+                    </View>
+                </View>
+
+                {/* Start Date/Time */}
+                <View style={styles.inputGroup}>
+                    <ThemedText style={styles.label}>Starts</ThemedText>
+                    <View style={styles.dateTimeRow}>
                         <Pressable
-                            key={type.key}
-                            onPress={() => { triggerHaptic(); updateField("event_type", type.key); }}
                             style={[
-                                styles.eventTypeOption,
-                                formData.event_type === type.key && styles.eventTypeActive,
+                                styles.dateButton,
+                                activePicker === 'startDate' && styles.dateButtonActive,
                             ]}
+                            onPress={() => togglePicker('startDate')}
                         >
-                            <type.icon
-                                size={20}
-                                color={formData.event_type === type.key ? "#FFFFFF" : "#6b7280"}
-                            />
+                            <Calendar size={18} color={activePicker === 'startDate' ? "#FFFFFF" : "#6366f1"} />
                             <ThemedText style={[
-                                styles.eventTypeText,
-                                formData.event_type === type.key && styles.eventTypeTextActive,
+                                styles.dateButtonText,
+                                activePicker === 'startDate' && styles.dateButtonTextActive,
                             ]}>
-                                {type.label}
+                                {formatDate(formData.start_date)}
                             </ThemedText>
                         </Pressable>
-                    ))}
+                        <Pressable
+                            style={[
+                                styles.timeButton,
+                                activePicker === 'startTime' && styles.timeButtonActive,
+                            ]}
+                            onPress={() => togglePicker('startTime')}
+                        >
+                            <Clock size={18} color={activePicker === 'startTime' ? "#FFFFFF" : "#a855f7"} />
+                            <ThemedText style={[
+                                styles.dateButtonText,
+                                activePicker === 'startTime' && styles.dateButtonTextActive,
+                            ]}>
+                                {formatTime(formData.start_date)}
+                            </ThemedText>
+                        </Pressable>
+                    </View>
                 </View>
-            </View>
 
-            {/* Start Date/Time */}
-            <View style={styles.inputGroup}>
-                <ThemedText style={styles.label}>Starts</ThemedText>
-                <View style={styles.dateTimeRow}>
-                    <Pressable
-                        style={styles.dateButton}
-                        onPress={() => setShowStartDate(true)}
-                    >
-                        <Calendar size={18} color="#6366f1" />
-                        <ThemedText style={styles.dateButtonText}>
-                            {formatDate(formData.start_date)}
-                        </ThemedText>
-                    </Pressable>
-                    <Pressable
-                        style={styles.timeButton}
-                        onPress={() => setShowStartTime(true)}
-                    >
-                        <Clock size={18} color="#a855f7" />
-                        <ThemedText style={styles.dateButtonText}>
-                            {formatTime(formData.start_date)}
-                        </ThemedText>
-                    </Pressable>
+                {/* Start Date Picker - Inline Expanded */}
+                {activePicker === 'startDate' && (
+                    <Animated.View entering={FadeInDown.duration(200)} style={styles.pickerContainer}>
+                        <View style={styles.pickerHeader}>
+                            <ThemedText style={styles.pickerTitle}>Select Start Date</ThemedText>
+                            <Pressable onPress={closePicker} style={styles.pickerDoneButton}>
+                                <ThemedText style={styles.pickerDoneText}>Done</ThemedText>
+                            </Pressable>
+                        </View>
+                        <DateTimePicker
+                            value={formData.start_date}
+                            mode="date"
+                            display="spinner"
+                            onChange={(e, date) => handleDateChange("start_date", date)}
+                            minimumDate={new Date()}
+                            themeVariant="dark"
+                            style={styles.inlinePicker}
+                        />
+                    </Animated.View>
+                )}
+
+                {/* Start Time Picker - Inline Expanded */}
+                {activePicker === 'startTime' && (
+                    <Animated.View entering={FadeInDown.duration(200)} style={styles.pickerContainer}>
+                        <View style={styles.pickerHeader}>
+                            <ThemedText style={styles.pickerTitle}>Select Start Time</ThemedText>
+                            <Pressable onPress={closePicker} style={styles.pickerDoneButton}>
+                                <ThemedText style={styles.pickerDoneText}>Done</ThemedText>
+                            </Pressable>
+                        </View>
+                        <DateTimePicker
+                            value={formData.start_date}
+                            mode="time"
+                            display="spinner"
+                            onChange={(e, date) => handleDateChange("start_date", date)}
+                            themeVariant="dark"
+                            style={styles.inlinePicker}
+                        />
+                    </Animated.View>
+                )}
+
+                {/* End Date/Time */}
+                <View style={styles.inputGroup}>
+                    <ThemedText style={styles.label}>Ends</ThemedText>
+                    <View style={styles.dateTimeRow}>
+                        <Pressable
+                            style={[
+                                styles.dateButton,
+                                activePicker === 'endDate' && styles.dateButtonActive,
+                            ]}
+                            onPress={() => togglePicker('endDate')}
+                        >
+                            <Calendar size={18} color={activePicker === 'endDate' ? "#FFFFFF" : "#6366f1"} />
+                            <ThemedText style={[
+                                styles.dateButtonText,
+                                activePicker === 'endDate' && styles.dateButtonTextActive,
+                            ]}>
+                                {formatDate(formData.end_date)}
+                            </ThemedText>
+                        </Pressable>
+                        <Pressable
+                            style={[
+                                styles.timeButton,
+                                activePicker === 'endTime' && styles.timeButtonActive,
+                            ]}
+                            onPress={() => togglePicker('endTime')}
+                        >
+                            <Clock size={18} color={activePicker === 'endTime' ? "#FFFFFF" : "#a855f7"} />
+                            <ThemedText style={[
+                                styles.dateButtonText,
+                                activePicker === 'endTime' && styles.dateButtonTextActive,
+                            ]}>
+                                {formatTime(formData.end_date)}
+                            </ThemedText>
+                        </Pressable>
+                    </View>
                 </View>
-            </View>
 
-            {/* End Date/Time */}
-            <View style={styles.inputGroup}>
-                <ThemedText style={styles.label}>Ends</ThemedText>
-                <View style={styles.dateTimeRow}>
-                    <Pressable
-                        style={styles.dateButton}
-                        onPress={() => setShowEndDate(true)}
-                    >
-                        <Calendar size={18} color="#6366f1" />
-                        <ThemedText style={styles.dateButtonText}>
-                            {formatDate(formData.end_date)}
-                        </ThemedText>
-                    </Pressable>
-                    <Pressable
-                        style={styles.timeButton}
-                        onPress={() => setShowEndTime(true)}
-                    >
-                        <Clock size={18} color="#a855f7" />
-                        <ThemedText style={styles.dateButtonText}>
-                            {formatTime(formData.end_date)}
-                        </ThemedText>
-                    </Pressable>
-                </View>
-            </View>
+                {/* End Date Picker - Inline Expanded */}
+                {activePicker === 'endDate' && (
+                    <Animated.View entering={FadeInDown.duration(200)} style={styles.pickerContainer}>
+                        <View style={styles.pickerHeader}>
+                            <ThemedText style={styles.pickerTitle}>Select End Date</ThemedText>
+                            <Pressable onPress={closePicker} style={styles.pickerDoneButton}>
+                                <ThemedText style={styles.pickerDoneText}>Done</ThemedText>
+                            </Pressable>
+                        </View>
+                        <DateTimePicker
+                            value={formData.end_date}
+                            mode="date"
+                            display="spinner"
+                            onChange={(e, date) => handleDateChange("end_date", date)}
+                            minimumDate={formData.start_date}
+                            themeVariant="dark"
+                            style={styles.inlinePicker}
+                        />
+                    </Animated.View>
+                )}
 
-            {/* Date Pickers */}
-            {showStartDate && (
-                <DateTimePicker
-                    value={formData.start_date}
-                    mode="date"
-                    display="spinner"
-                    onChange={(e, date) => {
-                        setShowStartDate(false);
-                        if (date) updateField("start_date", date);
-                    }}
-                    minimumDate={new Date()}
-                />
-            )}
-            {showStartTime && (
-                <DateTimePicker
-                    value={formData.start_date}
-                    mode="time"
-                    display="spinner"
-                    onChange={(e, date) => {
-                        setShowStartTime(false);
-                        if (date) updateField("start_date", date);
-                    }}
-                />
-            )}
-            {showEndDate && (
-                <DateTimePicker
-                    value={formData.end_date}
-                    mode="date"
-                    display="spinner"
-                    onChange={(e, date) => {
-                        setShowEndDate(false);
-                        if (date) updateField("end_date", date);
-                    }}
-                    minimumDate={formData.start_date}
-                />
-            )}
-            {showEndTime && (
-                <DateTimePicker
-                    value={formData.end_date}
-                    mode="time"
-                    display="spinner"
-                    onChange={(e, date) => {
-                        setShowEndTime(false);
-                        if (date) updateField("end_date", date);
-                    }}
-                />
-            )}
-        </Animated.View>
-    );
+                {/* End Time Picker - Inline Expanded */}
+                {activePicker === 'endTime' && (
+                    <Animated.View entering={FadeInDown.duration(200)} style={styles.pickerContainer}>
+                        <View style={styles.pickerHeader}>
+                            <ThemedText style={styles.pickerTitle}>Select End Time</ThemedText>
+                            <Pressable onPress={closePicker} style={styles.pickerDoneButton}>
+                                <ThemedText style={styles.pickerDoneText}>Done</ThemedText>
+                            </Pressable>
+                        </View>
+                        <DateTimePicker
+                            value={formData.end_date}
+                            mode="time"
+                            display="spinner"
+                            onChange={(e, date) => handleDateChange("end_date", date)}
+                            themeVariant="dark"
+                            style={styles.inlinePicker}
+                        />
+                    </Animated.View>
+                )}
+            </Animated.View>
+        );
+    };
 
     const renderStep3 = () => (
         <Animated.View entering={FadeInDown}>
@@ -1594,5 +1669,68 @@ const styles = StyleSheet.create({
         paddingVertical: 8,
         borderBottomWidth: 1,
         borderBottomColor: "rgba(255, 255, 255, 0.05)",
+    },
+    // Date Picker Enhanced Styles
+    eventTypeButton: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderRadius: 12,
+        backgroundColor: "#1a1a2e",
+        gap: 8,
+        flex: 1,
+    },
+    eventTypeButtonActive: {
+        backgroundColor: "#6366f1",
+    },
+    dateButtonActive: {
+        backgroundColor: "#6366f1",
+        borderColor: "#6366f1",
+    },
+    dateButtonTextActive: {
+        color: "#FFFFFF",
+    },
+    timeButtonActive: {
+        backgroundColor: "#a855f7",
+        borderColor: "#a855f7",
+    },
+    pickerContainer: {
+        backgroundColor: "#1a1a2e",
+        borderRadius: 16,
+        marginVertical: 8,
+        overflow: "hidden",
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.3)",
+    },
+    pickerHeader: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        alignItems: "center",
+        paddingHorizontal: 16,
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(255, 255, 255, 0.1)",
+    },
+    pickerTitle: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    pickerDoneButton: {
+        backgroundColor: "#6366f1",
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 8,
+    },
+    pickerDoneText: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    inlinePicker: {
+        height: 200,
+        backgroundColor: "transparent",
     },
 });
