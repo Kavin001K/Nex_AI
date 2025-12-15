@@ -34,6 +34,7 @@ import {
     FileText,
     Eye,
     EyeOff,
+    Shield,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -49,6 +50,7 @@ interface EditProfileScreenProps {
 
 interface Profile {
     id: string;
+    nex_id?: string;
     full_name: string;
     headline: string;
     bio: string;
@@ -337,6 +339,21 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                 {/* Basic Info */}
                 <Animated.View entering={FadeInDown.delay(200)} style={styles.section}>
                     <ThemedText style={styles.sectionTitle}>Basic Information</ThemedText>
+
+                    <View style={styles.inputGroup}>
+                        <View style={styles.inputLabel}>
+                            <Shield size={18} color="#6366f1" />
+                            <ThemedText style={styles.inputLabelText}>NEX ID</ThemedText>
+                        </View>
+                        <TextInput
+                            style={[styles.input, { opacity: 0.7 }]}
+                            value={profile?.nex_id || user?.id || "Loading..."}
+                            editable={false}
+                            placeholder="User ID"
+                            placeholderTextColor="#6b7280"
+                        />
+                        <ThemedText style={styles.helperText}>Unique identifier for your account</ThemedText>
+                    </View>
 
                     {renderInput(
                         <User size={18} color="#6366f1" />,
@@ -718,5 +735,11 @@ const styles = StyleSheet.create({
         fontSize: 13,
         color: "#6b7280",
         marginTop: 2,
+    },
+    helperText: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 6,
+        marginLeft: 4,
     },
 });

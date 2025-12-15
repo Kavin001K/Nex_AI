@@ -309,18 +309,18 @@ export default function UserProfileScreen({ navigation, route }: any) {
                         <ThemedText style={styles.name}>{profile?.full_name}</ThemedText>
                         <ThemedText style={styles.headline}>{profile?.headline || profile?.job_title || "Digital Professional"}</ThemedText>
 
-                        {profile?.nex_id && (
-                            <Pressable
-                                onPress={() => {
-                                    Share.share({ message: profile.nex_id || "" });
-                                }}
-                                style={styles.prominentIdTag}
-                            >
-                                <Shield size={12} color="#818cf8" fill="#312e81" />
-                                <Text style={styles.prominentIdText}>{profile.nex_id}</Text>
-                                <Copy size={12} color="#94a3b8" />
-                            </Pressable>
-                        )}
+                        <Pressable
+                            onPress={() => {
+                                Share.share({ message: profile?.nex_id || profile?.id || "" });
+                            }}
+                            style={styles.prominentIdTag}
+                        >
+                            <Shield size={12} color="#818cf8" fill="#312e81" />
+                            <Text style={styles.prominentIdText}>
+                                {profile?.nex_id || profile?.id?.substring(0, 8) + '...'}
+                            </Text>
+                            <Copy size={12} color="#94a3b8" />
+                        </Pressable>
                         {profile?.company_name && (
                             <ThemedText style={styles.company}>@ {profile.company_name}</ThemedText>
                         )}
