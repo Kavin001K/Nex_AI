@@ -3,7 +3,6 @@ import {
     StyleSheet,
     View,
     Pressable,
-    TextInput,
     Dimensions,
     Platform,
     Image,
@@ -21,14 +20,10 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     ArrowLeft,
-    Search as SearchIcon,
-    X,
     Users,
     Star,
     MessageSquare,
     Heart,
-    HeartOff,
-    MoreVertical,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -68,7 +63,6 @@ export default function ConnectionsScreen({
     const { user } = useAuth();
     const [connections, setConnections] = useState<Connection[]>([]);
     const [filteredConnections, setFilteredConnections] = useState<Connection[]>([]);
-    const [searchQuery, setSearchQuery] = useState("");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [filter, setFilter] = useState<"all" | "favorites">("all");
@@ -102,7 +96,7 @@ export default function ConnectionsScreen({
 
     useEffect(() => {
         filterConnections();
-    }, [connections, searchQuery, filter]);
+    }, [connections, filter]);
 
     const fetchConnections = async () => {
         if (!user) return;
@@ -167,17 +161,6 @@ export default function ConnectionsScreen({
 
     const filterConnections = () => {
         let filtered = connections;
-
-        // Apply search filter
-        if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase();
-            filtered = filtered.filter(
-                (c) =>
-                    c.profile?.full_name?.toLowerCase().includes(query) ||
-                    c.profile?.headline?.toLowerCase().includes(query) ||
-                    c.profile?.company_name?.toLowerCase().includes(query)
-            );
-        }
 
         // Apply favorites filter
         if (filter === "favorites") {
@@ -379,13 +362,13 @@ export default function ConnectionsScreen({
                 style={StyleSheet.absoluteFill}
             />
 
-            {/* Header */}
+            {/* Compact Header */}
             <Animated.View
                 entering={FadeIn}
-                style={[styles.header, { paddingTop: insets.top + 8 }]}
+                style={[styles.header, { paddingTop: insets.top + 4 }]}
             >
                 <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-                    <ArrowLeft size={24} color="#FFFFFF" />
+                    <ArrowLeft size={20} color="#FFFFFF" />
                 </Pressable>
                 <ThemedText style={styles.headerTitle}>My Network</ThemedText>
                 <View style={styles.headerRight}>
@@ -395,64 +378,45 @@ export default function ConnectionsScreen({
                 </View>
             </Animated.View>
 
-            {/* Search Bar */}
-            <Animated.View entering={FadeInDown.delay(100)} style={styles.searchContainer}>
-                <View style={styles.searchBar}>
-                    <SearchIcon size={20} color="#757575" />
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Search connections..."
-                        placeholderTextColor="#757575"
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
+            {/* Filter Tabs */}
+            <Animated.View entering={FadeInDown.delay(100)} style={styles.filterContainer}>
+                <Pressable
+                    onPress={() => setFilter("all")}
+                    style={[
+                        styles.filterTab,
+                        filter === "all" && styles.filterTabActive,
+                    ]}
+                >
+                    <Users size={14} color={filter === "all" ? "#6366f1" : "#757575"} />
+                    <ThemedText
+                        style={[
+                            styles.filterTabText,
+                            filter === "all" && styles.filterTabTextActive,
+                        ]}
+                    >
+                        All
+                    </ThemedText>
+                </Pressable>
+                <Pressable
+                    onPress={() => setFilter("favorites")}
+                    style={[
+                        styles.filterTab,
+                        filter === "favorites" && styles.filterTabActive,
+                    ]}
+                >
+                    <Star
+                        size={14}
+                        color={filter === "favorites" ? "#6366f1" : "#757575"}
                     />
-                    {searchQuery.length > 0 && (
-                        <Pressable onPress={() => setSearchQuery("")}>
-                            <X size={20} color="#757575" />
-                        </Pressable>
-                    )}
-                </View>
-
-                {/* Filter Tabs */}
-                <View style={styles.filterTabs}>
-                    <Pressable
-                        onPress={() => setFilter("all")}
+                    <ThemedText
                         style={[
-                            styles.filterTab,
-                            filter === "all" && styles.filterTabActive,
+                            styles.filterTabText,
+                            filter === "favorites" && styles.filterTabTextActive,
                         ]}
                     >
-                        <Users size={16} color={filter === "all" ? "#6366f1" : "#757575"} />
-                        <ThemedText
-                            style={[
-                                styles.filterTabText,
-                                filter === "all" && styles.filterTabTextActive,
-                            ]}
-                        >
-                            All
-                        </ThemedText>
-                    </Pressable>
-                    <Pressable
-                        onPress={() => setFilter("favorites")}
-                        style={[
-                            styles.filterTab,
-                            filter === "favorites" && styles.filterTabActive,
-                        ]}
-                    >
-                        <Star
-                            size={16}
-                            color={filter === "favorites" ? "#6366f1" : "#757575"}
-                        />
-                        <ThemedText
-                            style={[
-                                styles.filterTabText,
-                                filter === "favorites" && styles.filterTabTextActive,
-                            ]}
-                        >
-                            Favorites
-                        </ThemedText>
-                    </Pressable>
-                </View>
+                        Favorites
+                    </ThemedText>
+                </Pressable>
             </Animated.View>
 
             {/* Connections List - FlashList for performance */}
@@ -485,71 +449,55 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "space-between",
         paddingHorizontal: 16,
-        paddingBottom: 16,
+        paddingBottom: 8,
     },
     backButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        width: 36,
+        height: 36,
+        borderRadius: 18,
         backgroundColor: "#1E1E1E",
         alignItems: "center",
         justifyContent: "center",
     },
     headerTitle: {
-        fontSize: 20,
+        fontSize: 18,
         fontWeight: "700",
         color: "#FFFFFF",
     },
     headerRight: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        minWidth: 36,
+        height: 36,
+        borderRadius: 18,
         backgroundColor: "#1E1E1E",
         alignItems: "center",
         justifyContent: "center",
+        paddingHorizontal: 10,
     },
     connectionCount: {
-        fontSize: 18,
+        fontSize: 14,
         fontWeight: "700",
         color: "#6366f1",
     },
-    searchContainer: {
-        paddingHorizontal: 16,
-        marginBottom: 16,
-    },
-    searchBar: {
+    filterContainer: {
         flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: "#1E1E1E",
-        borderRadius: 12,
         paddingHorizontal: 16,
-        height: 48,
         marginBottom: 12,
-    },
-    searchInput: {
-        flex: 1,
-        fontSize: 16,
-        color: "#FFFFFF",
-        marginLeft: 12,
-    },
-    filterTabs: {
-        flexDirection: "row",
-        gap: 12,
+        gap: 10,
     },
     filterTab: {
         flexDirection: "row",
         alignItems: "center",
-        paddingVertical: 8,
-        paddingHorizontal: 16,
-        borderRadius: 20,
+        paddingVertical: 6,
+        paddingHorizontal: 14,
+        borderRadius: 16,
         backgroundColor: "#1E1E1E",
-        gap: 6,
+        gap: 5,
     },
     filterTabActive: {
         backgroundColor: "rgba(99, 102, 241, 0.15)",
     },
     filterTabText: {
-        fontSize: 14,
+        fontSize: 13,
         color: "#757575",
         fontWeight: "500",
     },

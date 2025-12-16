@@ -16,6 +16,8 @@ import Animated, {
     useAnimatedStyle,
     withSpring,
     withTiming,
+    withRepeat,
+    withSequence,
     FadeIn,
     FadeInDown,
     ZoomIn,
@@ -111,18 +113,22 @@ export default function NetworkTreeScreen({
             )
             .subscribe();
 
-        // Pulse animation for center node
-        const interval = setInterval(() => {
-            pulseAnimation.value = withSpring(1.1, { damping: 3 }, () => {
-                pulseAnimation.value = withSpring(1, { damping: 3 });
-            });
-        }, 3000);
-
         return () => {
-            clearInterval(interval);
             supabase.removeChannel(channel);
         };
     }, [user?.id]);
+
+    // Optimized pulse animation using withRepeat (runs on UI thread, no memory leak)
+    useEffect(() => {
+        pulseAnimation.value = withRepeat(
+            withSequence(
+                withSpring(1.1, { damping: 3 }),
+                withSpring(1.0, { damping: 3 })
+            ),
+            -1, // Infinite repeat
+            true // Reverse
+        );
+    }, []);
 
     const fetchMyProfile = async () => {
         if (!user) return;

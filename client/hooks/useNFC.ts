@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Platform, Alert, Linking } from "react-native";
 import * as Haptics from "expo-haptics";
 
@@ -37,29 +37,86 @@ interface UseNFCReturn {
     checkNFCStatus: () => Promise<void>;
 }
 
+// Dynamic import for NFC manager - only available in development builds
+let NfcManager: any = null;
+let Ndef: any = null;
+let NfcTech: any = null;
+
+// Try to import NFC manager (will fail in Expo Go, succeed in dev builds)
+try {
+    const nfcModule = require("react-native-nfc-manager");
+    NfcManager = nfcModule.default;
+    Ndef = nfcModule.Ndef;
+    NfcTech = nfcModule.NfcTech;
+} catch (e) {
+    // NFC manager not available (Expo Go environment)
+    console.log("[NFC] react-native-nfc-manager not available - using stub");
+}
+
 /**
- * NFC Hook - Stub version for Expo Go
+ * NFC Hook - Real implementation with react-native-nfc-manager
  * 
- * NFC requires a development build with native modules.
- * This stub provides the interface but shows NFC as unavailable in Expo Go.
- * 
- * To enable NFC:
- * 1. Run: npx expo install react-native-nfc-manager
- * 2. Run: npx eas build --profile development --platform ios/android
- * 3. Install the development build on your device
+ * Falls back to stub behavior when running in Expo Go.
+ * Full NFC functionality requires a development/production build.
  */
 export function useNFC(): UseNFCReturn {
-    const [status] = useState<NFCStatus>("not_supported");
-    const [error] = useState<string | null>(null);
-    const [lastScannedContact] = useState<NFCContactData | null>(null);
+    const [status, setStatus] = useState<NFCStatus>("idle");
+    const [error, setError] = useState<string | null>(null);
+    const [lastScannedContact, setLastScannedContact] = useState<NFCContactData | null>(null);
+    const [isSupported, setIsSupported] = useState(false);
+    const [isEnabled, setIsEnabled] = useState(false);
 
     // Check if device could have NFC hardware
     const deviceHasNFCHardware = Platform.OS === "ios" || Platform.OS === "android";
 
-    const triggerHaptic = async () => {
+    // Initialize NFC on mount
+    useEffect(() => {
+        const initNFC = async () => {
+            if (!NfcManager || Platform.OS === "web") {
+                setIsSupported(deviceHasNFCHardware); // Hardware might support it
+                setIsEnabled(false);
+                return;
+            }
+
+            try {
+                const supported = await NfcManager.isSupported();
+                setIsSupported(supported);
+
+                if (supported) {
+                    await NfcManager.start();
+                    const enabled = await NfcManager.isEnabled();
+                    setIsEnabled(enabled);
+                }
+            } catch (e) {
+                console.log("[NFC] Init error:", e);
+                setIsSupported(deviceHasNFCHardware);
+                setIsEnabled(false);
+            }
+        };
+
+        initNFC();
+
+        return () => {
+            if (NfcManager) {
+                try {
+                    NfcManager.cancelTechnologyRequest().catch(() => { });
+                } catch (e) {
+                    // Ignore cleanup errors
+                }
+            }
+        };
+    }, []);
+
+    const triggerHaptic = async (type: "success" | "error" | "warning" = "warning") => {
         if (Platform.OS === "web") return;
         try {
-            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            if (type === "success") {
+                await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            } else if (type === "error") {
+                await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+            } else {
+                await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+            }
         } catch { }
     };
 
@@ -80,32 +137,189 @@ export function useNFC(): UseNFCReturn {
     };
 
     const checkNFCStatus = useCallback(async () => {
-        showNotAvailableAlert();
+        if (!NfcManager) {
+            showNotAvailableAlert();
+            return;
+        }
+
+        try {
+            const enabled = await NfcManager.isEnabled();
+            setIsEnabled(enabled);
+
+            if (!enabled) {
+                Alert.alert(
+                    "NFC Disabled",
+                    "Please enable NFC in your device settings to use this feature.",
+                    [
+                        { text: "Cancel", style: "cancel" },
+                        {
+                            text: "Open Settings",
+                            onPress: () => NfcManager.goToNfcSetting()
+                        }
+                    ]
+                );
+            }
+        } catch (e) {
+            console.log("[NFC] Status check error:", e);
+        }
     }, []);
 
     const startScanning = useCallback(async (): Promise<NFCContactData | null> => {
-        showNotAvailableAlert();
+        if (Platform.OS === "web") return null;
+
+        // If NFC manager not available, show stub alert
+        if (!NfcManager || !Ndef || !NfcTech) {
+            showNotAvailableAlert();
+            return null;
+        }
+
+        try {
+            setStatus("scanning");
+            setError(null);
+
+            await NfcManager.requestTechnology(NfcTech.Ndef);
+            const tag = await NfcManager.getTag();
+
+            if (tag && tag.ndefMessage && tag.ndefMessage.length > 0) {
+                const payload = tag.ndefMessage[0].payload;
+                // Decode payload (skipping first byte for language code if text record)
+                const text = Ndef.text.decodePayload(payload);
+
+                try {
+                    const data = JSON.parse(text) as NFCContactData;
+
+                    // Validate the data structure
+                    if (data.type === "nex_connect" && data.userId) {
+                        setLastScannedContact(data);
+                        setStatus("success");
+                        await triggerHaptic("success");
+                        return data;
+                    } else {
+                        setError("Invalid NEX contact data");
+                        setStatus("error");
+                        await triggerHaptic("error");
+                    }
+                } catch (parseError) {
+                    console.error("[NFC] Parse Error:", parseError);
+                    setError("Could not parse NFC data");
+                    setStatus("error");
+                    await triggerHaptic("error");
+                }
+            } else {
+                setError("No data found on tag");
+                setStatus("error");
+            }
+        } catch (ex: any) {
+            console.warn("[NFC] Scan Error:", ex);
+            // Don't set error for user cancellation
+            if (ex?.message?.includes("cancelled") || ex?.message?.includes("canceled")) {
+                setStatus("idle");
+            } else {
+                setError(ex?.message || "Failed to read NFC tag");
+                setStatus("error");
+            }
+        } finally {
+            try {
+                await NfcManager.cancelTechnologyRequest();
+            } catch (e) {
+                // Ignore cleanup errors
+            }
+            // Reset status after short delay
+            setTimeout(() => setStatus("idle"), 2000);
+        }
         return null;
     }, []);
 
     const stopScanning = useCallback(async () => {
-        // No-op in stub
+        if (!NfcManager) return;
+
+        try {
+            await NfcManager.cancelTechnologyRequest();
+            setStatus("idle");
+        } catch (e) {
+            // Ignore errors during cancellation
+        }
     }, []);
 
-    const writeContactToTag = useCallback(async (_contact: NFCContactData): Promise<boolean> => {
-        showNotAvailableAlert();
+    const writeContactToTag = useCallback(async (contact: NFCContactData): Promise<boolean> => {
+        if (Platform.OS === "web") return false;
+
+        // If NFC manager not available, show stub alert
+        if (!NfcManager || !Ndef || !NfcTech) {
+            showNotAvailableAlert();
+            return false;
+        }
+
+        try {
+            setStatus("writing");
+            setError(null);
+
+            await NfcManager.requestTechnology(NfcTech.Ndef);
+
+            const bytes = Ndef.encodeMessage([
+                Ndef.textRecord(JSON.stringify(contact))
+            ]);
+
+            if (bytes) {
+                await NfcManager.ndefHandler.writeNdefMessage(bytes);
+                setStatus("success");
+                await triggerHaptic("success");
+                return true;
+            } else {
+                setError("Failed to encode message");
+                setStatus("error");
+            }
+        } catch (ex: any) {
+            console.warn("[NFC] Write Error:", ex);
+            setError(ex?.message || "Failed to write to NFC tag");
+            setStatus("error");
+            await triggerHaptic("error");
+        } finally {
+            try {
+                await NfcManager.cancelTechnologyRequest();
+            } catch (e) {
+                // Ignore cleanup errors
+            }
+            setTimeout(() => setStatus("idle"), 2000);
+        }
         return false;
     }, []);
 
-    const shareViaBeam = useCallback(async (_contact: NFCContactData): Promise<boolean> => {
-        showNotAvailableAlert();
+    const shareViaBeam = useCallback(async (contact: NFCContactData): Promise<boolean> => {
+        if (Platform.OS === "web") return false;
+
+        // If NFC manager not available, show stub alert
+        if (!NfcManager) {
+            showNotAvailableAlert();
+            return false;
+        }
+
+        // Android Beam was deprecated in Android 10, show message
+        if (Platform.OS === "android") {
+            Alert.alert(
+                "Android Beam Deprecated",
+                "Android Beam is no longer supported on modern Android devices. Please use the 'Write to Tag' feature to share your contact via NFC tag, or use QR code sharing.",
+                [{ text: "OK" }]
+            );
+            return false;
+        }
+
+        // iOS doesn't support peer-to-peer NFC
+        if (Platform.OS === "ios") {
+            Alert.alert(
+                "Not Supported",
+                "iOS doesn't support peer-to-peer NFC sharing. Please use the 'Write to Tag' feature or QR code sharing.",
+                [{ text: "OK" }]
+            );
+            return false;
+        }
+
         return false;
     }, []);
 
     return {
-        // Show hardware capability so UI can indicate NFC is possible
-        isSupported: deviceHasNFCHardware,
-        isEnabled: false,
+        isSupported,
+        isEnabled,
         status,
         error,
         lastScannedContact,

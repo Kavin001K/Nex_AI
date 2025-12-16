@@ -3,7 +3,6 @@ import {
     StyleSheet,
     View,
     Pressable,
-    TextInput,
     Dimensions,
     Platform,
     Image,
@@ -21,11 +20,7 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     ArrowLeft,
-    Search as SearchIcon,
-    X,
     MessageSquare,
-    Send,
-    MoreVertical,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -61,18 +56,20 @@ export default function ChatScreen({ navigation }: ChatScreenProps) {
     const { user } = useAuth();
     const [chats, setChats] = useState<Chat[]>([]);
     const [filteredChats, setFilteredChats] = useState<Chat[]>([]);
-    const [searchQuery, setSearchQuery] = useState("");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
 
     useEffect(() => {
         fetchChats();
-        subscribeToChats();
+        const cleanup = subscribeToChats(); // Capture the cleanup function
+        return () => {
+            if (cleanup) cleanup(); // Execute it when unmounting
+        };
     }, [user]);
 
     useEffect(() => {
-        filterChats();
-    }, [chats, searchQuery]);
+        setFilteredChats(chats);
+    }, [chats]);
 
     const fetchChats = async () => {
         if (!user) return;
@@ -194,18 +191,7 @@ export default function ChatScreen({ navigation }: ChatScreenProps) {
         };
     };
 
-    const filterChats = () => {
-        if (!searchQuery.trim()) {
-            setFilteredChats(chats);
-            return;
-        }
 
-        const query = searchQuery.toLowerCase();
-        const filtered = chats.filter((c) =>
-            c.other_user?.full_name?.toLowerCase().includes(query)
-        );
-        setFilteredChats(filtered);
-    };
 
     const triggerHaptic = async () => {
         if (Platform.OS === "web") return;
@@ -337,35 +323,16 @@ export default function ChatScreen({ navigation }: ChatScreenProps) {
                 style={StyleSheet.absoluteFill}
             />
 
-            {/* Header */}
+            {/* Compact Header */}
             <Animated.View
                 entering={FadeIn}
-                style={[styles.header, { paddingTop: insets.top + 8 }]}
+                style={[styles.header, { paddingTop: insets.top + 4 }]}
             >
                 <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-                    <ArrowLeft size={24} color="#FFFFFF" />
+                    <ArrowLeft size={20} color="#FFFFFF" />
                 </Pressable>
                 <ThemedText style={styles.headerTitle}>Messages</ThemedText>
                 <View style={styles.headerRight} />
-            </Animated.View>
-
-            {/* Search Bar */}
-            <Animated.View entering={FadeInDown.delay(100)} style={styles.searchContainer}>
-                <View style={styles.searchBar}>
-                    <SearchIcon size={20} color="#757575" />
-                    <TextInput
-                        style={styles.searchInput}
-                        placeholder="Search messages..."
-                        placeholderTextColor="#757575"
-                        value={searchQuery}
-                        onChangeText={setSearchQuery}
-                    />
-                    {searchQuery.length > 0 && (
-                        <Pressable onPress={() => setSearchQuery("")}>
-                            <X size={20} color="#757575" />
-                        </Pressable>
-                    )}
-                </View>
             </Animated.View>
 
             {/* Chat List - FlashList for performance */}
@@ -398,41 +365,23 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "space-between",
         paddingHorizontal: 16,
-        paddingBottom: 16,
+        paddingBottom: 8,
     },
     backButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
+        width: 36,
+        height: 36,
+        borderRadius: 18,
         backgroundColor: "#1E1E1E",
         alignItems: "center",
         justifyContent: "center",
     },
     headerTitle: {
-        fontSize: 20,
+        fontSize: 18,
         fontWeight: "700",
         color: "#FFFFFF",
     },
     headerRight: {
-        width: 48,
-    },
-    searchContainer: {
-        paddingHorizontal: 16,
-        marginBottom: 16,
-    },
-    searchBar: {
-        flexDirection: "row",
-        alignItems: "center",
-        backgroundColor: "#1E1E1E",
-        borderRadius: 12,
-        paddingHorizontal: 16,
-        height: 48,
-    },
-    searchInput: {
-        flex: 1,
-        fontSize: 16,
-        color: "#FFFFFF",
-        marginLeft: 12,
+        width: 36,
     },
     listContent: {
         paddingHorizontal: 16,

@@ -8,12 +8,10 @@ import {
     Platform,
     Image,
     RefreshControl,
-    TextInput,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { HoloCard } from "@/components/HoloCard";
 import { LinearGradient } from "expo-linear-gradient";
-import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import Animated, {
     useSharedValue,
@@ -29,7 +27,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
     QrCode,
     Scan,
-    Search,
     Bell,
     Users,
     Calendar,
@@ -42,6 +39,7 @@ import {
     Building2,
     GitBranch,
     Crown,
+    Wifi,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
@@ -87,12 +85,12 @@ interface Connection {
     created_at: string;
 }
 
-// Quick Actions data
+// Quick Actions data - Only QR and NFC for connections
 const QUICK_ACTIONS = [
     {
         id: "scan",
         icon: Scan,
-        label: "Scan",
+        label: "Scan QR",
         gradient: ["#6366f1", "#8b5cf6"],
     },
     {
@@ -102,9 +100,9 @@ const QUICK_ACTIONS = [
         gradient: ["#06b6d4", "#0ea5e9"],
     },
     {
-        id: "search",
-        icon: Search,
-        label: "Search",
+        id: "nfc",
+        icon: Wifi,
+        label: "NFC",
         gradient: ["#22c55e", "#10b981"],
     },
     {
@@ -115,113 +113,57 @@ const QUICK_ACTIONS = [
     },
 ];
 
-// Optimized Dashboard Header
-const DashboardHeader = ({ user }: any) => {
-    return (
-        <BlurView intensity={80} tint="dark" style={dhStyles.headerContainer}>
-            {/* Top Row: Greeting & Notification */}
-            <View style={dhStyles.headerTopRow}>
-                <View>
-                    <ThemedText style={dhStyles.greetingText}>
-                        Hello, <ThemedText style={dhStyles.usernameText}>{user?.email?.split('@')[0] || "User"}</ThemedText>
-                    </ThemedText>
-                    <ThemedText style={dhStyles.subGreeting}>Welcome back to Nex</ThemedText>
-                </View>
-
-                <Pressable style={dhStyles.notificationButton}>
-                    <Ionicons name="notifications-outline" size={20} color="white" />
-                    <View style={dhStyles.notificationDot} />
-                </Pressable>
-            </View>
-
-            {/* Search Bar - "Do Anything" Fixed */}
-            <View style={dhStyles.searchContainer}>
-                <Ionicons name="search" size={18} color="rgba(255,255,255,0.5)" />
-                <TextInput
-                    style={dhStyles.searchInput}
-                    placeholder="Do anything..."
-                    placeholderTextColor="rgba(255,255,255,0.4)"
-                />
-                <View style={dhStyles.commandIcon}>
-                    <ThemedText style={dhStyles.commandText}>⌘K</ThemedText>
-                </View>
-            </View>
-        </BlurView>
-    );
-};
-
-const dhStyles = StyleSheet.create({
-    headerContainer: {
-        paddingTop: 60, // Safe area
+// Inline greeting styles (no fixed header)
+const greetingStyles = StyleSheet.create({
+    container: {
         paddingHorizontal: 20,
-        paddingBottom: 20,
-        borderBottomWidth: 1,
-        borderBottomColor: 'rgba(255,255,255,0.05)',
+        paddingTop: 8,
+        paddingBottom: 16,
     },
-    headerTopRow: {
+    row: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        marginBottom: 16,
+    },
+    textContainer: {
+        flex: 1,
     },
     greetingText: {
-        fontSize: 16, // Reduced from 24
-        color: 'rgba(255,255,255,0.8)',
+        fontSize: 22,
+        color: 'rgba(255,255,255,0.7)',
+        fontWeight: '400',
     },
     usernameText: {
-        fontWeight: 'bold',
-        color: '#fff',
+        fontSize: 28,
+        fontWeight: '700',
+        color: '#a78bfa', // Vibrant purple that matches the app's vibe
     },
     subGreeting: {
-        fontSize: 12,
+        fontSize: 14,
         color: 'rgba(255,255,255,0.5)',
+        marginTop: 2,
     },
     notificationButton: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: 'rgba(255,255,255,0.1)',
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: 'rgba(255,255,255,0.08)',
         justifyContent: 'center',
         alignItems: 'center',
-    },
-    notificationDot: {
-        position: 'absolute',
-        top: 10,
-        right: 10,
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: '#FF3B30',
-    },
-    // The "Do Anything" Bar Optimization
-    searchContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(0,0,0,0.3)', // Darker for contrast
-        borderRadius: 12,
-        paddingHorizontal: 12,
-        height: 44, // Standard touch height, not too big
         borderWidth: 1,
         borderColor: 'rgba(255,255,255,0.1)',
     },
-    searchInput: {
-        flex: 1,
-        marginLeft: 10,
-        color: 'white',
-        fontSize: 14, // Reduced size to look cleaner
-        fontWeight: '500',
+    notificationDot: {
+        position: 'absolute',
+        top: 8,
+        right: 8,
+        width: 10,
+        height: 10,
+        borderRadius: 5,
+        backgroundColor: '#FF3B30',
+        borderWidth: 2,
+        borderColor: '#0a0a1a',
     },
-    commandIcon: {
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        paddingHorizontal: 6,
-        paddingVertical: 3,
-        borderRadius: 4,
-    },
-    commandText: {
-        fontSize: 10,
-        color: 'rgba(255,255,255,0.5)',
-        fontWeight: 'bold',
-    }
 });
 
 export default function NetworkingDashboard({
@@ -440,8 +382,9 @@ export default function NetworkingDashboard({
             case "mycard":
                 navigation.navigate("MyCard");
                 break;
-            case "search":
-                navigation.navigate("Search");
+            case "nfc":
+                // NFC is available from MyCard screen - navigate there
+                navigation.navigate("MyCard");
                 break;
             case "events":
                 navigation.navigate("Events");
@@ -847,12 +790,9 @@ export default function NetworkingDashboard({
                 style={StyleSheet.absoluteFill}
             />
 
-            {/* Header */}
-            <DashboardHeader user={user} />
-
             <ScrollView
                 style={styles.scrollView}
-                contentContainerStyle={[styles.scrollContent, { paddingBottom: 100 }]}
+                contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 12, paddingBottom: 100 }]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl
@@ -862,6 +802,28 @@ export default function NetworkingDashboard({
                     />
                 }
             >
+                {/* Inline Greeting - Scrolls with content */}
+                <Animated.View entering={FadeIn} style={greetingStyles.container}>
+                    <View style={greetingStyles.row}>
+                        <View style={greetingStyles.textContainer}>
+                            <ThemedText style={greetingStyles.greetingText}>
+                                Hello, <ThemedText style={greetingStyles.usernameText}>{profile?.full_name?.split(' ')[0] || user?.email?.split('@')[0] || "there"}</ThemedText>
+                            </ThemedText>
+                            <ThemedText style={greetingStyles.subGreeting}>Welcome back to Nex</ThemedText>
+                        </View>
+                        <Pressable
+                            style={greetingStyles.notificationButton}
+                            onPress={() => {
+                                triggerHaptic();
+                                navigation.navigate("Notifications");
+                            }}
+                        >
+                            <Ionicons name="notifications-outline" size={22} color="white" />
+                            {unreadNotifications > 0 && <View style={greetingStyles.notificationDot} />}
+                        </Pressable>
+                    </View>
+                </Animated.View>
+
                 {renderBusinessCard()}
                 {renderQuickActions()}
                 {renderRecentConnections()}

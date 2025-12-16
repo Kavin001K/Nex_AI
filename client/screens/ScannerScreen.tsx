@@ -258,22 +258,14 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                 throw new Error(connectResult.message || "Connection failed");
             }
 
-            // Update scan count on target's business card
+            // Update scan count on target's business card (atomic increment via RPC)
             try {
-                const { data: card } = await supabase
-                    .from("business_cards")
-                    .select("scan_count")
-                    .eq("user_id", targetUserId)
-                    .single();
+                const { error } = await supabase
+                    .rpc('increment_scan_count', { row_id: targetUserId });
 
-                if (card) {
-                    await supabase
-                        .from("business_cards")
-                        .update({ scan_count: (card.scan_count || 0) + 1 })
-                        .eq("user_id", targetUserId);
-                }
+                if (error) console.error("Error incrementing scan count:", error);
             } catch (e) {
-                console.log("Could not update scan count");
+                console.log("Could not update scan count", e);
             }
 
             triggerHaptic("success");
