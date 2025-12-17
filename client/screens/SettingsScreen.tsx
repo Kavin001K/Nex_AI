@@ -8,8 +8,8 @@ import {
     Platform,
     Switch,
     Alert,
+    Image,
 } from "react-native";
-import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -104,6 +104,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     const [staffRoles, setStaffRoles] = useState<any[]>([]);
     const [pendingInvites, setPendingInvites] = useState(0);
     const [cancelledEvents, setCancelledEvents] = useState<any[]>([]);
+    const [avatarError, setAvatarError] = useState(false);
 
     useEffect(() => {
         fetchProfile();
@@ -313,12 +314,17 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                         <BlurView intensity={30} tint="dark" style={styles.profileCardContent}>
                             {profile?.avatar_url &&
                                 profile.avatar_url.trim() !== "" &&
-                                profile.avatar_url.startsWith("http") ? (
+                                profile.avatar_url.startsWith("http") &&
+                                !avatarError ? (
                                 <Image
+                                    key={profile.avatar_url}
                                     source={{ uri: profile.avatar_url }}
                                     style={styles.profileAvatar}
-                                    contentFit="cover"
-                                    transition={200}
+                                    resizeMode="cover"
+                                    onError={() => {
+                                        console.log("Settings avatar failed to load, showing placeholder");
+                                        setAvatarError(true);
+                                    }}
                                 />
                             ) : (
                                 <View style={styles.profileAvatarPlaceholder}>

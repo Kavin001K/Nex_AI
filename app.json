@@ -30,7 +30,8 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.nexai.builder"
+      "package": "com.nexai.builder",
+      "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
       "output": "single",

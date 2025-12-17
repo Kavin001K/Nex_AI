@@ -108,13 +108,42 @@ const CARD_THEMES = [
         accent: "#f472b6",
         textColor: "#FFFFFF",
     },
+    {
+        id: "gold",
+        name: "Gold",
+        colors: ["#78350f", "#92400e", "#a16207"],
+        accent: "#fbbf24",
+        textColor: "#FFFFFF",
+    },
+    {
+        id: "slate",
+        name: "Slate",
+        colors: ["#1e293b", "#334155", "#475569"],
+        accent: "#94a3b8",
+        textColor: "#FFFFFF",
+    },
+    {
+        id: "neon",
+        name: "Neon",
+        colors: ["#0f0f0f", "#1a1a1a", "#0a0a0a"],
+        accent: "#00ff88",
+        textColor: "#FFFFFF",
+    },
 ];
 
 // Font Style Options
 const FONT_STYLES = [
-    { id: "modern", name: "Modern", nameSize: 24, headlineSize: 14 },
-    { id: "bold", name: "Bold", nameSize: 28, headlineSize: 16 },
-    { id: "compact", name: "Compact", nameSize: 20, headlineSize: 12 },
+    { id: "modern", name: "Modern", nameSize: 24, headlineSize: 14, weight: "600" as const },
+    { id: "bold", name: "Bold", nameSize: 28, headlineSize: 16, weight: "800" as const },
+    { id: "compact", name: "Compact", nameSize: 20, headlineSize: 12, weight: "500" as const },
+    { id: "elegant", name: "Elegant", nameSize: 22, headlineSize: 13, weight: "400" as const },
+];
+
+// Card Layout Styles
+const CARD_LAYOUTS = [
+    { id: "modern", name: "Modern", description: "Centered with large avatar" },
+    { id: "classic", name: "Classic", description: "Left-aligned professional" },
+    { id: "minimal", name: "Minimal", description: "Clean and simple" },
 ];
 
 export default function MyCardScreen({ navigation }: MyCardScreenProps) {

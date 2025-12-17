@@ -28,7 +28,6 @@ import EditProfileScreen from "@/screens/EditProfileScreen";
 import HelpCenterScreen from "@/screens/HelpCenterScreen";
 import PrivacyPolicyScreen from "@/screens/PrivacyPolicyScreen";
 import TermsOfServiceScreen from "@/screens/TermsOfServiceScreen";
-import AppTourScreen from "@/screens/AppTourScreen";
 import CreateEventScreen from "@/screens/CreateEventScreen";
 import EventDetailScreen from "@/screens/EventDetailScreen";
 import EventScannerScreen from "@/screens/EventScannerScreen";
@@ -41,10 +40,11 @@ import StaffManagementScreen from "@/screens/StaffManagementScreen";
 import StaffInvitationsScreen from "@/screens/StaffInvitationsScreen";
 import EventRoleDashboard from "@/screens/EventRoleDashboard";
 import FullscreenWebViewScreen from "@/screens/FullscreenWebViewScreen";
+import AddWorkScreen from "@/screens/AddWorkScreen";
+import UserProfileScreen from "@/screens/UserProfileScreen";
 
 // AsyncStorage keys
 const ONBOARDING_COMPLETE_KEY = "@nex_onboarding_complete";
-const APP_TOUR_COMPLETE_KEY = "@nex_app_tour_complete";
 
 export type RootStackParamList = {
   Onboarding: undefined;
@@ -66,7 +66,6 @@ export type RootStackParamList = {
   HelpCenter: undefined;
   PrivacyPolicy: undefined;
   TermsOfService: undefined;
-  AppTour: undefined;
   CreateEvent: { eventId?: string; mode?: 'edit' } | undefined;
   EventDetail: { eventId: string };
   EventScanner: { eventId: string; mode?: string };
@@ -79,6 +78,8 @@ export type RootStackParamList = {
   StaffInvitations: undefined;
   EventRoleDashboard: { eventId: string };
   FullscreenWebView: { html: string };
+  AddWork: undefined;
+  UserProfile: { userId: string };
   App: undefined;
 };
 
@@ -162,29 +163,9 @@ function SkeletonScreen() {
 }
 
 // Authenticated Navigator - shows after login
+// App Tour has been completely removed - users go directly to Dashboard
 function AuthenticatedNavigator() {
   const screenOptions = useScreenOptions({ transparent: false });
-  const [checkedTour, setCheckedTour] = useState(false);
-  const [shouldShowTour, setShouldShowTour] = useState(false);
-
-  // Check App Tour Status only once
-  useEffect(() => {
-    const checkTour = async () => {
-      try {
-        const tourComplete = await AsyncStorage.getItem(APP_TOUR_COMPLETE_KEY);
-        setShouldShowTour(tourComplete !== "true");
-      } catch (e) {
-        console.log("Error checking tour status:", e);
-      } finally {
-        setCheckedTour(true);
-      }
-    };
-    checkTour();
-  }, []);
-
-  if (!checkedTour) {
-    return <SkeletonScreen />;
-  }
 
   return (
     <Stack.Navigator
@@ -196,7 +177,7 @@ function AuthenticatedNavigator() {
         contentStyle: { backgroundColor: '#050505' },
         fullScreenGestureEnabled: true,
       }}
-      initialRouteName={shouldShowTour ? "AppTour" : "Dashboard"}
+      initialRouteName="Dashboard"
     >
       <Stack.Screen
         name="Dashboard"
@@ -204,15 +185,6 @@ function AuthenticatedNavigator() {
         options={{
           headerShown: false,
           animation: 'none',
-        }}
-      />
-      <Stack.Screen
-        name="AppTour"
-        component={AppTourScreen}
-        options={{
-          headerShown: false,
-          gestureEnabled: false,
-          animation: 'fade',
         }}
       />
       {/* Feature Screens */}
@@ -264,6 +236,15 @@ function AuthenticatedNavigator() {
       <Stack.Screen name="StaffInvitations" component={StaffInvitationsScreen} />
       <Stack.Screen name="EventRoleDashboard" component={EventRoleDashboard} />
       <Stack.Screen name="FullscreenWebView" component={FullscreenWebViewScreen} />
+      <Stack.Screen
+        name="AddWork"
+        component={AddWorkScreen}
+        options={{
+          presentation: 'modal',
+          animation: 'slide_from_bottom',
+        }}
+      />
+      <Stack.Screen name="UserProfile" component={UserProfileScreen} />
     </Stack.Navigator>
   );
 }
@@ -312,7 +293,7 @@ export default function RootStackNavigator() {
           }}
         />
       ) : (
-        // Main App
+        // Main App - Go directly to Dashboard (App Tour removed)
         <Stack.Screen name="App" component={AuthenticatedNavigator} />
       )}
     </Stack.Navigator>
@@ -373,4 +354,3 @@ const styles = StyleSheet.create({
     height: "100%",
   },
 });
-

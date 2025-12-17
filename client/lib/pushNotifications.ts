@@ -19,6 +19,8 @@ Notifications.setNotificationHandler({
         shouldShowAlert: true,
         shouldPlaySound: true,
         shouldSetBadge: true,
+        shouldShowBanner: true,
+        shouldShowList: true,
         priority: Notifications.AndroidNotificationPriority.HIGH,
     }),
 });
@@ -324,7 +326,9 @@ class PushNotificationService {
                 data: data || {},
                 sound: true,
             },
-            trigger: triggerSeconds ? { seconds: triggerSeconds, repeats: false } : null,
+            trigger: triggerSeconds
+                ? { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: triggerSeconds, repeats: false }
+                : null,
         });
 
         return id;

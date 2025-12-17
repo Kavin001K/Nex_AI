@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
     StyleSheet,
     View,
@@ -14,6 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import LottieView from "lottie-react-native";
 import Animated, {
     FadeIn,
     FadeInDown,
@@ -22,7 +23,10 @@ import Animated, {
     useAnimatedStyle,
     withSpring,
     withSequence,
+    withRepeat,
+    withTiming,
     runOnJS,
+    Easing,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -37,6 +41,8 @@ import {
     ClipboardCheck,
     Scan,
     RefreshCw,
+    Sparkles,
+    PartyPopper,
 } from "lucide-react-native";
 
 import { ThemedText } from "@/components/ThemedText";
@@ -66,6 +72,7 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
     const [permission, requestPermission] = useCameraPermissions();
+    const lottieRef = useRef<LottieView>(null);
 
     const [scanMode, setScanMode] = useState<ScanMode>(mode === "exit" ? "attendance" : "entry");
     const [isScanning, setIsScanning] = useState(true);
@@ -75,10 +82,26 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
     const [lastScannedCode, setLastScannedCode] = useState<string | null>(null);
     const [scanCount, setScanCount] = useState({ entry: 0, exit: 0, attendance: 0 });
     const [exitPassRequired, setExitPassRequired] = useState(false);
+    const [showCelebration, setShowCelebration] = useState(false);
 
     // Animation values
     const pulseScale = useSharedValue(1);
     const resultScale = useSharedValue(0);
+    const confettiOpacity = useSharedValue(0);
+    const scanLinePosition = useSharedValue(0);
+
+    // Animated scan line
+    useEffect(() => {
+        scanLinePosition.value = withRepeat(
+            withTiming(1, { duration: 2000, easing: Easing.inOut(Easing.ease) }),
+            -1,
+            true
+        );
+    }, []);
+
+    const scanLineStyle = useAnimatedStyle(() => ({
+        top: `${scanLinePosition.value * 100}%`,
+    }));
 
     useEffect(() => {
         fetchEventInfo();
@@ -101,6 +124,9 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
         try {
             if (type === "success") {
                 await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                // Extra celebration haptics
+                setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium), 100);
+                setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), 200);
             } else if (type === "error") {
                 await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
                 Vibration.vibrate(200);
@@ -155,7 +181,14 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
 
             if (result.success) {
                 triggerHaptic("success");
+                setShowCelebration(true);
                 resultScale.value = withSpring(1, { damping: 10 });
+                confettiOpacity.value = withTiming(1, { duration: 300 });
+
+                // Play Lottie animation
+                setTimeout(() => {
+                    lottieRef.current?.play();
+                }, 100);
 
                 // Update count
                 if (result.action === "entry") {
@@ -182,9 +215,11 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
 
     const resetScanner = () => {
         setShowResult(false);
+        setShowCelebration(false);
         setScanResult(null);
         setLastScannedCode(null);
         resultScale.value = 0;
+        confettiOpacity.value = 0;
         setTimeout(() => setIsScanning(true), 500);
     };
 
@@ -214,6 +249,38 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
             case "exit": return "#f59e0b";
             case "attendance": return "#6366f1";
         }
+    };
+
+    const getGreetingMessage = () => {
+        const attendeeName = scanResult?.attendee?.name?.split(' ')[0] || 'Guest';
+
+        if (scanResult?.action === "exit") {
+            const exitGreetings = [
+                `Goodbye, ${attendeeName}! 👋`,
+                `See you next time, ${attendeeName}! 🌟`,
+                `Thanks for coming, ${attendeeName}! ✨`,
+                `Take care, ${attendeeName}! 🎉`,
+                `Until next time, ${attendeeName}! 💫`,
+            ];
+            return exitGreetings[Math.floor(Math.random() * exitGreetings.length)];
+        } else if (scanResult?.action === "attendance") {
+            const attendanceGreetings = [
+                `Marked present, ${attendeeName}! ✅`,
+                `Got it, ${attendeeName}! 📝`,
+                `${attendeeName} is here! 🎯`,
+            ];
+            return attendanceGreetings[Math.floor(Math.random() * attendanceGreetings.length)];
+        }
+
+        // Entry greetings
+        const greetings = [
+            `Welcome, ${attendeeName}! 🎉`,
+            `Hey ${attendeeName}! Great to see you! ✨`,
+            `${attendeeName}, you made it! 🌟`,
+            `Awesome! ${attendeeName} is here! 🎊`,
+            `Let's go, ${attendeeName}! 🚀`,
+        ];
+        return greetings[Math.floor(Math.random() * greetings.length)];
     };
 
     if (!permission?.granted) {
@@ -261,7 +328,7 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                     </Pressable>
                     <View style={styles.headerCenter}>
                         <ThemedText style={styles.headerTitle}>
-                            {scanMode === "entry" ? "Entry Scanner" : "Attendance"}
+                            {scanMode === "entry" ? "Entry Scanner" : scanMode === "exit" ? "Exit Scanner" : "Attendance"}
                         </ThemedText>
                         <ThemedText style={styles.headerSubtitle} numberOfLines={1}>
                             {eventTitle}
@@ -288,6 +355,16 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                         ]}>Entry</ThemedText>
                     </Pressable>
                     <Pressable
+                        onPress={() => setScanMode("exit")}
+                        style={[styles.modeButton, scanMode === "exit" && styles.modeButtonActiveExit]}
+                    >
+                        <LogOut size={18} color={scanMode === "exit" ? "#FFFFFF" : "#9ca3af"} />
+                        <ThemedText style={[
+                            styles.modeButtonText,
+                            scanMode === "exit" && styles.modeButtonTextActive
+                        ]}>Exit</ThemedText>
+                    </Pressable>
+                    <Pressable
                         onPress={() => setScanMode("attendance")}
                         style={[styles.modeButton, scanMode === "attendance" && styles.modeButtonActive]}
                     >
@@ -307,14 +384,15 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                         <View style={[styles.corner, styles.cornerBL]} />
                         <View style={[styles.corner, styles.cornerBR]} />
 
-                        <View style={styles.scanLine}>
+                        {/* Animated Scan Line */}
+                        <Animated.View style={[styles.scanLine, scanLineStyle]}>
                             <LinearGradient
                                 colors={["transparent", "#6366f1", "transparent"]}
                                 start={{ x: 0, y: 0 }}
                                 end={{ x: 1, y: 0 }}
                                 style={styles.scanLineGradient}
                             />
-                        </View>
+                        </Animated.View>
                     </Animated.View>
 
                     <ThemedText style={styles.scanInstruction}>
@@ -348,7 +426,7 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                 </Animated.View>
             </View>
 
-            {/* Result Modal */}
+            {/* Celebration Result Modal */}
             <Modal
                 visible={showResult}
                 transparent
@@ -356,49 +434,108 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                 onRequestClose={resetScanner}
             >
                 <View style={styles.resultModal}>
+                    {/* Celebration Animation - only for success */}
+                    {showCelebration && scanResult?.success && (
+                        <View style={styles.celebrationContainer}>
+                            <LottieView
+                                ref={lottieRef}
+                                source={require("@/assets/animations/celebration.json")}
+                                style={styles.celebrationLottie}
+                                autoPlay
+                                loop={false}
+                            />
+                        </View>
+                    )}
+
                     <Animated.View
-                        entering={ZoomIn}
+                        entering={ZoomIn.springify().damping(12)}
                         style={styles.resultCard}
                     >
                         <LinearGradient
                             colors={scanResult?.success
-                                ? ["rgba(34, 197, 94, 0.2)", "rgba(34, 197, 94, 0.05)"]
-                                : ["rgba(239, 68, 68, 0.2)", "rgba(239, 68, 68, 0.05)"]
+                                ? ["rgba(34, 197, 94, 0.25)", "rgba(34, 197, 94, 0.05)", "#1a1a2e"]
+                                : ["rgba(239, 68, 68, 0.25)", "rgba(239, 68, 68, 0.05)", "#1a1a2e"]
                             }
                             style={styles.resultGradient}
                         >
+                            {/* Sparkle decorations for success */}
+                            {scanResult?.success && (
+                                <>
+                                    <Animated.View
+                                        entering={FadeIn.delay(200)}
+                                        style={[styles.sparkle, { top: 20, left: 30 }]}
+                                    >
+                                        <Sparkles size={20} color="#fbbf24" />
+                                    </Animated.View>
+                                    <Animated.View
+                                        entering={FadeIn.delay(400)}
+                                        style={[styles.sparkle, { top: 40, right: 40 }]}
+                                    >
+                                        <Sparkles size={16} color="#a855f7" />
+                                    </Animated.View>
+                                    <Animated.View
+                                        entering={FadeIn.delay(300)}
+                                        style={[styles.sparkle, { bottom: 100, left: 50 }]}
+                                    >
+                                        <Sparkles size={14} color="#22c55e" />
+                                    </Animated.View>
+                                </>
+                            )}
+
                             {/* Icon */}
-                            <View style={[
-                                styles.resultIconContainer,
-                                { backgroundColor: scanResult?.success ? "rgba(34, 197, 94, 0.2)" : "rgba(239, 68, 68, 0.2)" }
-                            ]}>
+                            <Animated.View
+                                entering={ZoomIn.delay(100).springify()}
+                                style={[
+                                    styles.resultIconContainer,
+                                    { backgroundColor: scanResult?.success ? "rgba(34, 197, 94, 0.25)" : "rgba(239, 68, 68, 0.25)" }
+                                ]}
+                            >
                                 {scanResult?.success ? (
                                     scanResult.action === "exit" ? (
-                                        <LogOut size={40} color="#f59e0b" />
+                                        <LogOut size={44} color="#f59e0b" />
                                     ) : scanResult.action === "attendance" ? (
-                                        <ClipboardCheck size={40} color="#6366f1" />
+                                        <ClipboardCheck size={44} color="#6366f1" />
                                     ) : (
-                                        <CheckCircle size={40} color="#22c55e" />
+                                        <CheckCircle size={44} color="#22c55e" />
                                     )
                                 ) : (
-                                    <XCircle size={40} color="#ef4444" />
+                                    <XCircle size={44} color="#ef4444" />
                                 )}
-                            </View>
+                            </Animated.View>
+
+                            {/* Welcome/Greeting Message for Success */}
+                            {scanResult?.success && scanResult?.attendee && (
+                                <Animated.View
+                                    entering={FadeInDown.delay(200).springify()}
+                                    style={styles.greetingContainer}
+                                >
+                                    <PartyPopper size={24} color="#fbbf24" />
+                                    <ThemedText style={styles.greetingText}>
+                                        {getGreetingMessage()}
+                                    </ThemedText>
+                                </Animated.View>
+                            )}
 
                             {/* Attendee Info */}
                             {scanResult?.attendee && (
-                                <View style={styles.attendeeInfo}>
+                                <Animated.View
+                                    entering={FadeInDown.delay(300).springify()}
+                                    style={styles.attendeeInfo}
+                                >
                                     {scanResult.attendee.avatar ? (
                                         <Image
                                             source={{ uri: scanResult.attendee.avatar }}
                                             style={styles.attendeeAvatar}
                                         />
                                     ) : (
-                                        <View style={styles.attendeeAvatarPlaceholder}>
+                                        <LinearGradient
+                                            colors={["#6366f1", "#a855f7"]}
+                                            style={styles.attendeeAvatarPlaceholder}
+                                        >
                                             <ThemedText style={styles.attendeeInitial}>
                                                 {scanResult.attendee.name.charAt(0)}
                                             </ThemedText>
-                                        </View>
+                                        </LinearGradient>
                                     )}
                                     <ThemedText style={styles.attendeeName}>
                                         {scanResult.attendee.name}
@@ -408,28 +545,33 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                                             {scanResult.attendee.title}
                                         </ThemedText>
                                     )}
-                                </View>
+                                </Animated.View>
                             )}
 
-                            {/* Message */}
-                            <ThemedText style={[
-                                styles.resultMessage,
-                                { color: scanResult?.success ? "#22c55e" : "#ef4444" }
-                            ]}>
-                                {scanResult?.message || scanResult?.error}
-                            </ThemedText>
+                            {/* Status Message */}
+                            <Animated.View entering={FadeInDown.delay(400)}>
+                                <ThemedText style={[
+                                    styles.resultMessage,
+                                    { color: scanResult?.success ? "#22c55e" : "#ef4444" }
+                                ]}>
+                                    {scanResult?.success ? scanResult?.message : (scanResult?.error || scanResult?.message)}
+                                </ThemedText>
+                            </Animated.View>
 
                             {/* Action Label */}
                             {scanResult?.action && (
-                                <View style={[
-                                    styles.actionBadge,
-                                    {
-                                        backgroundColor:
-                                            scanResult.action === "entry" ? "rgba(34, 197, 94, 0.2)" :
-                                                scanResult.action === "exit" ? "rgba(245, 158, 11, 0.2)" :
-                                                    "rgba(99, 102, 241, 0.2)"
-                                    }
-                                ]}>
+                                <Animated.View
+                                    entering={FadeInDown.delay(500)}
+                                    style={[
+                                        styles.actionBadge,
+                                        {
+                                            backgroundColor:
+                                                scanResult.action === "entry" ? "rgba(34, 197, 94, 0.2)" :
+                                                    scanResult.action === "exit" ? "rgba(245, 158, 11, 0.2)" :
+                                                        "rgba(99, 102, 241, 0.2)"
+                                        }
+                                    ]}
+                                >
                                     <ThemedText style={[
                                         styles.actionBadgeText,
                                         {
@@ -439,16 +581,27 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
                                                         "#6366f1"
                                         }
                                     ]}>
-                                        {scanResult.action.toUpperCase()}
+                                        {scanResult.action === "entry" ? "✓ CHECKED IN" :
+                                            scanResult.action === "exit" ? "✓ CHECKED OUT" :
+                                                "✓ MARKED PRESENT"}
                                     </ThemedText>
-                                </View>
+                                </Animated.View>
                             )}
 
                             {/* Continue Button */}
-                            <Pressable onPress={resetScanner} style={styles.continueButton}>
-                                <RefreshCw size={18} color="#FFFFFF" />
-                                <ThemedText style={styles.continueButtonText}>Scan Next</ThemedText>
-                            </Pressable>
+                            <Animated.View entering={FadeInDown.delay(600)}>
+                                <Pressable onPress={resetScanner} style={styles.continueButton}>
+                                    <LinearGradient
+                                        colors={["#6366f1", "#a855f7"]}
+                                        style={styles.continueButtonGradient}
+                                    >
+                                        <RefreshCw size={18} color="#FFFFFF" />
+                                        <ThemedText style={styles.continueButtonText}>
+                                            Scan Next
+                                        </ThemedText>
+                                    </LinearGradient>
+                                </Pressable>
+                            </Animated.View>
                         </LinearGradient>
                     </Animated.View>
                 </View>
@@ -544,6 +697,9 @@ const styles = StyleSheet.create({
     modeButtonActive: {
         backgroundColor: "#6366f1",
     },
+    modeButtonActiveExit: {
+        backgroundColor: "#f59e0b",
+    },
     modeButtonText: {
         fontSize: 14,
         color: "#9ca3af",
@@ -559,6 +715,7 @@ const styles = StyleSheet.create({
         width: SCAN_AREA_SIZE,
         height: SCAN_AREA_SIZE,
         position: "relative",
+        overflow: "hidden",
     },
     corner: {
         position: "absolute",
@@ -596,13 +753,13 @@ const styles = StyleSheet.create({
     },
     scanLine: {
         position: "absolute",
-        top: "50%",
         left: 10,
         right: 10,
-        height: 2,
+        height: 3,
     },
     scanLineGradient: {
-        height: 2,
+        height: 3,
+        borderRadius: 2,
     },
     scanInstruction: {
         marginTop: 20,
@@ -641,56 +798,94 @@ const styles = StyleSheet.create({
     },
     resultModal: {
         flex: 1,
-        backgroundColor: "rgba(0, 0, 0, 0.8)",
+        backgroundColor: "rgba(0, 0, 0, 0.85)",
         justifyContent: "center",
         alignItems: "center",
         padding: 20,
     },
+    celebrationContainer: {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        justifyContent: "center",
+        alignItems: "center",
+        zIndex: 0,
+    },
+    celebrationLottie: {
+        width: width,
+        height: height,
+        position: "absolute",
+    },
     resultCard: {
         width: "100%",
-        maxWidth: 320,
-        borderRadius: 24,
+        maxWidth: 340,
+        borderRadius: 28,
         overflow: "hidden",
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.3,
+        shadowRadius: 20,
+        elevation: 15,
     },
     resultGradient: {
-        padding: 30,
+        padding: 32,
         alignItems: "center",
-        backgroundColor: "#1a1a2e",
+    },
+    sparkle: {
+        position: "absolute",
     },
     resultIconContainer: {
-        width: 80,
-        height: 80,
-        borderRadius: 40,
+        width: 90,
+        height: 90,
+        borderRadius: 45,
         alignItems: "center",
         justifyContent: "center",
         marginBottom: 20,
+    },
+    greetingContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        marginBottom: 16,
+        paddingHorizontal: 20,
+        paddingVertical: 10,
+        backgroundColor: "rgba(251, 191, 36, 0.15)",
+        borderRadius: 20,
+    },
+    greetingText: {
+        fontSize: 16,
+        fontWeight: "700",
+        color: "#fbbf24",
     },
     attendeeInfo: {
         alignItems: "center",
         marginBottom: 16,
     },
     attendeeAvatar: {
-        width: 70,
-        height: 70,
-        borderRadius: 35,
+        width: 80,
+        height: 80,
+        borderRadius: 40,
         marginBottom: 12,
+        borderWidth: 3,
+        borderColor: "#6366f1",
     },
     attendeeAvatarPlaceholder: {
-        width: 70,
-        height: 70,
-        borderRadius: 35,
-        backgroundColor: "#6366f1",
+        width: 80,
+        height: 80,
+        borderRadius: 40,
         alignItems: "center",
         justifyContent: "center",
         marginBottom: 12,
     },
     attendeeInitial: {
-        fontSize: 28,
+        fontSize: 32,
         fontWeight: "700",
         color: "#FFFFFF",
     },
     attendeeName: {
-        fontSize: 20,
+        fontSize: 22,
         fontWeight: "700",
         color: "#FFFFFF",
     },
@@ -706,27 +901,29 @@ const styles = StyleSheet.create({
         marginBottom: 16,
     },
     actionBadge: {
-        paddingHorizontal: 16,
-        paddingVertical: 6,
+        paddingHorizontal: 20,
+        paddingVertical: 8,
         borderRadius: 20,
         marginBottom: 24,
     },
     actionBadgeText: {
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: "700",
         letterSpacing: 1,
     },
     continueButton: {
+        borderRadius: 16,
+        overflow: "hidden",
+    },
+    continueButtonGradient: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
-        backgroundColor: "#6366f1",
-        paddingHorizontal: 30,
-        paddingVertical: 14,
-        borderRadius: 14,
+        gap: 10,
+        paddingHorizontal: 32,
+        paddingVertical: 16,
     },
     continueButtonText: {
-        fontSize: 15,
+        fontSize: 16,
         fontWeight: "600",
         color: "#FFFFFF",
     },

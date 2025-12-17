@@ -91,7 +91,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     const { user } = useAuth();
     const [events, setEvents] = useState<Event[]>([]);
     const [myApplications, setMyApplications] = useState<Map<string, EventApplication>>(new Map());
-    const [filter, setFilter] = useState<"upcoming" | "registered" | "managing" | "past">("upcoming");
+    const [filter, setFilter] = useState<"upcoming" | "registered" | "managing">("upcoming");
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [isEventHost, setIsEventHost] = useState(false);
@@ -243,8 +243,6 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
 
             if (filter === "upcoming") {
                 query = query.gte("start_date", now).order("start_date", { ascending: true });
-            } else if (filter === "past") {
-                query = query.lt("start_date", now).order("start_date", { ascending: false });
             } else {
                 // Registered events - get from applications
                 const { data: applications } = await supabase
@@ -816,22 +814,6 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                         My Tickets
                     </ThemedText>
                 </Pressable>
-                <Pressable
-                    onPress={() => {
-                        triggerHaptic();
-                        setFilter("past");
-                    }}
-                    style={[styles.filterTab, filter === "past" && styles.filterTabActive]}
-                >
-                    <ThemedText
-                        style={[
-                            styles.filterTabText,
-                            filter === "past" && styles.filterTabTextActive,
-                        ]}
-                    >
-                        Past
-                    </ThemedText>
-                </Pressable>
             </Animated.View>
 
             {/* Events List - Using FlashList for performance */}
@@ -904,22 +886,34 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         paddingHorizontal: 16,
         marginBottom: 16,
-        gap: 8,
+        gap: 10,
+        backgroundColor: "rgba(30, 30, 30, 0.5)",
+        marginHorizontal: 16,
+        padding: 6,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: "rgba(255,255,255,0.05)",
     },
     filterTab: {
         flex: 1,
-        paddingVertical: 10,
+        paddingVertical: 12,
         borderRadius: 12,
-        backgroundColor: "#1E1E1E",
+        backgroundColor: "transparent",
         alignItems: "center",
     },
     filterTabActive: {
         backgroundColor: "#6366f1",
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 8,
+        elevation: 4,
     },
     filterTabText: {
-        fontSize: 14,
-        fontWeight: "500",
-        color: "#757575",
+        fontSize: 13,
+        fontWeight: "600",
+        color: "#9ca3af",
+        letterSpacing: 0.3,
     },
     filterTabTextActive: {
         color: "#FFFFFF",

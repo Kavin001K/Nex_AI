@@ -84,7 +84,7 @@ class ProfileService {
                 isComplete,
                 hasName,
                 hasJobTitle,
-                profile: data,
+                profile: data as Partial<Profile> | null,
             };
         } catch (error) {
             console.error('ProfileService.checkProfileStatus exception:', error);

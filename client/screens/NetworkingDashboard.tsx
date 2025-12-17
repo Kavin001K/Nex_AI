@@ -6,8 +6,8 @@ import {
     ScrollView,
     Dimensions,
     Platform,
-    Image,
     RefreshControl,
+    Image,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { HoloCard } from "@/components/HoloCard";
@@ -39,7 +39,8 @@ import {
     Building2,
     GitBranch,
     Crown,
-    Wifi,
+    Plus,
+    Briefcase,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
@@ -85,12 +86,12 @@ interface Connection {
     created_at: string;
 }
 
-// Quick Actions data - Only QR and NFC for connections
+// Quick Actions data - Scan, My Card, Post, Events
 const QUICK_ACTIONS = [
     {
         id: "scan",
         icon: Scan,
-        label: "Scan QR",
+        label: "Scan",
         gradient: ["#6366f1", "#8b5cf6"],
     },
     {
@@ -100,9 +101,9 @@ const QUICK_ACTIONS = [
         gradient: ["#06b6d4", "#0ea5e9"],
     },
     {
-        id: "nfc",
-        icon: Wifi,
-        label: "NFC",
+        id: "post",
+        icon: Plus,
+        label: "Post",
         gradient: ["#22c55e", "#10b981"],
     },
     {
@@ -178,6 +179,7 @@ export default function NetworkingDashboard({
     const [isCardFlipped, setIsCardFlipped] = useState(false);
     const [eventStaffRole, setEventStaffRole] = useState<string | null>(null);
     const [myEventId, setMyEventId] = useState<string | null>(null);
+    const [avatarError, setAvatarError] = useState(false);
 
     // Use reanimated for smooth flip
     const flipProgress = useSharedValue(0);
@@ -286,6 +288,7 @@ export default function NetworkingDashboard({
                 .maybeSingle(); // Use maybeSingle to avoid error when no profile exists
 
             if (data) {
+                console.log("Dashboard Profile loaded, avatar_url:", data.avatar_url);
                 setProfile(data);
             }
             // Don't log error for missing profile - it's expected for new users
@@ -382,9 +385,9 @@ export default function NetworkingDashboard({
             case "mycard":
                 navigation.navigate("MyCard");
                 break;
-            case "nfc":
-                // NFC is available from MyCard screen - navigate there
-                navigation.navigate("MyCard");
+            case "post":
+                // Navigate to Add Work / Portfolio screen
+                navigation.navigate("AddWork");
                 break;
             case "events":
                 navigation.navigate("Events");
@@ -456,11 +459,19 @@ export default function NetworkingDashboard({
                         {/* Main Content */}
                         <View style={styles.cardMainContent}>
                             {/* Avatar */}
-                            {profile?.avatar_url ? (
-                                <Image
-                                    source={{ uri: profile.avatar_url }}
-                                    style={styles.cardAvatar}
-                                />
+                            {profile?.avatar_url && profile.avatar_url.startsWith("http") && !avatarError ? (
+                                <View style={styles.cardAvatarWrapper}>
+                                    <Image
+                                        key={profile.avatar_url}
+                                        source={{ uri: profile.avatar_url }}
+                                        style={styles.cardAvatarImage}
+                                        resizeMode="cover"
+                                        onError={() => {
+                                            console.log("Dashboard avatar failed to load, showing placeholder");
+                                            setAvatarError(true);
+                                        }}
+                                    />
+                                </View>
                             ) : (
                                 <LinearGradient
                                     colors={["#6366f1", "#a855f7"]}
@@ -570,9 +581,12 @@ export default function NetworkingDashboard({
 
     const renderQuickActions = () => {
         // Build dynamic quick actions based on user role
+        // RBAC: Only show "My Event" for Admin (chairman) or Manager (coordinator) roles
+        const canManageEvent = eventStaffRole && ['chairman', 'coordinator'].includes(eventStaffRole);
+
         const dynamicActions = QUICK_ACTIONS.map(action => {
-            // Replace Scan with "My Event" for event staff
-            if (action.id === "scan" && eventStaffRole) {
+            // Replace Scan with "My Event" for Admin/Manager roles only
+            if (action.id === "scan" && canManageEvent) {
                 return {
                     id: "manage",
                     icon: Crown,
@@ -649,6 +663,7 @@ export default function NetworkingDashboard({
                                         <Image
                                             source={{ uri: connection.profile.avatar_url }}
                                             style={styles.connectionAvatar}
+                                            resizeMode="cover"
                                         />
                                     ) : (
                                         <LinearGradient
@@ -971,6 +986,19 @@ const styles = StyleSheet.create({
         borderWidth: 4,
         borderColor: "#6366f1",
     },
+    cardAvatarWrapper: {
+        width: 110,
+        height: 110,
+        borderRadius: 55,
+        borderWidth: 4,
+        borderColor: "#6366f1",
+        overflow: "hidden",
+    },
+    cardAvatarImage: {
+        width: "100%",
+        height: "100%",
+        borderRadius: 51, // Slightly smaller than wrapper to avoid edge artifacts
+    },
     cardAvatarPlaceholder: {
         width: 110,
         height: 110,
@@ -1092,7 +1120,7 @@ const styles = StyleSheet.create({
 
     // Quick Actions
     quickActionsContainer: {
-        marginBottom: 24,
+        marginBottom: 28,
     },
     quickActionsGrid: {
         flexDirection: "row",
@@ -1100,20 +1128,26 @@ const styles = StyleSheet.create({
     },
     quickActionButton: {
         alignItems: "center",
-        width: (width - 60) / 4,
+        width: (width - 50) / 5, // 5 buttons now
     },
     quickActionGradient: {
-        width: 56,
-        height: 56,
+        width: 52,
+        height: 52,
         borderRadius: 16,
         alignItems: "center",
         justifyContent: "center",
-        marginBottom: 7,
+        marginBottom: 6,
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.25,
+        shadowRadius: 8,
+        elevation: 5,
     },
     quickActionLabel: {
-        fontSize: 12,
-        fontWeight: "500",
-        color: "#d1d5db",
+        fontSize: 11,
+        fontWeight: "600",
+        color: "#e5e7eb",
+        letterSpacing: 0.2,
     },
 
     // Sections

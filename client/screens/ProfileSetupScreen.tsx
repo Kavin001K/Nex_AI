@@ -60,6 +60,7 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+import { useAuthContext } from "@/context/AuthContext";
 
 const { width, height } = Dimensions.get("window");
 
@@ -287,6 +288,7 @@ const inputStyles = StyleSheet.create({
 export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenProps) {
     const insets = useSafeAreaInsets();
     const { user, clearNewSignupFlag } = useAuth();
+    const { refreshProfileStatus } = useAuthContext();
     const [currentStep, setCurrentStep] = useState(1);
     const [isLoading, setIsLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
@@ -567,8 +569,10 @@ export default function ProfileSetupScreen({ navigation }: ProfileSetupScreenPro
 
             triggerHaptic("success");
             clearNewSignupFlag();
-            // Navigate to AppTour for new users to learn about the app
-            navigation.replace("AppTour");
+
+            // Refresh auth status - this will transition from PROFILE_INCOMPLETE to AUTHENTICATED
+            // The navigator will automatically show the main app with AppTour
+            await refreshProfileStatus();
         } catch (e: any) {
             console.log("Save profile error:", e);
             Alert.alert("Error", "Failed to save profile. Please try again.");

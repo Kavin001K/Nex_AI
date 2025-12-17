@@ -17,10 +17,10 @@ import {
     Alert,
     Share,
     ActivityIndicator,
-    Text
+    Text,
+    Image,
 } from "react-native";
 import * as Clipboard from 'expo-clipboard';
-import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -57,7 +57,10 @@ import {
     Heart,
     Instagram,
     MoreVertical,
-    Copy
+    Copy,
+    Briefcase,
+    ExternalLink,
+    Plus,
 } from "lucide-react-native";
 
 import { ThemedText } from "@/components/ThemedText";
@@ -93,6 +96,7 @@ export default function UserProfileScreen({ navigation, route }: any) {
     const [isLoading, setIsLoading] = useState(true);
     const [isActionLoading, setIsActionLoading] = useState(false);
     const [showSuccessModal, setShowSuccessModal] = useState(false);
+    const [portfolioItems, setPortfolioItems] = useState<any[]>([]);
 
     // Dynamic Stats
     const [stats, setStats] = useState({
@@ -155,6 +159,18 @@ export default function UserProfileScreen({ navigation, route }: any) {
             Alert.alert("Error", "Could not load profile.");
         } finally {
             setIsLoading(false);
+        }
+
+        // C. Fetch Portfolio Items
+        try {
+            const { data } = await supabase.rpc('get_user_portfolio', {
+                p_user_id: profileId,
+            });
+            if (data?.success) {
+                setPortfolioItems(data.items || []);
+            }
+        } catch (e) {
+            console.log('Error fetching portfolio:', e);
         }
     };
 
@@ -279,7 +295,13 @@ export default function UserProfileScreen({ navigation, route }: any) {
             {/* PARALLAX HEADER */}
             <Animated.View style={[styles.header, headerStyle]}>
                 {profile?.avatar_url && (
-                    <Image source={{ uri: profile.avatar_url }} style={StyleSheet.absoluteFill} contentFit="cover" blurRadius={10} />
+                    <Image
+                        key={`${profile.avatar_url}-blur`}
+                        source={{ uri: profile.avatar_url }}
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="cover"
+                        blurRadius={10}
+                    />
                 )}
                 <View style={styles.headerOverlay} />
                 <View style={[styles.headerTop, { paddingTop: insets.top }]}>
@@ -305,7 +327,12 @@ export default function UserProfileScreen({ navigation, route }: any) {
                     <View style={styles.profileHeader}>
                         <Animated.View style={[styles.avatarContainer, avatarStyle]}>
                             {profile?.avatar_url ? (
-                                <Image source={{ uri: profile.avatar_url }} style={styles.avatar} contentFit="cover" />
+                                <Image
+                                    key={profile.avatar_url}
+                                    source={{ uri: profile.avatar_url }}
+                                    style={styles.avatar}
+                                    resizeMode="cover"
+                                />
                             ) : (
                                 <View style={[styles.avatar, styles.placeholderAvatar]}>
                                     <Text style={styles.initials}>{profile?.full_name?.charAt(0)}</Text>
@@ -426,6 +453,84 @@ export default function UserProfileScreen({ navigation, route }: any) {
                         <Text style={styles.bioText}>{profile?.bio || "No bio added yet."}</Text>
                     </View>
 
+                    {/* PORTFOLIO / WORK */}
+                    {(portfolioItems.length > 0 || isOwnProfile) && (
+                        <View style={styles.section}>
+                            <View style={styles.sectionHeader}>
+                                <Text style={styles.sectionTitle}>Work</Text>
+                                {isOwnProfile && (
+                                    <Pressable
+                                        onPress={() => navigation.navigate("AddWork")}
+                                        style={styles.addWorkButton}
+                                    >
+                                        <Plus size={16} color="#6366f1" />
+                                        <Text style={styles.addWorkText}>Add</Text>
+                                    </Pressable>
+                                )}
+                            </View>
+
+                            {portfolioItems.length > 0 ? (
+                                <View style={styles.portfolioGrid}>
+                                    {portfolioItems.slice(0, 6).map((item, index) => {
+                                        const hasMultipleImages = item.additional_images && item.additional_images.length > 0;
+                                        const totalImages = 1 + (item.additional_images?.length || 0);
+
+                                        return (
+                                            <Pressable
+                                                key={item.id}
+                                                style={styles.portfolioItem}
+                                                onPress={() => {
+                                                    if (item.link_url) {
+                                                        Linking.openURL(item.link_url);
+                                                    }
+                                                }}
+                                            >
+                                                {item.image_url ? (
+                                                    <Image
+                                                        source={{ uri: item.image_url }}
+                                                        style={styles.portfolioImage}
+                                                        resizeMode="cover"
+                                                    />
+                                                ) : (
+                                                    <View style={styles.portfolioPlaceholder}>
+                                                        <Briefcase size={24} color="#6366f1" />
+                                                    </View>
+                                                )}
+
+                                                {/* Multiple images badge */}
+                                                {hasMultipleImages && (
+                                                    <View style={styles.multiImageBadge}>
+                                                        <Text style={styles.multiImageBadgeText}>
+                                                            +{totalImages}
+                                                        </Text>
+                                                    </View>
+                                                )}
+
+                                                <View style={styles.portfolioOverlay}>
+                                                    <Text style={styles.portfolioTitle} numberOfLines={1}>
+                                                        {item.title || 'Untitled'}
+                                                    </Text>
+                                                    {item.link_url && (
+                                                        <ExternalLink size={12} color="#FFFFFF" />
+                                                    )}
+                                                </View>
+                                            </Pressable>
+                                        );
+                                    })}
+                                </View>
+                            ) : isOwnProfile ? (
+                                <Pressable
+                                    onPress={() => navigation.navigate("AddWork")}
+                                    style={styles.emptyPortfolio}
+                                >
+                                    <Briefcase size={32} color="#6b7280" />
+                                    <Text style={styles.emptyPortfolioText}>Showcase your work</Text>
+                                    <Text style={styles.emptyPortfolioSubtext}>Add projects, photos, and links</Text>
+                                </Pressable>
+                            ) : null}
+                        </View>
+                    )}
+
                     {/* LINKS */}
                     <View style={styles.section}>
                         <Text style={styles.sectionTitle}>Links</Text>
@@ -457,8 +562,9 @@ export default function UserProfileScreen({ navigation, route }: any) {
 
             <ConnectionSuccessModal
                 visible={showSuccessModal}
-                profile={profile}
-                onClose={() => setShowSuccessModal(false)}
+                onDismiss={() => setShowSuccessModal(false)}
+                connectedUserName={profile?.full_name || "User"}
+                connectedUserAvatar={profile?.avatar_url}
             />
         </View>
     );
@@ -512,6 +618,102 @@ const styles = StyleSheet.create({
     linkButton: {
         width: 44, height: 44, borderRadius: 22, backgroundColor: 'rgba(255,255,255,0.1)',
         justifyContent: 'center', alignItems: 'center'
+    },
+    sectionHeader: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginBottom: 12,
+    },
+    addWorkButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        backgroundColor: 'rgba(99, 102, 241, 0.15)',
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 12,
+    },
+    addWorkText: {
+        fontSize: 13,
+        fontWeight: '600',
+        color: '#6366f1',
+    },
+    portfolioGrid: {
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: 10,
+    },
+    portfolioItem: {
+        width: (SCREEN_WIDTH - 70) / 3,
+        height: (SCREEN_WIDTH - 70) / 3,
+        borderRadius: 12,
+        overflow: 'hidden',
+        backgroundColor: 'rgba(255,255,255,0.05)',
+    },
+    portfolioImage: {
+        width: '100%',
+        height: '100%',
+    },
+    portfolioPlaceholder: {
+        width: '100%',
+        height: '100%',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(99, 102, 241, 0.1)',
+    },
+    multiImageBadge: {
+        position: 'absolute',
+        top: 6,
+        right: 6,
+        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        paddingHorizontal: 6,
+        paddingVertical: 2,
+        borderRadius: 8,
+    },
+    multiImageBadgeText: {
+        fontSize: 10,
+        fontWeight: '700',
+        color: '#FFFFFF',
+    },
+    portfolioOverlay: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        backgroundColor: 'rgba(0,0,0,0.6)',
+        paddingHorizontal: 6,
+        paddingVertical: 4,
+    },
+    portfolioTitle: {
+        flex: 1,
+        fontSize: 10,
+        color: 'white',
+        fontWeight: '500',
+    },
+    emptyPortfolio: {
+        alignItems: 'center',
+        justifyContent: 'center',
+        paddingVertical: 40,
+        backgroundColor: 'rgba(255,255,255,0.03)',
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.1)',
+        borderStyle: 'dashed',
+    },
+    emptyPortfolioText: {
+        fontSize: 16,
+        fontWeight: '600',
+        color: '#9ca3af',
+        marginTop: 12,
+    },
+    emptyPortfolioSubtext: {
+        fontSize: 13,
+        color: '#6b7280',
+        marginTop: 4,
     },
     prominentIdTag: {
         flexDirection: 'row',

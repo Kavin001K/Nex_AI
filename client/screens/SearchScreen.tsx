@@ -134,7 +134,11 @@ export default function SearchScreen({ navigation }: SearchScreenProps) {
             >
                 <BlurView intensity={20} tint="dark" style={styles.resultContent}>
                     {item.avatar_url ? (
-                        <Image source={{ uri: item.avatar_url }} style={styles.avatar} />
+                        <Image
+                            source={{ uri: item.avatar_url }}
+                            style={styles.avatar}
+                            resizeMode="cover"
+                        />
                     ) : (
                         <View style={styles.avatarPlaceholder}>
                             <ThemedText style={styles.avatarText}>
@@ -286,6 +290,12 @@ export default function SearchScreen({ navigation }: SearchScreenProps) {
                 ]}
                 ListEmptyComponent={!isSearching ? renderEmpty : null}
                 showsVerticalScrollIndicator={false}
+                // Performance optimizations
+                removeClippedSubviews={Platform.OS === 'android'}
+                maxToRenderPerBatch={10}
+                windowSize={11}
+                initialNumToRender={10}
+                keyboardShouldPersistTaps="handled"
             />
         </View>
     );

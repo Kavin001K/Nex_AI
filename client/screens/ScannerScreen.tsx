@@ -271,13 +271,8 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
             triggerHaptic("success");
             setConnectionStatus("success");
 
-            // Show celebration animation (skip if already connected)
-            if (!connectResult.alreadyConnected) {
-                setShowCelebration(true);
-            } else {
-                // Already connected, just navigate
-                navigation.replace("ConnectionDetail", { id: targetUserId });
-            }
+            // Show celebration animation
+            setShowCelebration(true);
         } catch (e: any) {
             console.log("Connection error:", e);
             triggerHaptic("error");

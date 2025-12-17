@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
 import {
     StyleSheet,
     View,
@@ -7,11 +7,12 @@ import {
     TextInput,
     Dimensions,
     Platform,
-    Image,
     KeyboardAvoidingView,
     Alert,
     Modal,
     ActivityIndicator,
+    Keyboard,
+    Image,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -22,6 +23,8 @@ import Animated, {
     FadeIn,
     FadeInDown,
     FadeInUp,
+    FadeInLeft,
+    FadeInRight,
     SlideInUp,
     SlideInDown,
     ZoomIn,
@@ -54,7 +57,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
-const { width } = Dimensions.get("window");
+const { width, height } = Dimensions.get("window");
 
 type ChatRoomScreenProps = NativeStackScreenProps<RootStackParamList, "ChatRoom">;
 
@@ -68,6 +71,9 @@ interface Message {
     file_name?: string;
     is_read: boolean;
     created_at: string;
+    // Local state for optimistic updates
+    _sending?: boolean;
+    _sent?: boolean;
 }
 
 interface OtherUser {
@@ -85,6 +91,7 @@ export default function ChatRoomScreen({
     const insets = useSafeAreaInsets();
     const { user } = useAuth();
     const flatListRef = useRef<FlatList>(null);
+    const subscriptionRef = useRef<any>(null);
 
     const [messages, setMessages] = useState<Message[]>([]);
     const [newMessage, setNewMessage] = useState("");
@@ -95,15 +102,114 @@ export default function ChatRoomScreen({
     const [uploadProgress, setUploadProgress] = useState(0);
     const [previewImage, setPreviewImage] = useState<string | null>(null);
     const [showMenu, setShowMenu] = useState(false);
+    const [keyboardHeight, setKeyboardHeight] = useState(0);
+
+    // Listen to keyboard events for Android
+    useEffect(() => {
+        const showSub = Keyboard.addListener(
+            Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+            (e) => setKeyboardHeight(e.endCoordinates.height)
+        );
+        const hideSub = Keyboard.addListener(
+            Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+            () => setKeyboardHeight(0)
+        );
+        return () => {
+            showSub.remove();
+            hideSub.remove();
+        };
+    }, []);
 
     useEffect(() => {
         if (user && chatId) {
             fetchChatDetails();
             fetchMessages();
-            subscribeToMessages();
             markAsRead();
         }
+
+        return () => {
+            // Cleanup subscription on unmount
+            if (subscriptionRef.current) {
+                supabase.removeChannel(subscriptionRef.current);
+            }
+        };
     }, [chatId, user]);
+
+    // Set up real-time subscription separately
+    useEffect(() => {
+        if (!chatId) return;
+
+        // Create subscription channel
+        const channel = supabase
+            .channel(`chat-messages-${chatId}`)
+            .on(
+                "postgres_changes",
+                {
+                    event: "INSERT",
+                    schema: "public",
+                    table: "messages",
+                    filter: `chat_id=eq.${chatId}`,
+                },
+                (payload) => {
+                    const newMsg = payload.new as Message;
+                    // Only add if not already in messages (avoid duplicates from optimistic updates)
+                    setMessages((prev) => {
+                        // Check if message already exists (by id or temporary id)
+                        const exists = prev.some(m =>
+                            m.id === newMsg.id ||
+                            (m._sending && m.content === newMsg.content && m.sender_id === newMsg.sender_id)
+                        );
+
+                        if (exists) {
+                            // Replace the temporary message with the real one
+                            return prev.map(m => {
+                                if (m._sending && m.content === newMsg.content && m.sender_id === newMsg.sender_id) {
+                                    return { ...newMsg, _sent: true };
+                                }
+                                if (m.id === newMsg.id) {
+                                    return { ...newMsg, _sent: true };
+                                }
+                                return m;
+                            });
+                        }
+
+                        return [...prev, { ...newMsg, _sent: true }];
+                    });
+
+                    // Scroll to bottom
+                    setTimeout(() => {
+                        flatListRef.current?.scrollToEnd({ animated: true });
+                    }, 100);
+
+                    // Mark as read if from other user
+                    if (newMsg.sender_id !== user?.id) {
+                        markAsRead();
+                    }
+                }
+            )
+            .on(
+                "postgres_changes",
+                {
+                    event: "UPDATE",
+                    schema: "public",
+                    table: "messages",
+                    filter: `chat_id=eq.${chatId}`,
+                },
+                (payload) => {
+                    const updatedMsg = payload.new as Message;
+                    setMessages((prev) =>
+                        prev.map((m) => (m.id === updatedMsg.id ? { ...updatedMsg, _sent: true } : m))
+                    );
+                }
+            )
+            .subscribe();
+
+        subscriptionRef.current = channel;
+
+        return () => {
+            supabase.removeChannel(channel);
+        };
+    }, [chatId, user?.id]);
 
     const fetchChatDetails = async () => {
         if (!user || !chatId) return;
@@ -165,39 +271,18 @@ export default function ChatRoomScreen({
                 .order("created_at", { ascending: true });
 
             if (error) throw error;
-            setMessages(data || []);
+            // Mark all messages as sent
+            setMessages((data || []).map(m => ({ ...m, _sent: true })));
+
+            // Scroll to bottom after loading
+            setTimeout(() => {
+                flatListRef.current?.scrollToEnd({ animated: false });
+            }, 200);
         } catch (e) {
             console.log("Error fetching messages:", e);
         } finally {
             setIsLoading(false);
         }
-    };
-
-    const subscribeToMessages = () => {
-        if (!chatId) return;
-
-        const channel = supabase
-            .channel(`chat-${chatId}`)
-            .on(
-                "postgres_changes",
-                {
-                    event: "INSERT",
-                    schema: "public",
-                    table: "messages",
-                    filter: `chat_id=eq.${chatId}`,
-                },
-                (payload) => {
-                    setMessages((prev) => [...prev, payload.new as Message]);
-                    setTimeout(() => {
-                        flatListRef.current?.scrollToEnd({ animated: true });
-                    }, 100);
-                }
-            )
-            .subscribe();
-
-        return () => {
-            supabase.removeChannel(channel);
-        };
     };
 
     const markAsRead = async () => {
@@ -240,20 +325,56 @@ export default function ChatRoomScreen({
         if (!newMessage.trim() || !user || !chatId) return;
 
         triggerHaptic();
-        setIsSending(true);
         const messageText = newMessage.trim();
         setNewMessage("");
 
+        // Create optimistic message
+        const optimisticId = `temp-${Date.now()}`;
+        const optimisticMessage: Message = {
+            id: optimisticId,
+            chat_id: chatId,
+            sender_id: user.id,
+            content: messageText,
+            message_type: "text",
+            is_read: false,
+            created_at: new Date().toISOString(),
+            _sending: true,
+            _sent: false,
+        };
+
+        // Add optimistic message immediately
+        setMessages((prev) => [...prev, optimisticMessage]);
+
+        // Scroll to bottom immediately
+        setTimeout(() => {
+            flatListRef.current?.scrollToEnd({ animated: true });
+        }, 50);
+
+        setIsSending(true);
+
         try {
             // Insert message
-            const { error: insertError } = await supabase.from("messages").insert({
-                chat_id: chatId,
-                sender_id: user.id,
-                content: messageText,
-                message_type: "text",
-            });
+            const { data: insertedMsg, error: insertError } = await supabase
+                .from("messages")
+                .insert({
+                    chat_id: chatId,
+                    sender_id: user.id,
+                    content: messageText,
+                    message_type: "text",
+                })
+                .select()
+                .single();
 
             if (insertError) throw insertError;
+
+            // Update the optimistic message with real data
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === optimisticId
+                        ? { ...insertedMsg, _sending: false, _sent: true }
+                        : m
+                )
+            );
 
             // Update chat with last message
             const { data: chat } = await supabase
@@ -282,7 +403,10 @@ export default function ChatRoomScreen({
             }
         } catch (e) {
             console.log("Error sending message:", e);
-            setNewMessage(messageText); // Restore message on error
+            // Remove the failed optimistic message and restore input
+            setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
+            setNewMessage(messageText);
+            Alert.alert("Error", "Failed to send message. Please try again.");
         } finally {
             setIsSending(false);
         }
@@ -331,6 +455,25 @@ export default function ChatRoomScreen({
         setIsSending(true);
         setUploadProgress(0);
 
+        // Create optimistic message
+        const optimisticId = `temp-${Date.now()}`;
+        const optimisticMessage: Message = {
+            id: optimisticId,
+            chat_id: chatId,
+            sender_id: user.id,
+            content: type === "image" ? "📷 Photo" : `📎 ${fileName || "File"}`,
+            message_type: type,
+            media_url: uri, // Use local URI initially
+            file_name: fileName,
+            is_read: false,
+            created_at: new Date().toISOString(),
+            _sending: true,
+            _sent: false,
+        };
+
+        setMessages((prev) => [...prev, optimisticMessage]);
+        flatListRef.current?.scrollToEnd({ animated: true });
+
         try {
             // Fetch the file
             const response = await fetch(uri);
@@ -351,6 +494,7 @@ export default function ChatRoomScreen({
 
             if (uploadError) {
                 console.log("Upload error:", uploadError);
+                setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
                 Alert.alert("Upload Failed", "Could not upload the file. Please try again.");
                 return;
             }
@@ -360,31 +504,30 @@ export default function ChatRoomScreen({
                 .from("chat_media")
                 .getPublicUrl(filename);
 
-            // Create message with media
-            const optimisticMessage: Message = {
-                id: `temp-${Date.now()}`,
-                chat_id: chatId,
-                sender_id: user.id,
-                content: type === "image" ? "📷 Photo" : `📎 ${fileName || "File"}`,
-                message_type: type,
-                media_url: urlData.publicUrl,
-                file_name: fileName,
-                is_read: false,
-                created_at: new Date().toISOString(),
-            };
-
-            setMessages((prev) => [...prev, optimisticMessage]);
-            flatListRef.current?.scrollToEnd({ animated: true });
-
             // Insert message to database
-            await supabase.from("messages").insert({
-                chat_id: chatId,
-                sender_id: user.id,
-                content: type === "image" ? "📷 Photo" : `📎 ${fileName || "File"}`,
-                message_type: type,
-                media_url: urlData.publicUrl,
-                file_name: fileName,
-            });
+            const { data: insertedMsg, error: insertError } = await supabase
+                .from("messages")
+                .insert({
+                    chat_id: chatId,
+                    sender_id: user.id,
+                    content: type === "image" ? "📷 Photo" : `📎 ${fileName || "File"}`,
+                    message_type: type,
+                    media_url: urlData.publicUrl,
+                    file_name: fileName,
+                })
+                .select()
+                .single();
+
+            if (insertError) throw insertError;
+
+            // Update the optimistic message
+            setMessages((prev) =>
+                prev.map((m) =>
+                    m.id === optimisticId
+                        ? { ...insertedMsg, _sending: false, _sent: true }
+                        : m
+                )
+            );
 
             // Update chat
             await supabase
@@ -398,6 +541,7 @@ export default function ChatRoomScreen({
 
         } catch (e) {
             console.log("Error uploading media:", e);
+            setMessages((prev) => prev.filter((m) => m.id !== optimisticId));
             Alert.alert("Error", "Failed to send media. Please try again.");
         } finally {
             setIsSending(false);
@@ -415,9 +559,14 @@ export default function ChatRoomScreen({
         const showAvatar =
             !isOwn && (index === 0 || messages[index - 1]?.sender_id !== item.sender_id);
 
+        // Smooth animation for new messages
+        const messageAnimation = isOwn
+            ? FadeInRight.delay(30).duration(200).springify().damping(15)
+            : FadeInLeft.delay(30).duration(200).springify().damping(15);
+
         return (
             <Animated.View
-                entering={isOwn ? SlideInDown.delay(50).springify() : SlideInUp.delay(50).springify()}
+                entering={messageAnimation}
                 style={[styles.messageContainer, isOwn && styles.messageContainerOwn]}
             >
                 {!isOwn && showAvatar && (
@@ -429,6 +578,7 @@ export default function ChatRoomScreen({
                             <Image
                                 source={{ uri: otherUser.avatar_url }}
                                 style={styles.messageAvatar}
+                                resizeMode="cover"
                             />
                         ) : (
                             <View style={styles.messageAvatarPlaceholder}>
@@ -489,16 +639,20 @@ export default function ChatRoomScreen({
                         </ThemedText>
                     )}
 
-                    {/* Time and Read Status */}
+                    {/* Time and Delivery Status - Grey double tick only for sent messages, no read receipts */}
                     <View style={styles.messageFooter}>
                         <ThemedText style={styles.messageTime}>
                             {formatTime(item.created_at)}
                         </ThemedText>
                         {isOwn && (
-                            item.is_read ? (
-                                <CheckCheck size={14} color="#22c55e" style={{ marginLeft: 4 }} />
+                            item._sending ? (
+                                <ActivityIndicator size={10} color="#9ca3af" style={{ marginLeft: 4 }} />
+                            ) : item._sent ? (
+                                // Grey double tick = message sent/delivered (no read indicator)
+                                <CheckCheck size={14} color="#9ca3af" style={{ marginLeft: 4 }} />
                             ) : (
-                                <Check size={14} color="#9ca3af" style={{ marginLeft: 4 }} />
+                                // Single tick = sending
+                                <Check size={14} color="#6b7280" style={{ marginLeft: 4 }} />
                             )
                         )}
                     </View>
@@ -507,10 +661,16 @@ export default function ChatRoomScreen({
         );
     };
 
+    // Calculate input container padding for Android
+    const inputBottomPadding = Platform.OS === 'android'
+        ? Math.max(insets.bottom + 8, 16)
+        : insets.bottom + 8;
+
     return (
         <KeyboardAvoidingView
             style={styles.container}
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
         >
             <LinearGradient
                 colors={["#0f172a", "#050505", "#050505"]}
@@ -519,44 +679,47 @@ export default function ChatRoomScreen({
 
             {/* Header */}
             <Animated.View
-                entering={FadeIn}
-                style={[styles.header, { paddingTop: insets.top + 8 }]}
+                entering={FadeInDown.duration(300).springify()}
+                style={[styles.header, { paddingTop: insets.top + 10 }]}
             >
-                <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-                    <ArrowLeft size={24} color="#FFFFFF" />
-                </Pressable>
+                <BlurView intensity={60} tint="dark" style={styles.headerBlur}>
+                    <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+                        <ArrowLeft size={24} color="#FFFFFF" />
+                    </Pressable>
 
-                <Pressable
-                    style={styles.headerInfo}
-                    onPress={() => {
-                        if (otherUser) {
-                            navigation.navigate("ConnectionDetail", { id: otherUser.id });
-                        }
-                    }}
-                >
-                    {otherUser?.avatar_url ? (
-                        <Image
-                            source={{ uri: otherUser.avatar_url }}
-                            style={styles.headerAvatar}
-                        />
-                    ) : (
-                        <View style={styles.headerAvatarPlaceholder}>
-                            <ThemedText style={styles.headerAvatarText}>
-                                {otherUser?.full_name?.charAt(0) || "?"}
+                    <Pressable
+                        style={styles.headerInfo}
+                        onPress={() => {
+                            if (otherUser) {
+                                navigation.navigate("ConnectionDetail", { id: otherUser.id });
+                            }
+                        }}
+                    >
+                        {otherUser?.avatar_url ? (
+                            <Image
+                                source={{ uri: otherUser.avatar_url }}
+                                style={styles.headerAvatar}
+                                resizeMode="cover"
+                            />
+                        ) : (
+                            <View style={styles.headerAvatarPlaceholder}>
+                                <ThemedText style={styles.headerAvatarText}>
+                                    {otherUser?.full_name?.charAt(0) || "?"}
+                                </ThemedText>
+                            </View>
+                        )}
+                        <View style={styles.headerTextContainer}>
+                            <ThemedText style={styles.headerName}>
+                                {otherUser?.full_name || "Loading..."}
                             </ThemedText>
+                            {/* Removed "Active now" status - keeping it mysterious */}
                         </View>
-                    )}
-                    <View style={styles.headerTextContainer}>
-                        <ThemedText style={styles.headerName}>
-                            {otherUser?.full_name || "Loading..."}
-                        </ThemedText>
-                        <ThemedText style={styles.headerStatus}>Active now</ThemedText>
-                    </View>
-                </Pressable>
+                    </Pressable>
 
-                <Pressable style={styles.moreButton} onPress={() => setShowMenu(true)}>
-                    <MoreVertical size={24} color="#FFFFFF" />
-                </Pressable>
+                    <Pressable style={styles.moreButton} onPress={() => setShowMenu(true)}>
+                        <MoreVertical size={24} color="#FFFFFF" />
+                    </Pressable>
+                </BlurView>
             </Animated.View>
 
             {/* Messages */}
@@ -565,17 +728,60 @@ export default function ChatRoomScreen({
                 data={messages}
                 renderItem={renderMessage}
                 keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.messagesList}
+                contentContainerStyle={[
+                    styles.messagesList,
+                    { paddingBottom: Platform.OS === 'android' ? 12 : 12 }
+                ]}
                 showsVerticalScrollIndicator={false}
                 onContentSizeChange={() =>
                     flatListRef.current?.scrollToEnd({ animated: false })
                 }
+                onLayout={() =>
+                    flatListRef.current?.scrollToEnd({ animated: false })
+                }
+                maintainVisibleContentPosition={{
+                    minIndexForVisible: 0,
+                    autoscrollToTopThreshold: 100,
+                }}
+                // Performance optimizations
+                removeClippedSubviews={Platform.OS === 'android'}
+                maxToRenderPerBatch={15}
+                windowSize={21}
+                initialNumToRender={20}
+                getItemLayout={undefined}
+                ListEmptyComponent={
+                    !isLoading ? (
+                        <Animated.View
+                            entering={FadeIn.delay(200).duration(400)}
+                            style={styles.emptyStateContainer}
+                        >
+                            <View style={styles.emptyStateIcon}>
+                                <Send size={32} color="#6366f1" />
+                            </View>
+                            <ThemedText style={styles.emptyStateTitle}>
+                                Start the conversation
+                            </ThemedText>
+                            <ThemedText style={styles.emptyStateText}>
+                                Send a message to {otherUser?.full_name?.split(' ')[0] || 'connect'}
+                            </ThemedText>
+                        </Animated.View>
+                    ) : null
+                }
             />
 
-            {/* Input */}
+            {/* Input - Fixed for Android keyboard */}
             <Animated.View
                 entering={SlideInUp}
-                style={[styles.inputContainer, { paddingBottom: insets.bottom + 8 }]}
+                style={[
+                    styles.inputContainer,
+                    {
+                        paddingBottom: inputBottomPadding,
+                        // For Android, use marginBottom when keyboard is open
+                        ...(Platform.OS === 'android' && keyboardHeight > 0 && {
+                            marginBottom: 0,
+                        })
+                    }
+                ]}
             >
                 <BlurView intensity={40} tint="dark" style={styles.inputBlur}>
                     <TextInput
@@ -586,6 +792,7 @@ export default function ChatRoomScreen({
                         onChangeText={setNewMessage}
                         multiline
                         maxLength={1000}
+                        returnKeyType="default"
                     />
 
                     {/* Attachment Button */}
@@ -792,18 +999,22 @@ const styles = StyleSheet.create({
         marginVertical: 4,
     },
     header: {
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(99, 102, 241, 0.15)",
+        overflow: "hidden",
+    },
+    headerBlur: {
         flexDirection: "row",
         alignItems: "center",
         paddingHorizontal: 16,
-        paddingBottom: 16,
-        borderBottomWidth: 1,
-        borderBottomColor: "#1E1E1E",
+        paddingBottom: 14,
+        paddingTop: 8,
     },
     backButton: {
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: "#1E1E1E",
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
         alignItems: "center",
         justifyContent: "center",
     },
@@ -811,19 +1022,19 @@ const styles = StyleSheet.create({
         flex: 1,
         flexDirection: "row",
         alignItems: "center",
-        marginLeft: 12,
+        marginLeft: 14,
     },
     headerAvatar: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
+        width: 46,
+        height: 46,
+        borderRadius: 23,
         borderWidth: 2,
         borderColor: "#6366f1",
     },
     headerAvatarPlaceholder: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
+        width: 46,
+        height: 46,
+        borderRadius: 23,
         backgroundColor: "#6366f1",
         alignItems: "center",
         justifyContent: "center",
@@ -835,11 +1046,13 @@ const styles = StyleSheet.create({
     },
     headerTextContainer: {
         marginLeft: 12,
+        flex: 1,
     },
     headerName: {
-        fontSize: 16,
+        fontSize: 17,
         fontWeight: "600",
         color: "#FFFFFF",
+        letterSpacing: 0.3,
     },
     headerStatus: {
         fontSize: 12,
@@ -850,17 +1063,18 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: "#1E1E1E",
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
         alignItems: "center",
         justifyContent: "center",
     },
     messagesList: {
         padding: 16,
-        paddingBottom: 8,
+        paddingBottom: 12,
+        flexGrow: 1,
     },
     messageContainer: {
         flexDirection: "row",
-        marginBottom: 8,
+        marginBottom: 10,
         alignItems: "flex-end",
     },
     messageContainerOwn: {
@@ -893,25 +1107,38 @@ const styles = StyleSheet.create({
     messageBubble: {
         maxWidth: width * 0.75,
         padding: 12,
-        borderRadius: 20,
+        paddingHorizontal: 14,
+        borderRadius: 18,
+        // Add subtle shadow for depth
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 2,
     },
     messageBubbleOwn: {
         backgroundColor: "#6366f1",
-        borderBottomRightRadius: 4,
+        borderBottomRightRadius: 6,
+        // Gradient-like effect with border
+        borderWidth: 1,
+        borderColor: "rgba(139, 92, 246, 0.3)",
     },
     messageBubbleOther: {
-        backgroundColor: "#1E1E1E",
-        borderBottomLeftRadius: 4,
+        backgroundColor: "#1a1a2e",
+        borderBottomLeftRadius: 6,
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.15)",
     },
     messageText: {
         fontSize: 15,
-        lineHeight: 20,
+        lineHeight: 22,
+        letterSpacing: 0.2,
     },
     messageTextOwn: {
         color: "#FFFFFF",
     },
     messageTextOther: {
-        color: "#E0E0E0",
+        color: "#f0f0f5",
     },
     messageTime: {
         fontSize: 10,
@@ -920,43 +1147,55 @@ const styles = StyleSheet.create({
         alignSelf: "flex-end",
     },
     inputContainer: {
-        paddingHorizontal: 16,
-        paddingTop: 8,
+        paddingHorizontal: 12,
+        paddingTop: 10,
         borderTopWidth: 1,
-        borderTopColor: "#1E1E1E",
+        borderTopColor: "rgba(99, 102, 241, 0.1)",
+        backgroundColor: "#050505",
     },
     inputBlur: {
         flexDirection: "row",
         alignItems: "flex-end",
-        backgroundColor: "rgba(30, 30, 30, 0.8)",
-        borderRadius: 24,
-        paddingLeft: 16,
-        paddingRight: 4,
-        paddingVertical: 4,
+        backgroundColor: "rgba(26, 26, 46, 0.95)",
+        borderRadius: 28,
+        paddingLeft: 18,
+        paddingRight: 6,
+        paddingVertical: 6,
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.2)",
+        // Subtle shadow
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.1,
+        shadowRadius: 8,
+        elevation: 4,
     },
     input: {
         flex: 1,
         fontSize: 16,
         color: "#FFFFFF",
-        maxHeight: 100,
-        paddingVertical: 12,
+        maxHeight: 120,
+        paddingVertical: 10,
+        lineHeight: 22,
     },
     sendButton: {
-        marginLeft: 8,
+        marginLeft: 6,
+        marginBottom: 2,
     },
     sendButtonDisabled: {
-        opacity: 0.5,
+        opacity: 0.4,
     },
     sendButtonGradient: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
+        width: 42,
+        height: 42,
+        borderRadius: 21,
         alignItems: "center",
         justifyContent: "center",
     },
     attachButton: {
-        padding: 10,
+        padding: 8,
         marginRight: 4,
+        marginBottom: 4,
     },
     // Message Media Styles
     messageBubbleImage: {
@@ -1067,5 +1306,35 @@ const styles = StyleSheet.create({
     imagePreview: {
         width: "100%",
         height: "100%",
+    },
+    // Empty state styles
+    emptyStateContainer: {
+        flex: 1,
+        justifyContent: "center",
+        alignItems: "center",
+        paddingVertical: 80,
+        paddingHorizontal: 40,
+    },
+    emptyStateIcon: {
+        width: 80,
+        height: 80,
+        borderRadius: 40,
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 20,
+    },
+    emptyStateTitle: {
+        fontSize: 20,
+        fontWeight: "600",
+        color: "#FFFFFF",
+        marginBottom: 8,
+        textAlign: "center",
+    },
+    emptyStateText: {
+        fontSize: 15,
+        color: "#9ca3af",
+        textAlign: "center",
+        lineHeight: 22,
     },
 });

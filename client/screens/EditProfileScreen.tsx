@@ -91,6 +91,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         resume_url: null as string | null,
         resume_visible: true,
     });
+    const [avatarError, setAvatarError] = useState(false);
 
     useEffect(() => {
         fetchProfile();
@@ -139,6 +140,8 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         } catch { }
     };
 
+    const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+
     const pickImage = async () => {
         triggerHaptic();
         const result = await ImagePicker.launchImageLibraryAsync({
@@ -148,13 +151,108 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
             quality: 0.8,
         });
 
-        if (!result.canceled) {
-            setFormData({ ...formData, avatar_url: result.assets[0].uri });
+        if (!result.canceled && result.assets[0]) {
+            const localUri = result.assets[0].uri;
+            // Immediately show the selected image in UI
+            setFormData(prev => ({ ...prev, avatar_url: localUri }));
+
+            // Start upload immediately for faster UX
+            await uploadAvatarImmediately(localUri);
+        }
+    };
+
+    // Upload avatar immediately after selection for instant feedback
+    const uploadAvatarImmediately = async (localUri: string) => {
+        if (!user) return;
+
+        setIsUploadingPhoto(true);
+        try {
+            const fileExt = localUri.split('.').pop()?.toLowerCase() || 'jpg';
+            const fileName = `avatar_${Date.now()}.${fileExt}`;
+            const filePath = `${user.id}/${fileName}`;
+
+            // Read the file and convert to blob
+            const response = await fetch(localUri);
+            const blob = await response.blob();
+
+            // Delete old avatar if exists (clean up storage)
+            if (profile?.avatar_url) {
+                try {
+                    const oldPath = profile.avatar_url.split('/avatars/')[1]?.split('?')[0];
+                    if (oldPath) {
+                        await supabase.storage.from('avatars').remove([oldPath]);
+                    }
+                } catch (e) {
+                    // Ignore cleanup errors
+                }
+            }
+
+            // Upload to Supabase Storage
+            const { data: uploadData, error: uploadError } = await supabase.storage
+                .from('avatars')
+                .upload(filePath, blob, {
+                    cacheControl: '0', // No cache to ensure fresh image
+                    upsert: true,
+                    contentType: `image/${fileExt}`,
+                });
+
+            if (uploadError) {
+                console.log("Avatar upload error:", uploadError);
+                Alert.alert(
+                    "Upload Issue",
+                    "Could not upload profile picture. Please try again.",
+                    [{ text: "OK" }]
+                );
+                // Revert to old avatar
+                setFormData(prev => ({ ...prev, avatar_url: profile?.avatar_url || null }));
+                return;
+            }
+
+            // Get public URL with cache-busting timestamp
+            const { data: urlData } = supabase.storage
+                .from('avatars')
+                .getPublicUrl(filePath);
+
+            // Add timestamp to bust CDN cache
+            const publicUrlWithCacheBust = `${urlData.publicUrl}?t=${Date.now()}`;
+
+            // Update formData with the new URL
+            setFormData(prev => ({ ...prev, avatar_url: publicUrlWithCacheBust }));
+
+            // Also update profile state for consistency
+            if (profile) {
+                setProfile({ ...profile, avatar_url: publicUrlWithCacheBust });
+            }
+
+            console.log("Avatar uploaded successfully:", publicUrlWithCacheBust);
+            triggerHaptic();
+        } catch (uploadErr) {
+            console.log("Error uploading avatar:", uploadErr);
+            Alert.alert("Error", "Failed to upload photo. Please try again.");
+            // Revert to old avatar
+            setFormData(prev => ({ ...prev, avatar_url: profile?.avatar_url || null }));
+        } finally {
+            setIsUploadingPhoto(false);
         }
     };
 
     const handleSave = async () => {
-        if (!user) return;
+        if (!user) {
+            Alert.alert("Error", "You must be logged in to save your profile");
+            return;
+        }
+
+        // Validation
+        if (!formData.full_name.trim()) {
+            Alert.alert("Required Field", "Please enter your full name");
+            return;
+        }
+
+        // Don't save while photo is uploading
+        if (isUploadingPhoto) {
+            Alert.alert("Please Wait", "Photo is still uploading...");
+            return;
+        }
 
         triggerHaptic();
         setIsSaving(true);
@@ -162,79 +260,115 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         try {
             let avatarUrl = formData.avatar_url;
 
-            // Upload avatar if it's a local file (new image picked)
+            // If avatar_url is still a local file (upload failed or wasn't triggered)
+            // try to upload again
             if (avatarUrl && (avatarUrl.startsWith('file://') || avatarUrl.startsWith('content://'))) {
                 try {
-                    // Generate unique filename with user.id as folder for RLS
                     const fileExt = avatarUrl.split('.').pop()?.toLowerCase() || 'jpg';
                     const fileName = `avatar_${Date.now()}.${fileExt}`;
-                    // Store in user's folder for RLS policy: avatars/{user_id}/filename
                     const filePath = `${user.id}/${fileName}`;
 
-                    // Read the file and convert to blob
                     const response = await fetch(avatarUrl);
                     const blob = await response.blob();
 
-                    // Upload to Supabase Storage - use 'avatars' bucket
                     const { data: uploadData, error: uploadError } = await supabase.storage
                         .from('avatars')
                         .upload(filePath, blob, {
-                            cacheControl: '3600',
+                            cacheControl: '0',
                             upsert: true,
                             contentType: `image/${fileExt}`,
                         });
 
                     if (uploadError) {
                         console.log("Avatar upload error:", uploadError);
-                        // Keep the old avatar URL if upload fails
                         avatarUrl = profile?.avatar_url || null;
-
-                        // Show user-friendly message
                         Alert.alert(
                             "Upload Issue",
                             "Could not upload profile picture. Using previous image if available.",
                             [{ text: "OK" }]
                         );
                     } else {
-                        // Get public URL
                         const { data: urlData } = supabase.storage
                             .from('avatars')
                             .getPublicUrl(filePath);
-                        avatarUrl = urlData.publicUrl;
+                        avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
                         console.log("Avatar uploaded successfully:", avatarUrl);
                     }
                 } catch (uploadErr) {
                     console.log("Error uploading avatar:", uploadErr);
-                    // Keep the old avatar URL if upload fails
                     avatarUrl = profile?.avatar_url || null;
                 }
             }
 
-            const { error } = await supabase
+            // Prepare update data (don't include id, it's used in the where clause)
+            const updateData = {
+                full_name: formData.full_name.trim(),
+                headline: formData.headline.trim() || null,
+                bio: formData.bio.trim() || null,
+                job_title: formData.job_title.trim() || null,
+                company_name: formData.company_name.trim() || null,
+                city: formData.city.trim() || null,
+                country: formData.country.trim() || null,
+                avatar_url: avatarUrl,
+                linkedin_url: formData.linkedin_url.trim() || null,
+                website_url: formData.website_url.trim() || null,
+                phone: formData.phone.trim() || null,
+                resume_visible: formData.resume_visible,
+                updated_at: new Date().toISOString(),
+            };
+
+            console.log("[EditProfile] User ID:", user.id);
+            console.log("[EditProfile] Saving profile data:", updateData);
+
+            // Use update with select to verify it worked
+            const { data: updatedData, error, count } = await supabase
                 .from("profiles")
-                .update({
-                    full_name: formData.full_name,
-                    headline: formData.headline,
-                    bio: formData.bio,
-                    job_title: formData.job_title,
-                    company_name: formData.company_name,
-                    city: formData.city,
-                    country: formData.country,
+                .update(updateData)
+                .eq("id", user.id)
+                .select()
+                .single();
+
+            console.log("[EditProfile] Response - data:", updatedData, "error:", error, "count:", count);
+
+            if (error) {
+                console.log("[EditProfile] Save error:", error);
+                throw error;
+            }
+
+            if (!updatedData) {
+                console.log("[EditProfile] No data returned - update may have failed");
+                throw new Error("Profile update failed - no data returned. Please try again.");
+            }
+
+            console.log("[EditProfile] Profile saved successfully:", updatedData.id);
+
+            // Update local state immediately for instant UI refresh
+            setFormData(prev => ({ ...prev, avatar_url: avatarUrl }));
+            if (profile) {
+                setProfile({
+                    ...profile,
+                    full_name: formData.full_name.trim(),
+                    headline: formData.headline.trim(),
+                    bio: formData.bio.trim(),
+                    job_title: formData.job_title.trim(),
+                    company_name: formData.company_name.trim(),
+                    city: formData.city.trim(),
+                    country: formData.country.trim(),
                     avatar_url: avatarUrl,
-                    linkedin_url: formData.linkedin_url,
-                    website_url: formData.website_url,
-                    phone: formData.phone,
+                    linkedin_url: formData.linkedin_url.trim(),
+                    website_url: formData.website_url.trim(),
+                    phone: formData.phone.trim(),
                     resume_visible: formData.resume_visible,
-                    updated_at: new Date().toISOString(),
-                })
-                .eq("id", user.id);
+                });
+            }
 
-            if (error) throw error;
-
-            Alert.alert("Success", "Your profile has been updated!");
-            navigation.goBack();
+            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+            Alert.alert("Success", "Your profile has been updated!", [
+                { text: "OK", onPress: () => navigation.goBack() }
+            ]);
         } catch (e: any) {
-            Alert.alert("Error", e.message || "Failed to save profile");
+            console.log("[EditProfile] Error:", e);
+            Alert.alert("Error", e.message || "Failed to save profile. Please try again.");
         } finally {
             setIsSaving(false);
         }
@@ -313,12 +447,21 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
             >
                 {/* Avatar Section */}
                 <Animated.View entering={FadeInDown.delay(100)} style={styles.avatarSection}>
-                    <Pressable onPress={pickImage} style={styles.avatarContainer}>
-                        {formData.avatar_url ? (
-                            <Image
-                                source={{ uri: formData.avatar_url }}
-                                style={styles.avatar}
-                            />
+                    <Pressable onPress={pickImage} style={styles.avatarContainer} disabled={isUploadingPhoto}>
+                        {formData.avatar_url && !avatarError ? (
+                            <View style={styles.avatarWrapper}>
+                                <Image
+                                    key={formData.avatar_url}
+                                    source={{ uri: formData.avatar_url }}
+                                    style={styles.avatarImage}
+                                    resizeMode="cover"
+                                    onError={() => {
+                                        console.log("EditProfile avatar failed to load, showing placeholder");
+                                        setAvatarError(true);
+                                    }}
+                                    onLoad={() => setAvatarError(false)}
+                                />
+                            </View>
                         ) : (
                             <LinearGradient
                                 colors={["#6366f1", "#a855f7"]}
@@ -329,11 +472,18 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                                 </ThemedText>
                             </LinearGradient>
                         )}
+                        {isUploadingPhoto && (
+                            <View style={styles.uploadingOverlay}>
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                            </View>
+                        )}
                         <View style={styles.cameraButton}>
                             <Camera size={16} color="#FFFFFF" />
                         </View>
                     </Pressable>
-                    <ThemedText style={styles.avatarHint}>Tap to change photo</ThemedText>
+                    <ThemedText style={styles.avatarHint}>
+                        {isUploadingPhoto ? "Uploading..." : "Tap to change photo"}
+                    </ThemedText>
                 </Animated.View>
 
                 {/* Basic Info */}
@@ -577,6 +727,18 @@ const styles = StyleSheet.create({
         borderWidth: 3,
         borderColor: "#6366f1",
     },
+    avatarWrapper: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        borderWidth: 3,
+        borderColor: "#6366f1",
+        overflow: "hidden",
+    },
+    avatarImage: {
+        width: "100%",
+        height: "100%",
+    },
     avatarPlaceholder: {
         width: 100,
         height: 100,
@@ -606,6 +768,17 @@ const styles = StyleSheet.create({
         fontSize: 13,
         color: "#6b7280",
         marginTop: 12,
+    },
+    uploadingOverlay: {
+        position: "absolute",
+        top: 0,
+        left: 0,
+        right: 0,
+        bottom: 0,
+        backgroundColor: "rgba(0, 0, 0, 0.5)",
+        borderRadius: 50,
+        alignItems: "center",
+        justifyContent: "center",
     },
 
     // Section

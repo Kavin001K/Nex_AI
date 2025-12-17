@@ -139,66 +139,90 @@ export default function StaffManagementScreen({ navigation, route }: StaffManage
     };
 
     const loadConnections = async () => {
+        if (!user) return;
+
         try {
-            const { data, error } = await supabase
+            // First, get all connection IDs
+            const { data: connectionData, error: connError } = await supabase
                 .from('connections')
-                .select(`
-                    id,
-                    connected_user_id,
-                    profile:profiles!connections_connected_user_id_fkey (
-                        id,
-                        full_name,
-                        avatar_url,
-                        job_title,
-                        company_name
-                    )
-                `)
-                .eq('user_id', user?.id);
+                .select('id, user_id, connected_user_id')
+                .or(`user_id.eq.${user.id},connected_user_id.eq.${user.id}`);
 
-            if (!error && data) {
-                // Filter out users who are already staff
-                const staffUserIds = staff.map(s => s.user_id);
-
-                // Properly map the data - Supabase returns profile as array for joins
-                const mappedConnections: Connection[] = data
-                    .filter((c) => !staffUserIds.includes(c.connected_user_id))
-                    .map((c) => {
-                        // Profile can be array or single object depending on Supabase config
-                        const profileData = Array.isArray(c.profile) ? c.profile[0] : c.profile;
-                        return {
-                            id: c.id,
-                            connected_user_id: c.connected_user_id,
-                            profile: profileData || {
-                                id: c.connected_user_id,
-                                full_name: 'Unknown',
-                                avatar_url: null,
-                                job_title: '',
-                                company_name: '',
-                            },
-                        };
-                    })
-                    .filter((c) => c.profile !== null); // Remove any without profile data
-
-                setConnections(mappedConnections);
-                setFilteredConnections(mappedConnections);
+            if (connError) {
+                console.error("Error fetching connections:", connError);
+                return;
             }
+
+            console.log(`[StaffManagement] Found ${connectionData?.length || 0} raw connections`);
+
+            // Collect all unique user IDs to fetch their profiles
+            const otherUserIds: string[] = [];
+            const connectionMap = new Map<string, string>(); // userId -> connectionId
+
+            connectionData?.forEach((c) => {
+                const otherId = c.user_id === user.id ? c.connected_user_id : c.user_id;
+                if (!connectionMap.has(otherId)) {
+                    otherUserIds.push(otherId);
+                    connectionMap.set(otherId, c.id);
+                }
+            });
+
+            console.log(`[StaffManagement] Fetching ${otherUserIds.length} profiles`);
+
+            // Fetch profiles for all connected users
+            const { data: profiles, error: profileError } = await supabase
+                .from('profiles')
+                .select('id, full_name, avatar_url, job_title, company_name')
+                .in('id', otherUserIds);
+
+            if (profileError) {
+                console.error("Error fetching profiles:", profileError);
+                return;
+            }
+
+            // Build the connections list with profiles
+            const allConnections: Connection[] = [];
+            profiles?.forEach((profile) => {
+                if (profile.full_name) {
+                    const connId = connectionMap.get(profile.id);
+                    allConnections.push({
+                        id: connId || profile.id,
+                        connected_user_id: profile.id,
+                        profile: profile,
+                    });
+                }
+            });
+
+            console.log(`[StaffManagement] Loaded ${allConnections.length} connections:`,
+                allConnections.map(c => c.profile?.full_name).join(', '));
+
+            setConnections(allConnections);
+            setFilteredConnections(allConnections);
         } catch (error) {
             console.error("Error loading connections:", error);
         }
     };
 
     useEffect(() => {
+        // Get list of user IDs who are already staff
+        const staffUserIds = new Set(staff.map(s => s.user_id));
+
+        // Filter connections: exclude already-staff and apply search
+        let filtered = connections.filter(c => !staffUserIds.has(c.connected_user_id));
+
+        // Apply text search
         if (searchQuery.trim()) {
-            const query = searchQuery.toLowerCase();
-            const filtered = connections.filter(
-                c => c.profile?.full_name?.toLowerCase().includes(query) ||
-                    c.profile?.job_title?.toLowerCase().includes(query)
-            );
-            setFilteredConnections(filtered);
-        } else {
-            setFilteredConnections(connections);
+            const query = searchQuery.toLowerCase().trim();
+            filtered = filtered.filter(c => {
+                const name = c.profile?.full_name?.toLowerCase() || '';
+                const job = c.profile?.job_title?.toLowerCase() || '';
+                const company = c.profile?.company_name?.toLowerCase() || '';
+                return name.includes(query) || job.includes(query) || company.includes(query);
+            });
         }
-    }, [searchQuery, connections]);
+
+        setFilteredConnections(filtered);
+    }, [searchQuery, connections, staff]);
 
     const triggerHaptic = async () => {
         try {
@@ -493,23 +517,30 @@ export default function StaffManagementScreen({ navigation, route }: StaffManage
 
                         {filteredConnections.length > 0 ? (
                             <View style={styles.connectionsList}>
-                                {filteredConnections.slice(0, 5).map((item) => (
+                                {searchQuery.length === 0 && (
+                                    <ThemedText style={styles.suggestionsLabel}>
+                                        Your Connections ({filteredConnections.length})
+                                    </ThemedText>
+                                )}
+                                {filteredConnections.slice(0, 6).map((item) => (
                                     <View key={item.id}>
                                         {renderConnectionItem({ item })}
                                     </View>
                                 ))}
-                                {filteredConnections.length > 5 && (
+                                {filteredConnections.length > 6 && (
                                     <ThemedText style={styles.moreText}>
-                                        +{filteredConnections.length - 5} more connections
+                                        +{filteredConnections.length - 6} more - search to find them
                                     </ThemedText>
                                 )}
                             </View>
                         ) : (
                             <View style={styles.noConnections}>
                                 <ThemedText style={styles.noConnectionsText}>
-                                    {connections.length === 0
-                                        ? "No connections available to invite"
-                                        : "No connections match your search"
+                                    {searchQuery.trim()
+                                        ? `No connections found for "${searchQuery}"`
+                                        : connections.length === 0
+                                            ? "No connections available - grow your network first!"
+                                            : "All your connections are already on the team 🎉"
                                     }
                                 </ThemedText>
                             </View>
@@ -797,6 +828,14 @@ const styles = StyleSheet.create({
     // Connections
     connectionsList: {
         gap: 8,
+    },
+    suggestionsLabel: {
+        fontSize: 12,
+        fontWeight: "600",
+        color: "#9ca3af",
+        marginBottom: 8,
+        textTransform: "uppercase",
+        letterSpacing: 0.5,
     },
     connectionItem: {
         flexDirection: "row",

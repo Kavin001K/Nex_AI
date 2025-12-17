@@ -382,141 +382,150 @@ export default function NetworkTreeScreen({
 
     const renderNetworkGraph = () => (
         <View style={styles.graphContainer}>
-            {/* Background orbits */}
-            <Svg width={width} height={height - 300} style={StyleSheet.absoluteFill}>
-                <Defs>
-                    <RadialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
-                        <Stop offset="0%" stopColor="#6366f1" stopOpacity="0.3" />
-                        <Stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
-                    </RadialGradient>
-                </Defs>
-
-                {/* Orbit rings */}
-                <SvgCircle
-                    cx={CENTER_X}
-                    cy={CENTER_Y}
-                    r={100}
-                    stroke="rgba(99, 102, 241, 0.2)"
-                    strokeWidth={1}
-                    fill="none"
-                    strokeDasharray="5,5"
-                />
-                <SvgCircle
-                    cx={CENTER_X}
-                    cy={CENTER_Y}
-                    r={180}
-                    stroke="rgba(168, 85, 247, 0.1)"
-                    strokeWidth={1}
-                    fill="none"
-                    strokeDasharray="5,5"
-                />
-
-                {/* Connection lines */}
-                {nodes.map((node) => (
-                    <Line
-                        key={`line-${node.id}`}
-                        x1={CENTER_X}
-                        y1={CENTER_Y}
-                        x2={node.x}
-                        y2={node.y}
-                        stroke={getNodeColor(node)}
-                        strokeWidth={node.depth === 1 ? 2 : 1}
-                        strokeOpacity={node.depth === 1 ? 0.6 : 0.3}
-                    />
-                ))}
-
-                {/* Center glow */}
-                <SvgCircle
-                    cx={CENTER_X}
-                    cy={CENTER_Y}
-                    r={60}
-                    fill="url(#centerGlow)"
-                />
-            </Svg>
-
-            {/* Center node (You) */}
-            <Animated.View
-                style={[
-                    styles.centerNode,
-                    { left: CENTER_X - 35, top: CENTER_Y - 35 },
-                    centerPulseStyle,
-                ]}
+            <ScrollView
+                contentContainerStyle={styles.scrollContent}
+                showsVerticalScrollIndicator={false}
+                showsHorizontalScrollIndicator={false}
+                maximumZoomScale={2.5}
+                minimumZoomScale={0.8}
+                bouncesZoom={true}
+                centerContent={true}
             >
-                {myProfile?.avatar_url ? (
-                    <Image
-                        source={{ uri: myProfile.avatar_url }}
-                        style={styles.centerNodeAvatar}
-                    />
-                ) : (
-                    <LinearGradient
-                        colors={["#6366f1", "#a855f7"]}
-                        style={styles.centerNodeGradient}
-                    >
-                        <ThemedText style={styles.centerNodeText}>
-                            {myProfile?.full_name?.charAt(0) || "You"}
-                        </ThemedText>
-                    </LinearGradient>
-                )}
-            </Animated.View>
+                {/* Background orbits */}
+                <Svg width={width} height={height - 300} style={StyleSheet.absoluteFill}>
+                    <Defs>
+                        <RadialGradient id="centerGlow" cx="50%" cy="50%" r="50%">
+                            <Stop offset="0%" stopColor="#6366f1" stopOpacity="0.3" />
+                            <Stop offset="100%" stopColor="#6366f1" stopOpacity="0" />
+                        </RadialGradient>
+                    </Defs>
 
-            {/* Network nodes */}
-            {nodes.map((node, index) => (
+                    {/* Orbit rings */}
+                    <SvgCircle
+                        cx={CENTER_X}
+                        cy={CENTER_Y}
+                        r={100}
+                        stroke="rgba(99, 102, 241, 0.2)"
+                        strokeWidth={1}
+                        fill="none"
+                        strokeDasharray="5,5"
+                    />
+                    <SvgCircle
+                        cx={CENTER_X}
+                        cy={CENTER_Y}
+                        r={180}
+                        stroke="rgba(168, 85, 247, 0.1)"
+                        strokeWidth={1}
+                        fill="none"
+                        strokeDasharray="5,5"
+                    />
+
+                    {/* Connection lines */}
+                    {nodes.map((node) => (
+                        <Line
+                            key={`line-${node.id}`}
+                            x1={CENTER_X}
+                            y1={CENTER_Y}
+                            x2={node.x}
+                            y2={node.y}
+                            stroke={getNodeColor(node)}
+                            strokeWidth={node.depth === 1 ? 2 : 1}
+                            strokeOpacity={node.depth === 1 ? 0.6 : 0.3}
+                        />
+                    ))}
+
+                    {/* Center glow */}
+                    <SvgCircle
+                        cx={CENTER_X}
+                        cy={CENTER_Y}
+                        r={60}
+                        fill="url(#centerGlow)"
+                    />
+                </Svg>
+
+                {/* Center node (You) */}
                 <Animated.View
-                    key={node.id}
-                    entering={ZoomIn.delay(100 + index * 30)}
                     style={[
-                        styles.networkNode,
-                        {
-                            left: node.x - getNodeSize(node.depth) / 2,
-                            top: node.y - getNodeSize(node.depth) / 2,
-                            width: getNodeSize(node.depth),
-                            height: getNodeSize(node.depth),
-                            borderRadius: getNodeSize(node.depth) / 2,
-                            borderColor: getNodeColor(node),
-                        },
+                        styles.centerNode,
+                        { left: CENTER_X - 35, top: CENTER_Y - 35 },
+                        centerPulseStyle,
                     ]}
                 >
-                    <Pressable
-                        onPress={() => handleNodePress(node)}
-                        style={styles.nodeButton}
+                    {myProfile?.avatar_url ? (
+                        <Image
+                            source={{ uri: myProfile.avatar_url }}
+                            style={styles.centerNodeAvatar}
+                        />
+                    ) : (
+                        <LinearGradient
+                            colors={["#6366f1", "#a855f7"]}
+                            style={styles.centerNodeGradient}
+                        >
+                            <ThemedText style={styles.centerNodeText}>
+                                {myProfile?.full_name?.charAt(0) || "You"}
+                            </ThemedText>
+                        </LinearGradient>
+                    )}
+                </Animated.View>
+
+                {/* Network nodes */}
+                {nodes.map((node, index) => (
+                    <Animated.View
+                        key={node.id}
+                        entering={ZoomIn.delay(100 + index * 30)}
+                        style={[
+                            styles.networkNode,
+                            {
+                                left: node.x - getNodeSize(node.depth) / 2,
+                                top: node.y - getNodeSize(node.depth) / 2,
+                                width: getNodeSize(node.depth),
+                                height: getNodeSize(node.depth),
+                                borderRadius: getNodeSize(node.depth) / 2,
+                                borderColor: getNodeColor(node),
+                            },
+                        ]}
                     >
-                        {node.avatar_url ? (
-                            <Image
-                                source={{ uri: node.avatar_url }}
-                                style={[
-                                    styles.nodeAvatar,
-                                    {
-                                        width: getNodeSize(node.depth) - 4,
-                                        height: getNodeSize(node.depth) - 4,
-                                        borderRadius: (getNodeSize(node.depth) - 4) / 2,
-                                    },
-                                ]}
-                            />
-                        ) : (
-                            <View
-                                style={[
-                                    styles.nodeAvatarPlaceholder,
-                                    {
-                                        width: getNodeSize(node.depth) - 4,
-                                        height: getNodeSize(node.depth) - 4,
-                                        borderRadius: (getNodeSize(node.depth) - 4) / 2,
-                                        backgroundColor: getNodeColor(node),
-                                    },
-                                ]}
-                            >
-                                <ThemedText
+                        <Pressable
+                            onPress={() => handleNodePress(node)}
+                            style={styles.nodeButton}
+                        >
+                            {node.avatar_url ? (
+                                <Image
+                                    source={{ uri: node.avatar_url }}
                                     style={[
-                                        styles.nodeInitial,
-                                        { fontSize: node.depth === 1 ? 14 : 10 },
+                                        styles.nodeAvatar,
+                                        {
+                                            width: getNodeSize(node.depth) - 4,
+                                            height: getNodeSize(node.depth) - 4,
+                                            borderRadius: (getNodeSize(node.depth) - 4) / 2,
+                                        },
+                                    ]}
+                                />
+                            ) : (
+                                <View
+                                    style={[
+                                        styles.nodeAvatarPlaceholder,
+                                        {
+                                            width: getNodeSize(node.depth) - 4,
+                                            height: getNodeSize(node.depth) - 4,
+                                            borderRadius: (getNodeSize(node.depth) - 4) / 2,
+                                            backgroundColor: getNodeColor(node),
+                                        },
                                     ]}
                                 >
-                                    {node.full_name.charAt(0)}
-                                </ThemedText>
-                            </View>
-                        )}
-                    </Pressable>
-                </Animated.View>
-            ))}
+                                    <ThemedText
+                                        style={[
+                                            styles.nodeInitial,
+                                            { fontSize: node.depth === 1 ? 14 : 10 },
+                                        ]}
+                                    >
+                                        {node.full_name.charAt(0)}
+                                    </ThemedText>
+                                </View>
+                            )}
+                        </Pressable>
+                    </Animated.View>
+                ))}
         </View>
     );
 

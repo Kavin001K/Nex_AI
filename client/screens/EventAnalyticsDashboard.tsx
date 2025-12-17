@@ -7,9 +7,14 @@ import {
     Dimensions,
     RefreshControl,
     ActivityIndicator,
+    Alert,
+    Platform,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import { Paths, File } from "expo-file-system";
+import * as Sharing from "expo-sharing";
+import * as XLSX from "xlsx";
 import Animated, { FadeIn, FadeInDown, FadeInUp } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
@@ -26,6 +31,11 @@ import {
     PieChart,
     Target,
     Ticket,
+    Download,
+    FileSpreadsheet,
+    Share2,
+    CheckCircle,
+    XCircle,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RouteProp } from "@react-navigation/native";
@@ -98,12 +108,24 @@ interface EventSummary {
     revenue: number;
 }
 
+interface AttendeeRecord {
+    id: string;
+    name: string;
+    email: string;
+    ticket_type: string;
+    registration_date: string;
+    check_in_time: string | null;
+    check_out_time: string | null;
+    status: string;
+}
+
 export default function EventAnalyticsDashboard({ navigation, route }: EventAnalyticsDashboardProps) {
     const insets = useSafeAreaInsets();
     const eventId = route?.params?.eventId;
 
     const [isLoading, setIsLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
+    const [isExporting, setIsExporting] = useState(false);
     const [viewMode, setViewMode] = useState<'dashboard' | 'event'>(eventId ? 'event' : 'dashboard');
 
     // Dashboard data
@@ -112,6 +134,7 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
 
     // Event-specific analytics
     const [analytics, setAnalytics] = useState<Analytics | null>(null);
+    const [attendees, setAttendees] = useState<AttendeeRecord[]>([]);
 
     useFocusEffect(
         useCallback(() => {
@@ -124,6 +147,7 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
         try {
             if (eventId) {
                 await loadEventAnalytics(eventId);
+                await loadEventAttendees(eventId);
             } else {
                 await loadDashboard();
             }
@@ -179,6 +203,43 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
         }
     };
 
+    const loadEventAttendees = async (id: string) => {
+        try {
+            const { data, error } = await supabase
+                .from('event_registrations')
+                .select(`
+                    id,
+                    status,
+                    ticket_type,
+                    created_at,
+                    check_in_time,
+                    check_out_time,
+                    profiles:user_id (
+                        full_name,
+                        email
+                    )
+                `)
+                .eq('event_id', id)
+                .order('created_at', { ascending: false });
+
+            if (!error && data) {
+                const formattedAttendees: AttendeeRecord[] = data.map((reg: any) => ({
+                    id: reg.id,
+                    name: reg.profiles?.full_name || 'Unknown',
+                    email: reg.profiles?.email || 'No email',
+                    ticket_type: reg.ticket_type || 'General',
+                    registration_date: reg.created_at,
+                    check_in_time: reg.check_in_time,
+                    check_out_time: reg.check_out_time,
+                    status: reg.status,
+                }));
+                setAttendees(formattedAttendees);
+            }
+        } catch (e) {
+            console.log("Error loading attendees:", e);
+        }
+    };
+
     const triggerHaptic = async () => {
         try {
             await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -193,13 +254,270 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
         }).format(amount);
     };
 
+    const formatDate = (dateStr: string) => {
+        return new Date(dateStr).toLocaleDateString('en-US', {
+            year: 'numeric',
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+        });
+    };
+
     const getStatusColor = (status: string) => {
         switch (status) {
             case 'ongoing': return '#22c55e';
             case 'upcoming': return '#6366f1';
             case 'completed': return '#9ca3af';
             case 'cancelled': return '#ef4444';
+            case 'confirmed': return '#22c55e';
+            case 'pending': return '#f59e0b';
             default: return '#6b7280';
+        }
+    };
+
+    // Generate Excel workbook with multiple sheets
+    const generateExcelWorkbook = () => {
+        if (!analytics) return null;
+
+        // Create workbook
+        const wb = XLSX.utils.book_new();
+
+        // ============ SHEET 1: EVENT SUMMARY ============
+        const summaryData = [
+            ['NEX AI - EVENT ANALYTICS REPORT'],
+            [''],
+            ['EVENT INFORMATION'],
+            ['Event Name', analytics.title],
+            ['Status', analytics.event_status.toUpperCase()],
+            ['Report Generated', new Date().toLocaleString()],
+            [''],
+            ['REGISTRATION SUMMARY'],
+            ['Metric', 'Count'],
+            ['Total Registrations', analytics.registrations.total],
+            ['Confirmed', analytics.registrations.confirmed],
+            ['Pending', analytics.registrations.pending],
+            ['Cancelled', analytics.registrations.cancelled],
+            [''],
+            ['ATTENDANCE ANALYTICS'],
+            ['Metric', 'Value'],
+            ['Total Checked In', analytics.attendance.checked_in],
+            ['Total Checked Out', analytics.attendance.checked_out],
+            ['Attendance Rate', `${analytics.attendance.attendance_rate}%`],
+            [''],
+            ['CAPACITY OVERVIEW'],
+            ['Metric', 'Value'],
+            ['Maximum Capacity', analytics.capacity.max || 'Unlimited'],
+            ['Current Registrations', analytics.capacity.current],
+            ['Capacity Used', analytics.capacity.percentage ? `${analytics.capacity.percentage}%` : 'N/A'],
+            ['Is Full', analytics.capacity.is_full ? 'Yes' : 'No'],
+            [''],
+            ['REVENUE SUMMARY'],
+            ['Metric', 'Value'],
+            ['Total Revenue', formatCurrency(analytics.revenue.total)],
+            ['Average per Registration', formatCurrency(analytics.revenue.avg_per_registration)],
+            [''],
+        ];
+
+        // Add staff info if available
+        if (analytics.staff) {
+            summaryData.push(
+                ['STAFF BREAKDOWN'],
+                ['Role', 'Count'],
+                ['Organizers', analytics.staff.organizers],
+                ['Coordinators', analytics.staff.coordinators],
+                ['Volunteers', analytics.staff.volunteers],
+                ['Total Staff', analytics.staff.total],
+            );
+        }
+
+        const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
+
+        // Set column widths for summary sheet
+        summarySheet['!cols'] = [
+            { wch: 25 }, // Column A
+            { wch: 30 }, // Column B
+        ];
+
+        XLSX.utils.book_append_sheet(wb, summarySheet, 'Event Summary');
+
+        // ============ SHEET 2: ATTENDEES LIST ============
+        const attendeeHeaders = [
+            'S.No',
+            'Name',
+            'Email',
+            'Ticket Type',
+            'Registration Date',
+            'Check-in Time',
+            'Check-out Time',
+            'Status',
+            'Attendance'
+        ];
+
+        const attendeeRows = attendees.map((attendee, index) => [
+            index + 1,
+            attendee.name,
+            attendee.email,
+            attendee.ticket_type,
+            formatDate(attendee.registration_date),
+            attendee.check_in_time ? formatDate(attendee.check_in_time) : 'Not checked in',
+            attendee.check_out_time ? formatDate(attendee.check_out_time) : 'N/A',
+            attendee.status.charAt(0).toUpperCase() + attendee.status.slice(1),
+            attendee.check_in_time ? '✓ Present' : '✗ Absent'
+        ]);
+
+        const attendeesData = [attendeeHeaders, ...attendeeRows];
+        const attendeesSheet = XLSX.utils.aoa_to_sheet(attendeesData);
+
+        // Set column widths for attendees sheet
+        attendeesSheet['!cols'] = [
+            { wch: 6 },  // S.No
+            { wch: 25 }, // Name
+            { wch: 30 }, // Email
+            { wch: 15 }, // Ticket Type
+            { wch: 22 }, // Registration Date
+            { wch: 22 }, // Check-in Time
+            { wch: 22 }, // Check-out Time
+            { wch: 12 }, // Status
+            { wch: 12 }, // Attendance
+        ];
+
+        XLSX.utils.book_append_sheet(wb, attendeesSheet, 'Attendees');
+
+        // ============ SHEET 3: REGISTRATION TREND ============
+        if (analytics.registration_trend && analytics.registration_trend.length > 0) {
+            const trendHeaders = ['Date', 'Registrations', 'Cumulative'];
+            let cumulative = 0;
+            const trendRows = analytics.registration_trend.map(item => {
+                cumulative += item.count;
+                return [
+                    new Date(item.date).toLocaleDateString(),
+                    item.count,
+                    cumulative
+                ];
+            });
+
+            const trendData = [
+                ['REGISTRATION TREND ANALYSIS'],
+                [''],
+                trendHeaders,
+                ...trendRows,
+                [''],
+                ['TREND SUMMARY'],
+                ['Total Days Tracked', analytics.registration_trend.length],
+                ['Average Daily Registrations', (analytics.registrations.total / Math.max(analytics.registration_trend.length, 1)).toFixed(1)],
+                ['Peak Day Registrations', Math.max(...analytics.registration_trend.map(t => t.count))],
+            ];
+
+            const trendSheet = XLSX.utils.aoa_to_sheet(trendData);
+            trendSheet['!cols'] = [
+                { wch: 20 },
+                { wch: 15 },
+                { wch: 15 },
+            ];
+
+            XLSX.utils.book_append_sheet(wb, trendSheet, 'Registration Trend');
+        }
+
+        // ============ SHEET 4: QUICK STATS ============
+        const checkedIn = attendees.filter(a => a.check_in_time).length;
+        const notCheckedIn = attendees.length - checkedIn;
+        const confirmedCount = attendees.filter(a => a.status === 'confirmed').length;
+        const pendingCount = attendees.filter(a => a.status === 'pending').length;
+
+        const statsData = [
+            ['QUICK STATISTICS'],
+            [''],
+            ['CHECK-IN STATUS'],
+            ['Status', 'Count', 'Percentage'],
+            ['Checked In', checkedIn, `${((checkedIn / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`],
+            ['Not Checked In', notCheckedIn, `${((notCheckedIn / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`],
+            [''],
+            ['REGISTRATION STATUS'],
+            ['Status', 'Count', 'Percentage'],
+            ['Confirmed', confirmedCount, `${((confirmedCount / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`],
+            ['Pending', pendingCount, `${((pendingCount / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`],
+            [''],
+            ['TICKET TYPE BREAKDOWN'],
+            ['Ticket Type', 'Count'],
+        ];
+
+        // Group by ticket type
+        const ticketTypes: { [key: string]: number } = {};
+        attendees.forEach(a => {
+            ticketTypes[a.ticket_type] = (ticketTypes[a.ticket_type] || 0) + 1;
+        });
+
+        Object.entries(ticketTypes).forEach(([type, count]) => {
+            statsData.push([type, count]);
+        });
+
+        const statsSheet = XLSX.utils.aoa_to_sheet(statsData);
+        statsSheet['!cols'] = [
+            { wch: 20 },
+            { wch: 12 },
+            { wch: 15 },
+        ];
+
+        XLSX.utils.book_append_sheet(wb, statsSheet, 'Statistics');
+
+        return wb;
+    };
+
+    // Export to Excel (.xlsx)
+    const exportToExcel = async () => {
+        if (!analytics) {
+            Alert.alert("Error", "No analytics data available");
+            return;
+        }
+
+        triggerHaptic();
+        setIsExporting(true);
+
+        try {
+            const workbook = generateExcelWorkbook();
+            if (!workbook) {
+                throw new Error("Failed to generate workbook");
+            }
+
+            // Generate Excel file as base64
+            const excelData = XLSX.write(workbook, {
+                type: 'base64',
+                bookType: 'xlsx',
+                bookSST: false,
+            });
+
+            const fileName = `${analytics.title.replace(/[^a-z0-9]/gi, '_')}_Report_${new Date().toISOString().split('T')[0]}.xlsx`;
+
+            // Create file using expo-file-system
+            const file = new File(Paths.cache, fileName);
+            await file.create();
+
+            // Write base64 data to file
+            const binaryString = atob(excelData);
+            const bytes = new Uint8Array(binaryString.length);
+            for (let i = 0; i < binaryString.length; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            await file.write(bytes);
+
+            // Share the file
+            const isAvailable = await Sharing.isAvailableAsync();
+            if (isAvailable) {
+                await Sharing.shareAsync(file.uri, {
+                    mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                    dialogTitle: 'Export Event Report',
+                    UTI: 'org.openxmlformats.spreadsheetml.sheet',
+                });
+                Alert.alert("Success", "Excel report exported successfully!");
+            } else {
+                Alert.alert("Success", `File saved to: ${file.uri}`);
+            }
+        } catch (error: any) {
+            console.log("Export error:", error);
+            Alert.alert("Error", "Failed to export data. Please try again.");
+        } finally {
+            setIsExporting(false);
         }
     };
 
@@ -346,6 +664,67 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
                     </View>
                 </Animated.View>
 
+                {/* Export Section - Premium Template */}
+                <Animated.View entering={FadeInDown.delay(170)} style={styles.exportSection}>
+                    <LinearGradient
+                        colors={['rgba(99, 102, 241, 0.15)', 'rgba(168, 85, 247, 0.1)']}
+                        style={styles.exportCard}
+                    >
+                        <View style={styles.exportHeader}>
+                            <FileSpreadsheet size={24} color="#6366f1" />
+                            <View style={styles.exportHeaderText}>
+                                <ThemedText style={styles.exportTitle}>Export Attendance Data</ThemedText>
+                                <ThemedText style={styles.exportSubtitle}>
+                                    Download Excel report with analytics
+                                </ThemedText>
+                            </View>
+                        </View>
+
+                        <View style={styles.exportPreview}>
+                            <View style={styles.exportPreviewRow}>
+                                <ThemedText style={styles.exportPreviewLabel}>Total Applied</ThemedText>
+                                <ThemedText style={styles.exportPreviewValue}>
+                                    {analytics.registrations.total}
+                                </ThemedText>
+                            </View>
+                            <View style={styles.exportPreviewRow}>
+                                <ThemedText style={styles.exportPreviewLabel}>Total Entered</ThemedText>
+                                <ThemedText style={styles.exportPreviewValue}>
+                                    {analytics.attendance.checked_in}
+                                </ThemedText>
+                            </View>
+                            <View style={styles.exportPreviewRow}>
+                                <ThemedText style={styles.exportPreviewLabel}>Attendance Rate</ThemedText>
+                                <ThemedText style={[styles.exportPreviewValue, { color: '#22c55e' }]}>
+                                    {analytics.attendance.attendance_rate}%
+                                </ThemedText>
+                            </View>
+                        </View>
+
+                        <Pressable
+                            onPress={exportToExcel}
+                            disabled={isExporting || attendees.length === 0}
+                            style={[styles.exportButton, (isExporting || attendees.length === 0) && { opacity: 0.6 }]}
+                        >
+                            <LinearGradient
+                                colors={['#6366f1', '#a855f7']}
+                                style={styles.exportButtonGradient}
+                            >
+                                {isExporting ? (
+                                    <ActivityIndicator size="small" color="#FFFFFF" />
+                                ) : (
+                                    <>
+                                        <Download size={20} color="#FFFFFF" />
+                                        <ThemedText style={styles.exportButtonText}>
+                                            Export to Excel
+                                        </ThemedText>
+                                    </>
+                                )}
+                            </LinearGradient>
+                        </Pressable>
+                    </LinearGradient>
+                </Animated.View>
+
                 {/* Staff Stats */}
                 {analytics.staff && (
                     <Animated.View entering={FadeInDown.delay(180)} style={styles.section}>
@@ -397,6 +776,38 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
                             <ThemedText style={styles.breakdownValue}>{analytics.registrations.cancelled}</ThemedText>
                         </View>
                     </View>
+                </Animated.View>
+
+                {/* Attendees Preview */}
+                <Animated.View entering={FadeInDown.delay(220)} style={styles.section}>
+                    <View style={styles.sectionHeader}>
+                        <UserCheck size={20} color="#22c55e" />
+                        <ThemedText style={styles.sectionTitle}>Recent Attendees</ThemedText>
+                        <ThemedText style={styles.sectionSubtitle}>{attendees.length} total</ThemedText>
+                    </View>
+
+                    {attendees.slice(0, 5).map((attendee, index) => (
+                        <View key={attendee.id} style={styles.attendeeRow}>
+                            <View style={styles.attendeeInfo}>
+                                <View style={styles.attendeeAvatar}>
+                                    <ThemedText style={styles.attendeeInitial}>
+                                        {attendee.name.charAt(0).toUpperCase()}
+                                    </ThemedText>
+                                </View>
+                                <View style={styles.attendeeDetails}>
+                                    <ThemedText style={styles.attendeeName}>{attendee.name}</ThemedText>
+                                    <ThemedText style={styles.attendeeEmail}>{attendee.email}</ThemedText>
+                                </View>
+                            </View>
+                            <View style={styles.attendeeStatus}>
+                                {attendee.check_in_time ? (
+                                    <CheckCircle size={18} color="#22c55e" />
+                                ) : (
+                                    <XCircle size={18} color="#6b7280" />
+                                )}
+                            </View>
+                        </View>
+                    ))}
                 </Animated.View>
 
                 {/* Capacity */}
@@ -461,7 +872,7 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
                         style={[styles.actionButton, styles.actionButtonSecondary]}
                         onPress={() => {
                             triggerHaptic();
-                            navigation.navigate('Scanner', { eventId: analytics.event_id });
+                            navigation.navigate('EventScanner', { eventId: analytics.event_id });
                         }}
                     >
                         <UserCheck size={20} color="#6366f1" />
@@ -492,7 +903,16 @@ export default function EventAnalyticsDashboard({ navigation, route }: EventAnal
                 <ThemedText style={styles.headerTitle}>
                     {eventId ? 'Event Analytics' : 'Analytics Dashboard'}
                 </ThemedText>
-                <View style={{ width: 44 }} />
+                {eventId && analytics && (
+                    <Pressable onPress={exportToExcel} style={styles.exportHeaderButton} disabled={isExporting}>
+                        {isExporting ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                            <Download size={22} color="#FFFFFF" />
+                        )}
+                    </Pressable>
+                )}
+                {!eventId && <View style={{ width: 44 }} />}
             </Animated.View>
 
             {isLoading ? (
@@ -546,6 +966,14 @@ const styles = StyleSheet.create({
         fontSize: 18,
         fontWeight: "700",
         color: "#FFFFFF",
+    },
+    exportHeaderButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: "rgba(99, 102, 241, 0.3)",
+        alignItems: "center",
+        justifyContent: "center",
     },
     loadingContainer: {
         flex: 1,
@@ -720,6 +1148,119 @@ const styles = StyleSheet.create({
         fontSize: 12,
         color: "rgba(255, 255, 255, 0.8)",
         marginTop: 4,
+    },
+
+    // Export Section
+    exportSection: {
+        marginBottom: 16,
+    },
+    exportCard: {
+        borderRadius: 16,
+        padding: 20,
+        borderWidth: 1,
+        borderColor: "rgba(99, 102, 241, 0.2)",
+    },
+    exportHeader: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 12,
+        marginBottom: 16,
+    },
+    exportHeaderText: {
+        flex: 1,
+    },
+    exportTitle: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    exportSubtitle: {
+        fontSize: 13,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    exportPreview: {
+        backgroundColor: "rgba(0, 0, 0, 0.3)",
+        borderRadius: 12,
+        padding: 16,
+        marginBottom: 16,
+    },
+    exportPreviewRow: {
+        flexDirection: "row",
+        justifyContent: "space-between",
+        paddingVertical: 8,
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(255, 255, 255, 0.05)",
+    },
+    exportPreviewLabel: {
+        fontSize: 14,
+        color: "#9ca3af",
+    },
+    exportPreviewValue: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    exportButton: {
+        borderRadius: 12,
+        overflow: "hidden",
+    },
+    exportButtonGradient: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 10,
+        paddingVertical: 14,
+    },
+    exportButtonText: {
+        fontSize: 15,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+
+    // Attendee Row
+    attendeeRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingVertical: 12,
+        borderBottomWidth: 1,
+        borderBottomColor: "rgba(255, 255, 255, 0.05)",
+    },
+    attendeeInfo: {
+        flexDirection: "row",
+        alignItems: "center",
+        flex: 1,
+    },
+    attendeeAvatar: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: "#6366f1",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    attendeeInitial: {
+        fontSize: 16,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    attendeeDetails: {
+        marginLeft: 12,
+        flex: 1,
+    },
+    attendeeName: {
+        fontSize: 14,
+        fontWeight: "600",
+        color: "#FFFFFF",
+    },
+    attendeeEmail: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 2,
+    },
+    attendeeStatus: {
+        marginLeft: 12,
     },
 
     // Breakdown

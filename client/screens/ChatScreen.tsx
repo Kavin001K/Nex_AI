@@ -385,17 +385,18 @@ const styles = StyleSheet.create({
     },
     listContent: {
         paddingHorizontal: 16,
+        paddingTop: 8,
         paddingBottom: 100,
     },
     listContentEmpty: {
         flex: 1,
     },
     chatCard: {
-        marginBottom: 8,
-        borderRadius: 16,
+        marginBottom: 2,
+        borderRadius: 14,
         overflow: "hidden",
         borderWidth: 1,
-        borderColor: "#252525",
+        borderColor: "rgba(99, 102, 241, 0.15)",
     },
     chatCardContent: {
         flexDirection: "row",

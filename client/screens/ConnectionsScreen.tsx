@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
     StyleSheet,
     View,
@@ -7,6 +7,7 @@ import {
     Platform,
     Image,
     RefreshControl,
+    TextInput,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
 import { LinearGradient } from "expo-linear-gradient";
@@ -15,15 +16,30 @@ import * as Haptics from "expo-haptics";
 import Animated, {
     FadeIn,
     FadeInDown,
+    FadeInUp,
     SlideInRight,
+    useSharedValue,
+    useAnimatedStyle,
+    withSpring,
+    withTiming,
+    interpolate,
+    Layout,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useFocusEffect } from "@react-navigation/native";
 import {
     ArrowLeft,
     Users,
     Star,
     MessageSquare,
     Heart,
+    Search,
+    Grid3X3,
+    List,
+    X,
+    UserPlus,
+    Filter,
+    SortAsc,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -32,6 +48,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
 const { width } = Dimensions.get("window");
+const CARD_WIDTH = (width - 48) / 2;
 
 interface ConnectionsScreenProps {
     navigation: NativeStackNavigationProp<any>;
@@ -56,6 +73,10 @@ interface Connection {
     };
 }
 
+type ViewMode = 'grid' | 'list';
+type FilterType = 'all' | 'favorites' | 'recent';
+type SortType = 'name' | 'recent' | 'strength';
+
 export default function ConnectionsScreen({
     navigation,
 }: ConnectionsScreenProps) {
@@ -65,38 +86,31 @@ export default function ConnectionsScreen({
     const [filteredConnections, setFilteredConnections] = useState<Connection[]>([]);
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
-    const [filter, setFilter] = useState<"all" | "favorites">("all");
+    const [filter, setFilter] = useState<FilterType>("all");
+    const [viewMode, setViewMode] = useState<ViewMode>("grid");
+    const [searchQuery, setSearchQuery] = useState("");
+    const [sortBy, setSortBy] = useState<SortType>("recent");
+    const [showSearch, setShowSearch] = useState(false);
+
+    // Animation values
+    const searchBarHeight = useSharedValue(0);
+
+    useFocusEffect(
+        useCallback(() => {
+            fetchConnections();
+        }, [user])
+    );
 
     useEffect(() => {
-        fetchConnections();
-
-        // Set up real-time subscription for new connections
-        if (!user) return;
-
-        const channel = supabase
-            .channel("connections-realtime")
-            .on(
-                "postgres_changes",
-                {
-                    event: "*",
-                    schema: "public",
-                    table: "connections",
-                    filter: `user_id=eq.${user.id}`,
-                },
-                () => {
-                    fetchConnections();
-                }
-            )
-            .subscribe();
-
-        return () => {
-            supabase.removeChannel(channel);
-        };
-    }, [user]);
+        filterAndSortConnections();
+    }, [connections, filter, searchQuery, sortBy]);
 
     useEffect(() => {
-        filterConnections();
-    }, [connections, filter]);
+        searchBarHeight.value = withSpring(showSearch ? 56 : 0, {
+            damping: 15,
+            stiffness: 100,
+        });
+    }, [showSearch]);
 
     const fetchConnections = async () => {
         if (!user) return;
@@ -105,29 +119,28 @@ export default function ConnectionsScreen({
             const { data, error } = await supabase
                 .from("connections")
                 .select(`
-          id,
-          connected_user_id,
-          relationship_strength,
-          is_favorite,
-          last_interaction_at,
-          created_at,
-          notes,
-          profile:connected_user_id (
-            id,
-            full_name,
-            headline,
-            avatar_url,
-            job_title,
-            company_name,
-            professional_category
-          )
-        `)
+                    id,
+                    connected_user_id,
+                    relationship_strength,
+                    is_favorite,
+                    last_interaction_at,
+                    created_at,
+                    notes,
+                    profile:connected_user_id (
+                        id,
+                        full_name,
+                        headline,
+                        avatar_url,
+                        job_title,
+                        company_name,
+                        professional_category
+                    )
+                `)
                 .eq("user_id", user.id)
                 .order("last_interaction_at", { ascending: false });
 
             if (error) throw error;
 
-            // Properly map Supabase join data (profile can be array or object)
             const mappedConnections: Connection[] = (data || []).map((item) => {
                 const profileData = Array.isArray(item.profile) ? item.profile[0] : item.profile;
                 return {
@@ -159,13 +172,42 @@ export default function ConnectionsScreen({
         }
     };
 
-    const filterConnections = () => {
-        let filtered = connections;
+    const filterAndSortConnections = () => {
+        let filtered = [...connections];
 
-        // Apply favorites filter
+        // Apply filter
         if (filter === "favorites") {
             filtered = filtered.filter((c) => c.is_favorite);
+        } else if (filter === "recent") {
+            const oneWeekAgo = new Date();
+            oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
+            filtered = filtered.filter((c) => new Date(c.created_at) > oneWeekAgo);
         }
+
+        // Apply search
+        if (searchQuery.trim()) {
+            const query = searchQuery.toLowerCase();
+            filtered = filtered.filter((c) =>
+                c.profile?.full_name?.toLowerCase().includes(query) ||
+                c.profile?.headline?.toLowerCase().includes(query) ||
+                c.profile?.company_name?.toLowerCase().includes(query) ||
+                c.profile?.job_title?.toLowerCase().includes(query)
+            );
+        }
+
+        // Apply sort
+        filtered.sort((a, b) => {
+            switch (sortBy) {
+                case 'name':
+                    return (a.profile?.full_name || '').localeCompare(b.profile?.full_name || '');
+                case 'strength':
+                    return (b.relationship_strength || 0) - (a.relationship_strength || 0);
+                case 'recent':
+                default:
+                    return new Date(b.last_interaction_at || b.created_at).getTime() -
+                        new Date(a.last_interaction_at || a.created_at).getTime();
+            }
+        });
 
         setFilteredConnections(filtered);
     };
@@ -181,14 +223,12 @@ export default function ConnectionsScreen({
         triggerHaptic();
         const newValue = !connection.is_favorite;
 
-        // Optimistic update
         setConnections((prev) =>
             prev.map((c) =>
                 c.id === connection.id ? { ...c, is_favorite: newValue } : c
             )
         );
 
-        // Update in database
         await supabase
             .from("connections")
             .update({ is_favorite: newValue })
@@ -207,118 +247,204 @@ export default function ConnectionsScreen({
         return "#757575";
     };
 
-    const renderConnection = ({ item, index }: { item: Connection; index: number }) => (
-        <Animated.View entering={SlideInRight.delay(index * 50)}>
+    const openChat = async (connection: Connection) => {
+        triggerHaptic();
+        if (!user) return;
+
+        try {
+            const { data: existingChat } = await supabase
+                .from("chats")
+                .select("id")
+                .or(
+                    `and(user1_id.eq.${user.id},user2_id.eq.${connection.connected_user_id}),and(user1_id.eq.${connection.connected_user_id},user2_id.eq.${user.id})`
+                )
+                .single();
+
+            if (existingChat) {
+                navigation.navigate("ChatRoom", { chatId: existingChat.id });
+                return;
+            }
+
+            const { data: newChat, error } = await supabase
+                .from("chats")
+                .insert({
+                    user1_id: user.id,
+                    user2_id: connection.connected_user_id,
+                })
+                .select("id")
+                .single();
+
+            if (error) throw error;
+            if (newChat) {
+                navigation.navigate("ChatRoom", { chatId: newChat.id });
+            }
+        } catch (e) {
+            console.log("Error opening chat:", e);
+        }
+    };
+
+    const searchBarStyle = useAnimatedStyle(() => ({
+        height: searchBarHeight.value,
+        opacity: interpolate(searchBarHeight.value, [0, 56], [0, 1]),
+        overflow: 'hidden',
+    }));
+
+    // Grid Card Component
+    const GridCard = ({ item, index }: { item: Connection; index: number }) => (
+        <Animated.View
+            entering={FadeInUp.delay(Math.min(index * 50, 200)).springify()}
+            style={styles.gridCard}
+        >
             <Pressable
-                style={styles.connectionCard}
+                style={styles.gridCardPressable}
                 onPress={() => {
                     triggerHaptic();
                     navigation.navigate("ConnectionDetail", { id: item.connected_user_id });
                 }}
             >
-                <BlurView intensity={20} tint="dark" style={styles.connectionCardContent}>
+                <LinearGradient
+                    colors={["#1a1a2e", "#16213e"]}
+                    style={styles.gridCardGradient}
+                >
+                    {/* Favorite Badge */}
+                    <Pressable
+                        onPress={(e) => {
+                            e.stopPropagation();
+                            toggleFavorite(item);
+                        }}
+                        style={styles.favoriteButton}
+                    >
+                        <Heart
+                            size={16}
+                            color={item.is_favorite ? "#ef4444" : "#6b7280"}
+                            fill={item.is_favorite ? "#ef4444" : "transparent"}
+                        />
+                    </Pressable>
+
+                    {/* Avatar */}
+                    <View style={styles.gridAvatarContainer}>
+                        {item.profile?.avatar_url ? (
+                            <Image
+                                source={{ uri: item.profile.avatar_url }}
+                                style={styles.gridAvatar}
+                            />
+                        ) : (
+                            <LinearGradient
+                                colors={["#6366f1", "#a855f7"]}
+                                style={styles.gridAvatarPlaceholder}
+                            >
+                                <ThemedText style={styles.gridAvatarText}>
+                                    {item.profile?.full_name?.charAt(0) || "?"}
+                                </ThemedText>
+                            </LinearGradient>
+                        )}
+                        {/* Strength indicator ring */}
+                        <View
+                            style={[
+                                styles.strengthRing,
+                                { borderColor: getStrengthColor(item.relationship_strength || 50) }
+                            ]}
+                        />
+                    </View>
+
+                    {/* Info */}
+                    <ThemedText style={styles.gridName} numberOfLines={1}>
+                        {item.profile?.full_name || "Unknown"}
+                    </ThemedText>
+                    <ThemedText style={styles.gridHeadline} numberOfLines={2}>
+                        {item.profile?.headline || item.profile?.job_title || "No headline"}
+                    </ThemedText>
+
+                    {/* Quick Actions */}
+                    <View style={styles.gridActions}>
+                        <Pressable
+                            style={styles.gridActionButton}
+                            onPress={(e) => {
+                                e.stopPropagation();
+                                openChat(item);
+                            }}
+                        >
+                            <MessageSquare size={16} color="#6366f1" />
+                        </Pressable>
+                    </View>
+                </LinearGradient>
+            </Pressable>
+        </Animated.View>
+    );
+
+    // List Card Component
+    const ListCard = ({ item, index }: { item: Connection; index: number }) => (
+        <Animated.View
+            entering={SlideInRight.delay(Math.min(index * 40, 200)).springify()}
+        >
+            <Pressable
+                style={styles.listCard}
+                onPress={() => {
+                    triggerHaptic();
+                    navigation.navigate("ConnectionDetail", { id: item.connected_user_id });
+                }}
+            >
+                <BlurView intensity={20} tint="dark" style={styles.listCardContent}>
                     {/* Avatar */}
                     {item.profile?.avatar_url ? (
                         <Image
                             source={{ uri: item.profile.avatar_url }}
-                            style={styles.avatar}
+                            style={styles.listAvatar}
                         />
                     ) : (
-                        <View style={styles.avatarPlaceholder}>
-                            <ThemedText style={styles.avatarText}>
+                        <LinearGradient
+                            colors={["#6366f1", "#a855f7"]}
+                            style={styles.listAvatarPlaceholder}
+                        >
+                            <ThemedText style={styles.listAvatarText}>
                                 {item.profile?.full_name?.charAt(0) || "?"}
                             </ThemedText>
-                        </View>
+                        </LinearGradient>
                     )}
 
                     {/* Info */}
-                    <View style={styles.infoContainer}>
-                        <ThemedText style={styles.name} numberOfLines={1}>
-                            {item.profile?.full_name || "Unknown"}
-                        </ThemedText>
-                        <ThemedText style={styles.headline} numberOfLines={1}>
-                            {item.profile?.headline ||
-                                item.profile?.job_title ||
-                                "No headline"}
+                    <View style={styles.listInfoContainer}>
+                        <View style={styles.listNameRow}>
+                            <ThemedText style={styles.listName} numberOfLines={1}>
+                                {item.profile?.full_name || "Unknown"}
+                            </ThemedText>
+                            {item.is_favorite && (
+                                <Heart size={14} color="#ef4444" fill="#ef4444" />
+                            )}
+                        </View>
+                        <ThemedText style={styles.listHeadline} numberOfLines={1}>
+                            {item.profile?.headline || item.profile?.job_title || "No headline"}
                         </ThemedText>
                         {item.profile?.company_name && (
-                            <ThemedText style={styles.company} numberOfLines={1}>
+                            <ThemedText style={styles.listCompany} numberOfLines={1}>
                                 {item.profile.company_name}
                             </ThemedText>
                         )}
-
-                        {/* Relationship Strength Bar */}
-                        <View style={styles.strengthContainer}>
-                            <View style={styles.strengthBar}>
-                                <View
-                                    style={[
-                                        styles.strengthFill,
-                                        {
-                                            width: `${item.relationship_strength || 50}%`,
-                                            backgroundColor: getStrengthColor(item.relationship_strength || 50),
-                                        },
-                                    ]}
-                                />
-                            </View>
-                            <ThemedText style={styles.strengthText}>
-                                {item.relationship_strength || 50}%
-                            </ThemedText>
-                        </View>
                     </View>
 
                     {/* Actions */}
-                    <View style={styles.actions}>
+                    <View style={styles.listActions}>
                         <Pressable
-                            onPress={() => toggleFavorite(item)}
-                            style={styles.actionButton}
+                            onPress={(e) => {
+                                e.stopPropagation();
+                                toggleFavorite(item);
+                            }}
+                            style={styles.listActionButton}
                         >
-                            {item.is_favorite ? (
-                                <Heart size={20} color="#ef4444" fill="#ef4444" />
-                            ) : (
-                                <Heart size={20} color="#757575" />
-                            )}
+                            <Heart
+                                size={18}
+                                color={item.is_favorite ? "#ef4444" : "#6b7280"}
+                                fill={item.is_favorite ? "#ef4444" : "transparent"}
+                            />
                         </Pressable>
                         <Pressable
-                            onPress={async () => {
-                                triggerHaptic();
-                                if (!user) return;
-
-                                try {
-                                    // Check for existing chat
-                                    const { data: existingChat } = await supabase
-                                        .from("chats")
-                                        .select("id")
-                                        .or(
-                                            `and(user1_id.eq.${user.id},user2_id.eq.${item.connected_user_id}),and(user1_id.eq.${item.connected_user_id},user2_id.eq.${user.id})`
-                                        )
-                                        .single();
-
-                                    if (existingChat) {
-                                        navigation.navigate("ChatRoom", { chatId: existingChat.id });
-                                        return;
-                                    }
-
-                                    // Create new chat
-                                    const { data: newChat, error } = await supabase
-                                        .from("chats")
-                                        .insert({
-                                            user1_id: user.id,
-                                            user2_id: item.connected_user_id,
-                                        })
-                                        .select("id")
-                                        .single();
-
-                                    if (error) throw error;
-                                    if (newChat) {
-                                        navigation.navigate("ChatRoom", { chatId: newChat.id });
-                                    }
-                                } catch (e) {
-                                    console.log("Error opening chat:", e);
-                                }
+                            onPress={(e) => {
+                                e.stopPropagation();
+                                openChat(item);
                             }}
-                            style={styles.actionButton}
+                            style={styles.listActionButton}
                         >
-                            <MessageSquare size={20} color="#6366f1" />
+                            <MessageSquare size={18} color="#6366f1" />
                         </Pressable>
                     </View>
                 </BlurView>
@@ -327,114 +453,188 @@ export default function ConnectionsScreen({
     );
 
     const renderEmpty = () => (
-        <View style={styles.emptyContainer}>
-            <Users size={64} color="#757575" />
+        <Animated.View entering={FadeIn.delay(200)} style={styles.emptyContainer}>
+            <LinearGradient
+                colors={["rgba(99, 102, 241, 0.1)", "rgba(168, 85, 247, 0.05)"]}
+                style={styles.emptyIconBg}
+            >
+                <Users size={48} color="#6366f1" />
+            </LinearGradient>
             <ThemedText style={styles.emptyTitle}>
-                {filter === "favorites" ? "No Favorites Yet" : "No Connections Yet"}
+                {filter === "favorites"
+                    ? "No Favorites Yet"
+                    : searchQuery
+                        ? "No Results Found"
+                        : "No Connections Yet"}
             </ThemedText>
             <ThemedText style={styles.emptyText}>
                 {filter === "favorites"
-                    ? "Heart your favorite connections to see them here"
-                    : "Scan QR codes to connect with people"}
+                    ? "Tap the heart on connections you want to keep close"
+                    : searchQuery
+                        ? "Try a different search term"
+                        : "Scan QR codes to build your network"}
             </ThemedText>
-            {filter === "all" && (
+            {filter === "all" && !searchQuery && (
                 <Pressable
                     onPress={() => navigation.navigate("Scanner")}
-                    style={styles.scanButton}
+                    style={styles.emptyButton}
                 >
                     <LinearGradient
                         colors={["#6366f1", "#a855f7"]}
-                        style={styles.scanButtonGradient}
+                        style={styles.emptyButtonGradient}
                     >
-                        <ThemedText style={styles.scanButtonText}>
-                            Scan to Connect
+                        <UserPlus size={18} color="#FFFFFF" />
+                        <ThemedText style={styles.emptyButtonText}>
+                            Add Connection
                         </ThemedText>
                     </LinearGradient>
                 </Pressable>
             )}
-        </View>
+        </Animated.View>
     );
 
     return (
         <View style={styles.container}>
             <LinearGradient
-                colors={["#0f172a", "#050505", "#050505"]}
+                colors={["#0a0a1a", "#050510", "#020208"]}
                 style={StyleSheet.absoluteFill}
             />
 
-            {/* Compact Header */}
+            {/* Header */}
             <Animated.View
                 entering={FadeIn}
-                style={[styles.header, { paddingTop: insets.top + 4 }]}
+                style={[styles.header, { paddingTop: insets.top + 8 }]}
             >
                 <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-                    <ArrowLeft size={20} color="#FFFFFF" />
+                    <ArrowLeft size={22} color="#FFFFFF" />
                 </Pressable>
+
                 <ThemedText style={styles.headerTitle}>My Network</ThemedText>
-                <View style={styles.headerRight}>
-                    <ThemedText style={styles.connectionCount}>
-                        {connections.length}
-                    </ThemedText>
+
+                <View style={styles.headerActions}>
+                    <Pressable
+                        onPress={() => {
+                            triggerHaptic();
+                            setShowSearch(!showSearch);
+                            if (showSearch) setSearchQuery("");
+                        }}
+                        style={styles.headerActionButton}
+                    >
+                        {showSearch ? (
+                            <X size={20} color="#FFFFFF" />
+                        ) : (
+                            <Search size={20} color="#FFFFFF" />
+                        )}
+                    </Pressable>
+                    <Pressable
+                        onPress={() => {
+                            triggerHaptic();
+                            setViewMode(viewMode === 'grid' ? 'list' : 'grid');
+                        }}
+                        style={styles.headerActionButton}
+                    >
+                        {viewMode === 'grid' ? (
+                            <List size={20} color="#FFFFFF" />
+                        ) : (
+                            <Grid3X3 size={20} color="#FFFFFF" />
+                        )}
+                    </Pressable>
+                </View>
+            </Animated.View>
+
+            {/* Search Bar */}
+            <Animated.View style={[styles.searchBarContainer, searchBarStyle]}>
+                <View style={styles.searchInputWrapper}>
+                    <Search size={18} color="#6b7280" />
+                    <TextInput
+                        style={styles.searchInput}
+                        placeholder="Search connections..."
+                        placeholderTextColor="#6b7280"
+                        value={searchQuery}
+                        onChangeText={setSearchQuery}
+                        autoFocus={showSearch}
+                    />
+                    {searchQuery.length > 0 && (
+                        <Pressable onPress={() => setSearchQuery("")}>
+                            <X size={18} color="#6b7280" />
+                        </Pressable>
+                    )}
                 </View>
             </Animated.View>
 
             {/* Filter Tabs */}
             <Animated.View entering={FadeInDown.delay(100)} style={styles.filterContainer}>
-                <Pressable
-                    onPress={() => setFilter("all")}
-                    style={[
-                        styles.filterTab,
-                        filter === "all" && styles.filterTabActive,
-                    ]}
-                >
-                    <Users size={14} color={filter === "all" ? "#6366f1" : "#757575"} />
-                    <ThemedText
-                        style={[
-                            styles.filterTabText,
-                            filter === "all" && styles.filterTabTextActive,
-                        ]}
-                    >
-                        All
+                <View style={styles.filterTabs}>
+                    {(['all', 'favorites', 'recent'] as FilterType[]).map((f) => (
+                        <Pressable
+                            key={f}
+                            onPress={() => {
+                                triggerHaptic();
+                                setFilter(f);
+                            }}
+                            style={[
+                                styles.filterTab,
+                                filter === f && styles.filterTabActive,
+                            ]}
+                        >
+                            {f === 'favorites' && <Star size={14} color={filter === f ? "#FFFFFF" : "#6b7280"} />}
+                            {f === 'all' && <Users size={14} color={filter === f ? "#FFFFFF" : "#6b7280"} />}
+                            {f === 'recent' && <SortAsc size={14} color={filter === f ? "#FFFFFF" : "#6b7280"} />}
+                            <ThemedText
+                                style={[
+                                    styles.filterTabText,
+                                    filter === f && styles.filterTabTextActive,
+                                ]}
+                            >
+                                {f.charAt(0).toUpperCase() + f.slice(1)}
+                            </ThemedText>
+                        </Pressable>
+                    ))}
+                </View>
+
+                {/* Connection Count */}
+                <View style={styles.countBadge}>
+                    <ThemedText style={styles.countText}>
+                        {filteredConnections.length}
                     </ThemedText>
-                </Pressable>
-                <Pressable
-                    onPress={() => setFilter("favorites")}
-                    style={[
-                        styles.filterTab,
-                        filter === "favorites" && styles.filterTabActive,
-                    ]}
-                >
-                    <Star
-                        size={14}
-                        color={filter === "favorites" ? "#6366f1" : "#757575"}
-                    />
-                    <ThemedText
-                        style={[
-                            styles.filterTabText,
-                            filter === "favorites" && styles.filterTabTextActive,
-                        ]}
-                    >
-                        Favorites
-                    </ThemedText>
-                </Pressable>
+                </View>
             </Animated.View>
 
-            {/* Connections List - FlashList for performance */}
-            <FlashList
-                data={filteredConnections}
-                renderItem={renderConnection}
-                keyExtractor={(item) => item.id}
-                contentContainerStyle={styles.listContent}
-                ListEmptyComponent={renderEmpty}
-                showsVerticalScrollIndicator={false}
-                refreshControl={
-                    <RefreshControl
-                        refreshing={isRefreshing}
-                        onRefresh={onRefresh}
-                        tintColor="#6366f1"
-                    />
-                }
-            />
+            {/* Connections List */}
+            {viewMode === 'grid' ? (
+                <FlashList
+                    data={filteredConnections}
+                    renderItem={({ item, index }) => <GridCard item={item} index={index} />}
+                    keyExtractor={(item) => item.id}
+                    numColumns={2}
+                    contentContainerStyle={styles.gridContent}
+                    ListEmptyComponent={renderEmpty}
+                    showsVerticalScrollIndicator={false}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={isRefreshing}
+                            onRefresh={onRefresh}
+                            tintColor="#6366f1"
+                        />
+                    }
+                />
+            ) : (
+                <FlashList
+                    data={filteredConnections}
+                    renderItem={({ item, index }) => <ListCard item={item} index={index} />}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.listContent}
+                    ListEmptyComponent={renderEmpty}
+                    showsVerticalScrollIndicator={false}
+                    refreshControl={
+                        <RefreshControl
+                            refreshing={isRefreshing}
+                            onRefresh={onRefresh}
+                            tintColor="#6366f1"
+                        />
+                    }
+                />
+            )}
         </View>
     );
 }
@@ -449,182 +649,320 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "space-between",
         paddingHorizontal: 16,
-        paddingBottom: 8,
+        paddingBottom: 12,
     },
     backButton: {
-        width: 36,
-        height: 36,
-        borderRadius: 18,
-        backgroundColor: "#1E1E1E",
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.08)",
         alignItems: "center",
         justifyContent: "center",
     },
     headerTitle: {
-        fontSize: 18,
-        fontWeight: "700",
-        color: "#FFFFFF",
-    },
-    headerRight: {
-        minWidth: 36,
-        height: 36,
-        borderRadius: 18,
-        backgroundColor: "#1E1E1E",
-        alignItems: "center",
-        justifyContent: "center",
-        paddingHorizontal: 10,
-    },
-    connectionCount: {
-        fontSize: 14,
-        fontWeight: "700",
-        color: "#6366f1",
-    },
-    filterContainer: {
-        flexDirection: "row",
-        paddingHorizontal: 16,
-        marginBottom: 12,
-        gap: 10,
-    },
-    filterTab: {
-        flexDirection: "row",
-        alignItems: "center",
-        paddingVertical: 6,
-        paddingHorizontal: 14,
-        borderRadius: 16,
-        backgroundColor: "#1E1E1E",
-        gap: 5,
-    },
-    filterTabActive: {
-        backgroundColor: "rgba(99, 102, 241, 0.15)",
-    },
-    filterTabText: {
-        fontSize: 13,
-        color: "#757575",
-        fontWeight: "500",
-    },
-    filterTabTextActive: {
-        color: "#6366f1",
-    },
-    listContent: {
-        paddingHorizontal: 16,
-        paddingBottom: 100,
-    },
-    listContentEmpty: {
-        flex: 1,
-    },
-    connectionCard: {
-        marginBottom: 12,
-        borderRadius: 16,
-        overflow: "hidden",
-        borderWidth: 1,
-        borderColor: "#252525",
-    },
-    connectionCardContent: {
-        flexDirection: "row",
-        alignItems: "center",
-        padding: 16,
-        backgroundColor: "rgba(25, 25, 25, 0.8)",
-    },
-    avatar: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        borderWidth: 2,
-        borderColor: "#6366f1",
-    },
-    avatarPlaceholder: {
-        width: 56,
-        height: 56,
-        borderRadius: 28,
-        backgroundColor: "#6366f1",
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    avatarText: {
         fontSize: 20,
         fontWeight: "700",
         color: "#FFFFFF",
     },
-    infoContainer: {
-        flex: 1,
-        marginLeft: 12,
+    headerActions: {
+        flexDirection: "row",
+        gap: 8,
     },
-    name: {
+    headerActionButton: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.08)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+
+    // Search Bar
+    searchBarContainer: {
+        paddingHorizontal: 16,
+        marginBottom: 8,
+    },
+    searchInputWrapper: {
+        flexDirection: "row",
+        alignItems: "center",
+        backgroundColor: "rgba(255, 255, 255, 0.08)",
+        borderRadius: 12,
+        paddingHorizontal: 16,
+        gap: 12,
+        height: 48,
+    },
+    searchInput: {
+        flex: 1,
+        color: "#FFFFFF",
+        fontSize: 15,
+    },
+
+    // Filter Tabs
+    filterContainer: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "space-between",
+        paddingHorizontal: 16,
+        marginBottom: 16,
+    },
+    filterTabs: {
+        flexDirection: "row",
+        gap: 8,
+    },
+    filterTab: {
+        flexDirection: "row",
+        alignItems: "center",
+        paddingVertical: 8,
+        paddingHorizontal: 14,
+        borderRadius: 20,
+        backgroundColor: "rgba(255, 255, 255, 0.05)",
+        gap: 6,
+    },
+    filterTabActive: {
+        backgroundColor: "#6366f1",
+    },
+    filterTabText: {
+        fontSize: 13,
+        color: "#6b7280",
+        fontWeight: "600",
+    },
+    filterTabTextActive: {
+        color: "#FFFFFF",
+    },
+    countBadge: {
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 16,
+    },
+    countText: {
+        fontSize: 14,
+        fontWeight: "700",
+        color: "#6366f1",
+    },
+
+    // Grid View
+    gridContent: {
+        paddingHorizontal: 16,
+        paddingBottom: 100,
+    },
+    gridCard: {
+        width: CARD_WIDTH,
+        margin: 4,
+    },
+    gridCardPressable: {
+        borderRadius: 20,
+        overflow: "hidden",
+    },
+    gridCardGradient: {
+        padding: 16,
+        alignItems: "center",
+        minHeight: 180,
+    },
+    favoriteButton: {
+        position: "absolute",
+        top: 12,
+        right: 12,
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        backgroundColor: "rgba(0, 0, 0, 0.3)",
+        alignItems: "center",
+        justifyContent: "center",
+        zIndex: 1,
+    },
+    gridAvatarContainer: {
+        position: "relative",
+        marginBottom: 12,
+    },
+    gridAvatar: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+    },
+    gridAvatarPlaceholder: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    gridAvatarText: {
+        fontSize: 24,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    strengthRing: {
+        position: "absolute",
+        top: -3,
+        left: -3,
+        width: 70,
+        height: 70,
+        borderRadius: 35,
+        borderWidth: 3,
+    },
+    gridName: {
+        fontSize: 15,
+        fontWeight: "700",
+        color: "#FFFFFF",
+        textAlign: "center",
+        marginBottom: 4,
+    },
+    gridHeadline: {
+        fontSize: 12,
+        color: "#9ca3af",
+        textAlign: "center",
+        lineHeight: 16,
+    },
+    gridActions: {
+        marginTop: 12,
+    },
+    gridActionButton: {
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        backgroundColor: "rgba(99, 102, 241, 0.15)",
+        alignItems: "center",
+        justifyContent: "center",
+    },
+
+    // List View
+    listContent: {
+        paddingHorizontal: 16,
+        paddingBottom: 100,
+    },
+    listCard: {
+        marginBottom: 4,
+        borderRadius: 16,
+        overflow: "hidden",
+        borderWidth: 1,
+        borderColor: "rgba(255, 255, 255, 0.05)",
+    },
+    listCardContent: {
+        flexDirection: "row",
+        alignItems: "center",
+        padding: 14,
+        backgroundColor: "rgba(26, 26, 46, 0.8)",
+    },
+    listAvatar: {
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        borderWidth: 2,
+        borderColor: "#6366f1",
+    },
+    listAvatarPlaceholder: {
+        width: 52,
+        height: 52,
+        borderRadius: 26,
+        alignItems: "center",
+        justifyContent: "center",
+    },
+    listAvatarText: {
+        fontSize: 20,
+        fontWeight: "700",
+        color: "#FFFFFF",
+    },
+    listInfoContainer: {
+        flex: 1,
+        marginLeft: 14,
+    },
+    listNameRow: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 6,
+    },
+    listName: {
         fontSize: 16,
         fontWeight: "600",
         color: "#FFFFFF",
     },
-    headline: {
+    listHeadline: {
         fontSize: 13,
-        color: "#E0E0E0",
+        color: "#d1d5db",
         marginTop: 2,
     },
-    company: {
+    listCompany: {
         fontSize: 12,
-        color: "#757575",
+        color: "#6b7280",
         marginTop: 2,
     },
-    strengthContainer: {
+    listStrengthContainer: {
         flexDirection: "row",
         alignItems: "center",
         marginTop: 8,
         gap: 8,
     },
-    strengthBar: {
+    listStrengthBar: {
         flex: 1,
         height: 4,
-        backgroundColor: "#252525",
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
         borderRadius: 2,
         overflow: "hidden",
     },
-    strengthFill: {
+    listStrengthFill: {
         height: "100%",
         borderRadius: 2,
     },
-    strengthText: {
+    listStrengthText: {
         fontSize: 11,
-        color: "#757575",
-        fontWeight: "500",
+        color: "#6b7280",
+        fontWeight: "600",
     },
-    actions: {
+    listActions: {
         flexDirection: "row",
         gap: 8,
     },
-    actionButton: {
-        width: 40,
-        height: 40,
-        borderRadius: 20,
-        backgroundColor: "#252525",
+    listActionButton: {
+        width: 38,
+        height: 38,
+        borderRadius: 19,
+        backgroundColor: "rgba(255, 255, 255, 0.08)",
         alignItems: "center",
         justifyContent: "center",
     },
+
+    // Empty State
     emptyContainer: {
         flex: 1,
         alignItems: "center",
         justifyContent: "center",
         padding: 32,
+        paddingTop: 80,
+    },
+    emptyIconBg: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        alignItems: "center",
+        justifyContent: "center",
+        marginBottom: 24,
     },
     emptyTitle: {
-        fontSize: 20,
+        fontSize: 22,
         fontWeight: "700",
         color: "#FFFFFF",
-        marginTop: 24,
+        marginBottom: 8,
     },
     emptyText: {
-        fontSize: 14,
-        color: "#757575",
-        marginTop: 8,
+        fontSize: 15,
+        color: "#6b7280",
         textAlign: "center",
+        lineHeight: 22,
     },
-    scanButton: {
+    emptyButton: {
         marginTop: 24,
         borderRadius: 16,
         overflow: "hidden",
     },
-    scanButtonGradient: {
-        paddingVertical: 16,
-        paddingHorizontal: 32,
+    emptyButtonGradient: {
+        flexDirection: "row",
+        alignItems: "center",
+        gap: 8,
+        paddingVertical: 14,
+        paddingHorizontal: 24,
     },
-    scanButtonText: {
+    emptyButtonText: {
         fontSize: 16,
         fontWeight: "600",
         color: "#FFFFFF",
