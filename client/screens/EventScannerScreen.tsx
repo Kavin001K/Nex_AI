@@ -223,6 +223,16 @@ export default function EventScannerScreen({ navigation, route }: { navigation: 
         setTimeout(() => setIsScanning(true), 500);
     };
 
+    // Auto-dismiss celebration after 4 seconds for seamless scanning flow
+    useEffect(() => {
+        if (showCelebration && scanResult?.success) {
+            const timer = setTimeout(() => {
+                resetScanner();
+            }, 4000); // 4 seconds auto-dismiss
+            return () => clearTimeout(timer);
+        }
+    }, [showCelebration, scanResult?.success]);
+
     const toggleScanMode = () => {
         triggerHaptic("light");
         setScanMode(prev => {

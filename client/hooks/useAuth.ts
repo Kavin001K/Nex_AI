@@ -27,6 +27,7 @@ interface AuthActions {
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: AuthError | null }>;
   clearNewSignupFlag: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
 }
 
 export function useAuth(): AuthState & AuthActions {
@@ -256,6 +257,21 @@ export function useAuth(): AuthState & AuthActions {
     setIsNewSignup(false);
   }, []);
 
+  // Force refresh of profile data across the app
+  // This is critical for immediate UI updates when avatar or profile changes
+  const refreshProfile = useCallback(async () => {
+    try {
+      // Re-fetch session to ensure we have latest user data
+      const { data } = await supabase.auth.getSession();
+      if (data.session) {
+        setSession(data.session);
+        setUser(data.session.user);
+      }
+    } catch (e) {
+      console.log("Error refreshing profile:", e);
+    }
+  }, []);
+
   return {
     user,
     session,
@@ -268,5 +284,6 @@ export function useAuth(): AuthState & AuthActions {
     signOut,
     resetPassword,
     clearNewSignupFlag,
+    refreshProfile,
   };
 }

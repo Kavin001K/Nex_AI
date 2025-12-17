@@ -480,9 +480,8 @@ export default function UserProfileScreen({ navigation, route }: any) {
                                                 key={item.id}
                                                 style={styles.portfolioItem}
                                                 onPress={() => {
-                                                    if (item.link_url) {
-                                                        Linking.openURL(item.link_url);
-                                                    }
+                                                    triggerHaptic();
+                                                    navigation.navigate("WorkDetail", { item });
                                                 }}
                                             >
                                                 {item.image_url ? (
@@ -523,9 +522,21 @@ export default function UserProfileScreen({ navigation, route }: any) {
                                     onPress={() => navigation.navigate("AddWork")}
                                     style={styles.emptyPortfolio}
                                 >
-                                    <Briefcase size={32} color="#6b7280" />
-                                    <Text style={styles.emptyPortfolioText}>Showcase your work</Text>
-                                    <Text style={styles.emptyPortfolioSubtext}>Add projects, photos, and links</Text>
+                                    <LinearGradient
+                                        colors={['rgba(99, 102, 241, 0.1)', 'rgba(168, 85, 247, 0.1)']}
+                                        style={styles.emptyPortfolioGradient}
+                                    >
+                                        <View style={styles.emptyPortfolioIcon}>
+                                            <Plus size={28} color="#a78bfa" />
+                                        </View>
+                                        <Text style={styles.emptyPortfolioText}>Showcase Your Work</Text>
+                                        <Text style={styles.emptyPortfolioSubtext}>
+                                            Add projects, photos, and links to stand out
+                                        </Text>
+                                        <View style={styles.emptyPortfolioCta}>
+                                            <Text style={styles.emptyPortfolioCtaText}>Add Your First Work</Text>
+                                        </View>
+                                    </LinearGradient>
                                 </Pressable>
                             ) : null}
                         </View>
@@ -695,25 +706,51 @@ const styles = StyleSheet.create({
         fontWeight: '500',
     },
     emptyPortfolio: {
+        borderRadius: 20,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(99, 102, 241, 0.2)',
+    },
+    emptyPortfolioGradient: {
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 40,
-        backgroundColor: 'rgba(255,255,255,0.03)',
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.1)',
-        borderStyle: 'dashed',
+        paddingVertical: 48,
+        paddingHorizontal: 32,
+    },
+    emptyPortfolioIcon: {
+        width: 64,
+        height: 64,
+        borderRadius: 32,
+        backgroundColor: 'rgba(167, 139, 250, 0.15)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginBottom: 16,
     },
     emptyPortfolioText: {
-        fontSize: 16,
-        fontWeight: '600',
-        color: '#9ca3af',
-        marginTop: 12,
+        fontSize: 18,
+        fontWeight: '700',
+        color: '#e5e7eb',
+        marginTop: 4,
     },
     emptyPortfolioSubtext: {
-        fontSize: 13,
-        color: '#6b7280',
-        marginTop: 4,
+        fontSize: 14,
+        color: '#9ca3af',
+        marginTop: 8,
+        textAlign: 'center',
+    },
+    emptyPortfolioCta: {
+        marginTop: 20,
+        paddingHorizontal: 24,
+        paddingVertical: 12,
+        backgroundColor: 'rgba(99, 102, 241, 0.2)',
+        borderRadius: 24,
+        borderWidth: 1,
+        borderColor: 'rgba(99, 102, 241, 0.4)',
+    },
+    emptyPortfolioCtaText: {
+        fontSize: 14,
+        fontWeight: '600',
+        color: '#a78bfa',
     },
     prominentIdTag: {
         flexDirection: 'row',

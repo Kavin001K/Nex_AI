@@ -14,16 +14,20 @@ import { supabase } from './supabase';
 import Constants from 'expo-constants';
 
 // Configure notification handling
-Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-        shouldShowAlert: true,
-        shouldPlaySound: true,
-        shouldSetBadge: true,
-        shouldShowBanner: true,
-        shouldShowList: true,
-        priority: Notifications.AndroidNotificationPriority.HIGH,
-    }),
-});
+try {
+    Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+            shouldShowAlert: true,
+            shouldPlaySound: true,
+            shouldSetBadge: true,
+            shouldShowBanner: true,
+            shouldShowList: true,
+            priority: Notifications.AndroidNotificationPriority.HIGH,
+        }),
+    });
+} catch (error) {
+    console.warn('Error setting notification handler:', error);
+}
 
 export interface NotificationPreferences {
     event_updates: boolean;
@@ -80,6 +84,12 @@ class PushNotificationService {
         // Check if physical device
         if (!Device.isDevice) {
             console.log('Push notifications require a physical device');
+            return null;
+        }
+
+        // Check for Expo Go on Android (SDK 53+ restriction)
+        if (Platform.OS === 'android' && Constants.appOwnership === 'expo') {
+            console.log('Push notifications (remote) are not supported in Expo Go on Android SDK 53+. Use a development build.');
             return null;
         }
 

@@ -92,6 +92,7 @@ export default function ChatRoomScreen({
     const { user } = useAuth();
     const flatListRef = useRef<FlatList>(null);
     const subscriptionRef = useRef<any>(null);
+    const inputRef = useRef<TextInput>(null);
 
     const [messages, setMessages] = useState<Message[]>([]);
     const [newMessage, setNewMessage] = useState("");
@@ -102,18 +103,29 @@ export default function ChatRoomScreen({
     const [uploadProgress, setUploadProgress] = useState(0);
     const [previewImage, setPreviewImage] = useState<string | null>(null);
     const [showMenu, setShowMenu] = useState(false);
+    const [keyboardVisible, setKeyboardVisible] = useState(false);
     const [keyboardHeight, setKeyboardHeight] = useState(0);
 
-    // Listen to keyboard events for Android
+    // **CRITICAL FIX FOR ANDROID KEYBOARD**
+    // Listen to keyboard events and adjust input position
     useEffect(() => {
-        const showSub = Keyboard.addListener(
-            Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-            (e) => setKeyboardHeight(e.endCoordinates.height)
-        );
-        const hideSub = Keyboard.addListener(
-            Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-            () => setKeyboardHeight(0)
-        );
+        const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+        const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+        const showSub = Keyboard.addListener(showEvent, (e) => {
+            setKeyboardVisible(true);
+            setKeyboardHeight(e.endCoordinates.height);
+            // Scroll to bottom when keyboard opens
+            setTimeout(() => {
+                flatListRef.current?.scrollToEnd({ animated: true });
+            }, 100);
+        });
+
+        const hideSub = Keyboard.addListener(hideEvent, () => {
+            setKeyboardVisible(false);
+            setKeyboardHeight(0);
+        });
+
         return () => {
             showSub.remove();
             hideSub.remove();
@@ -135,13 +147,16 @@ export default function ChatRoomScreen({
         };
     }, [chatId, user]);
 
-    // Set up real-time subscription separately
+    // **CRITICAL: Real-time subscription for instant messages**
     useEffect(() => {
-        if (!chatId) return;
+        if (!chatId || !user?.id) return;
 
-        // Create subscription channel
+        console.log(`[ChatRoom] Setting up real-time subscription for chat: ${chatId}`);
+
+        // Create subscription channel with unique identifier
+        const channelName = `chat-room-${chatId}-${Date.now()}`;
         const channel = supabase
-            .channel(`chat-messages-${chatId}`)
+            .channel(channelName)
             .on(
                 "postgres_changes",
                 {
@@ -151,40 +166,41 @@ export default function ChatRoomScreen({
                     filter: `chat_id=eq.${chatId}`,
                 },
                 (payload) => {
+                    console.log("[ChatRoom] Real-time INSERT received:", payload);
                     const newMsg = payload.new as Message;
-                    // Only add if not already in messages (avoid duplicates from optimistic updates)
-                    setMessages((prev) => {
-                        // Check if message already exists (by id or temporary id)
-                        const exists = prev.some(m =>
-                            m.id === newMsg.id ||
-                            (m._sending && m.content === newMsg.content && m.sender_id === newMsg.sender_id)
-                        );
 
-                        if (exists) {
-                            // Replace the temporary message with the real one
-                            return prev.map(m => {
+                    // Only process messages from other users (not our own optimistic updates)
+                    if (newMsg.sender_id === user?.id) {
+                        // Update our optimistic message with the real one
+                        setMessages((prev) =>
+                            prev.map(m => {
                                 if (m._sending && m.content === newMsg.content && m.sender_id === newMsg.sender_id) {
-                                    return { ...newMsg, _sent: true };
+                                    return { ...newMsg, _sent: true, _sending: false };
                                 }
                                 if (m.id === newMsg.id) {
                                     return { ...newMsg, _sent: true };
                                 }
                                 return m;
-                            });
-                        }
+                            })
+                        );
+                    } else {
+                        // Message from other user - add it directly
+                        setMessages((prev) => {
+                            // Check if already exists
+                            if (prev.some(m => m.id === newMsg.id)) {
+                                return prev;
+                            }
+                            return [...prev, { ...newMsg, _sent: true }];
+                        });
 
-                        return [...prev, { ...newMsg, _sent: true }];
-                    });
+                        // Mark as read immediately
+                        markAsRead();
+                    }
 
-                    // Scroll to bottom
+                    // **CRITICAL: Auto-scroll to bottom on new message**
                     setTimeout(() => {
                         flatListRef.current?.scrollToEnd({ animated: true });
                     }, 100);
-
-                    // Mark as read if from other user
-                    if (newMsg.sender_id !== user?.id) {
-                        markAsRead();
-                    }
                 }
             )
             .on(
@@ -202,11 +218,14 @@ export default function ChatRoomScreen({
                     );
                 }
             )
-            .subscribe();
+            .subscribe((status) => {
+                console.log(`[ChatRoom] Subscription status: ${status}`);
+            });
 
         subscriptionRef.current = channel;
 
         return () => {
+            console.log(`[ChatRoom] Cleaning up subscription for channel: ${channelName}`);
             supabase.removeChannel(channel);
         };
     }, [chatId, user?.id]);
@@ -239,7 +258,6 @@ export default function ChatRoomScreen({
                 if (profile) {
                     setOtherUser(profile);
                 } else {
-                    // Set a fallback user if profile not found
                     setOtherUser({
                         id: otherUserId,
                         full_name: "Unknown User",
@@ -271,7 +289,7 @@ export default function ChatRoomScreen({
                 .order("created_at", { ascending: true });
 
             if (error) throw error;
-            // Mark all messages as sent
+            // Mark all fetched messages as sent (delivered)
             setMessages((data || []).map(m => ({ ...m, _sent: true })));
 
             // Scroll to bottom after loading
@@ -289,7 +307,7 @@ export default function ChatRoomScreen({
         if (!user || !chatId) return;
 
         try {
-            // Mark messages as read
+            // Mark messages as read (no UI indicator shown - keeping it "mysterious")
             await supabase
                 .from("messages")
                 .update({ is_read: true, read_at: new Date().toISOString() })
@@ -328,8 +346,8 @@ export default function ChatRoomScreen({
         const messageText = newMessage.trim();
         setNewMessage("");
 
-        // Create optimistic message
-        const optimisticId = `temp-${Date.now()}`;
+        // Create optimistic message with temporary ID
+        const optimisticId = `temp-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
         const optimisticMessage: Message = {
             id: optimisticId,
             chat_id: chatId,
@@ -345,7 +363,7 @@ export default function ChatRoomScreen({
         // Add optimistic message immediately
         setMessages((prev) => [...prev, optimisticMessage]);
 
-        // Scroll to bottom immediately
+        // **CRITICAL: Scroll to bottom immediately after sending**
         setTimeout(() => {
             flatListRef.current?.scrollToEnd({ animated: true });
         }, 50);
@@ -367,7 +385,7 @@ export default function ChatRoomScreen({
 
             if (insertError) throw insertError;
 
-            // Update the optimistic message with real data
+            // Update the optimistic message with real data (grey double tick shows delivery)
             setMessages((prev) =>
                 prev.map((m) =>
                     m.id === optimisticId
@@ -559,10 +577,8 @@ export default function ChatRoomScreen({
         const showAvatar =
             !isOwn && (index === 0 || messages[index - 1]?.sender_id !== item.sender_id);
 
-        // Smooth animation for new messages
-        const messageAnimation = isOwn
-            ? FadeInRight.delay(30).duration(200).springify().damping(15)
-            : FadeInLeft.delay(30).duration(200).springify().damping(15);
+        // Fast, subtle animation - no delay, short duration
+        const messageAnimation = FadeIn.duration(150);
 
         return (
             <Animated.View
@@ -639,7 +655,9 @@ export default function ChatRoomScreen({
                         </ThemedText>
                     )}
 
-                    {/* Time and Delivery Status - Grey double tick only for sent messages, no read receipts */}
+                    {/* Time and Delivery Status */}
+                    {/* REMOVED: "Read" (blue tick) indicators - keeping it mysterious */}
+                    {/* KEPT: Grey double tick for delivery confirmation only */}
                     <View style={styles.messageFooter}>
                         <ThemedText style={styles.messageTime}>
                             {formatTime(item.created_at)}
@@ -648,7 +666,7 @@ export default function ChatRoomScreen({
                             item._sending ? (
                                 <ActivityIndicator size={10} color="#9ca3af" style={{ marginLeft: 4 }} />
                             ) : item._sent ? (
-                                // Grey double tick = message sent/delivered (no read indicator)
+                                // Grey double tick = message delivered (NO blue for read - mysterious)
                                 <CheckCheck size={14} color="#9ca3af" style={{ marginLeft: 4 }} />
                             ) : (
                                 // Single tick = sending
@@ -662,14 +680,17 @@ export default function ChatRoomScreen({
     };
 
     // Calculate input container padding for Android
-    const inputBottomPadding = Platform.OS === 'android'
-        ? Math.max(insets.bottom + 8, 16)
-        : insets.bottom + 8;
+    // This ensures the input stays above the keyboard
+    const inputBottomPadding = Platform.select({
+        ios: insets.bottom + 8,
+        android: keyboardVisible ? 8 : Math.max(insets.bottom + 8, 16),
+        default: 16,
+    });
 
     return (
         <KeyboardAvoidingView
             style={styles.container}
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
             keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
         >
             <LinearGradient
@@ -677,7 +698,7 @@ export default function ChatRoomScreen({
                 style={StyleSheet.absoluteFill}
             />
 
-            {/* Header */}
+            {/* Header - REMOVED "Active Now" status indicator */}
             <Animated.View
                 entering={FadeInDown.duration(300).springify()}
                 style={[styles.header, { paddingTop: insets.top + 10 }]}
@@ -712,7 +733,7 @@ export default function ChatRoomScreen({
                             <ThemedText style={styles.headerName}>
                                 {otherUser?.full_name || "Loading..."}
                             </ThemedText>
-                            {/* Removed "Active now" status - keeping it mysterious */}
+                            {/* REMOVED: "Active now" status - keeping it mysterious */}
                         </View>
                     </Pressable>
 
@@ -769,22 +790,19 @@ export default function ChatRoomScreen({
                 }
             />
 
-            {/* Input - Fixed for Android keyboard */}
+            {/* Input - CRITICAL: Fixed for Android keyboard */}
             <Animated.View
                 entering={SlideInUp}
                 style={[
                     styles.inputContainer,
                     {
                         paddingBottom: inputBottomPadding,
-                        // For Android, use marginBottom when keyboard is open
-                        ...(Platform.OS === 'android' && keyboardHeight > 0 && {
-                            marginBottom: 0,
-                        })
                     }
                 ]}
             >
                 <BlurView intensity={40} tint="dark" style={styles.inputBlur}>
                     <TextInput
+                        ref={inputRef}
                         style={styles.input}
                         placeholder="Type a message..."
                         placeholderTextColor="#757575"
@@ -961,7 +979,6 @@ const styles = StyleSheet.create({
         flex: 1,
         backgroundColor: "#050505",
     },
-    // ... existing styles ...
     menuOverlay: {
         flex: 1,
         backgroundColor: "rgba(0, 0, 0, 0.5)",
@@ -1109,7 +1126,6 @@ const styles = StyleSheet.create({
         padding: 12,
         paddingHorizontal: 14,
         borderRadius: 18,
-        // Add subtle shadow for depth
         shadowColor: "#000",
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.1,
@@ -1119,7 +1135,6 @@ const styles = StyleSheet.create({
     messageBubbleOwn: {
         backgroundColor: "#6366f1",
         borderBottomRightRadius: 6,
-        // Gradient-like effect with border
         borderWidth: 1,
         borderColor: "rgba(139, 92, 246, 0.3)",
     },
@@ -1163,7 +1178,6 @@ const styles = StyleSheet.create({
         paddingVertical: 6,
         borderWidth: 1,
         borderColor: "rgba(99, 102, 241, 0.2)",
-        // Subtle shadow
         shadowColor: "#6366f1",
         shadowOffset: { width: 0, height: 0 },
         shadowOpacity: 0.1,
@@ -1197,7 +1211,6 @@ const styles = StyleSheet.create({
         marginRight: 4,
         marginBottom: 4,
     },
-    // Message Media Styles
     messageBubbleImage: {
         padding: 4,
         backgroundColor: "transparent",
@@ -1213,7 +1226,6 @@ const styles = StyleSheet.create({
         justifyContent: "flex-end",
         marginTop: 4,
     },
-    // File Message Styles
     fileMessage: {
         flexDirection: "row",
         alignItems: "center",
@@ -1242,7 +1254,6 @@ const styles = StyleSheet.create({
         color: "#9ca3af",
         marginTop: 2,
     },
-    // Attachment Picker Styles
     attachmentOverlay: {
         flex: 1,
         backgroundColor: "rgba(0, 0, 0, 0.5)",
@@ -1289,7 +1300,6 @@ const styles = StyleSheet.create({
         fontSize: 14,
         color: "#9ca3af",
     },
-    // Image Preview Styles
     imagePreviewContainer: {
         flex: 1,
         backgroundColor: "#000000",
@@ -1307,7 +1317,6 @@ const styles = StyleSheet.create({
         width: "100%",
         height: "100%",
     },
-    // Empty state styles
     emptyStateContainer: {
         flex: 1,
         justifyContent: "center",

@@ -42,6 +42,8 @@ import EventRoleDashboard from "@/screens/EventRoleDashboard";
 import FullscreenWebViewScreen from "@/screens/FullscreenWebViewScreen";
 import AddWorkScreen from "@/screens/AddWorkScreen";
 import UserProfileScreen from "@/screens/UserProfileScreen";
+import MyProfileScreen from "@/screens/MyProfileScreen";
+import WorkDetailScreen from "@/screens/WorkDetailScreen";
 
 // AsyncStorage keys
 const ONBOARDING_COMPLETE_KEY = "@nex_onboarding_complete";
@@ -80,6 +82,8 @@ export type RootStackParamList = {
   FullscreenWebView: { html: string };
   AddWork: undefined;
   UserProfile: { userId: string };
+  MyProfile: undefined;
+  WorkDetail: { item: any };
   App: undefined;
 };
 
@@ -245,6 +249,8 @@ function AuthenticatedNavigator() {
         }}
       />
       <Stack.Screen name="UserProfile" component={UserProfileScreen} />
+      <Stack.Screen name="MyProfile" component={MyProfileScreen} />
+      <Stack.Screen name="WorkDetail" component={WorkDetailScreen} />
     </Stack.Navigator>
   );
 }

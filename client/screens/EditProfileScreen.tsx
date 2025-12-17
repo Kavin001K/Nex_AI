@@ -35,8 +35,11 @@ import {
     Eye,
     EyeOff,
     Shield,
+    RefreshCw,
+    Image as ImageIcon,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import * as FileSystem from "expo-file-system";
 
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
@@ -59,6 +62,7 @@ interface Profile {
     city: string;
     country: string;
     avatar_url: string | null;
+    banner_url: string | null;
     linkedin_url: string;
     website_url: string;
     twitter_url: string;
@@ -72,7 +76,7 @@ interface Profile {
 
 export default function EditProfileScreen({ navigation }: EditProfileScreenProps) {
     const insets = useSafeAreaInsets();
-    const { user } = useAuth();
+    const { user, refreshProfile } = useAuth();
     const [isLoading, setIsLoading] = useState(true);
     const [isSaving, setIsSaving] = useState(false);
     const [profile, setProfile] = useState<Profile | null>(null);
@@ -85,6 +89,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         city: "",
         country: "",
         avatar_url: null as string | null,
+        banner_url: null as string | null,
         linkedin_url: "",
         website_url: "",
         phone: "",
@@ -92,6 +97,8 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         resume_visible: true,
     });
     const [avatarError, setAvatarError] = useState(false);
+    const [localAvatarUri, setLocalAvatarUri] = useState<string | null>(null);
+    const [localBannerUri, setLocalBannerUri] = useState<string | null>(null);
 
     useEffect(() => {
         fetchProfile();
@@ -105,7 +112,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                 .from("profiles")
                 .select("*")
                 .eq("id", user.id)
-                .maybeSingle(); // Use maybeSingle to avoid error when no profile exists
+                .maybeSingle();
 
             if (data) {
                 setProfile(data);
@@ -118,6 +125,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                     city: data.city || "",
                     country: data.country || "",
                     avatar_url: data.avatar_url,
+                    banner_url: data.banner_url || null,
                     linkedin_url: data.linkedin_url || "",
                     website_url: data.website_url || "",
                     phone: data.phone || "",
@@ -125,7 +133,6 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                     resume_visible: data.resume_visible ?? true,
                 });
             }
-            // Don't log error for missing profile - it's expected for new users
         } catch (e) {
             console.log("Error fetching profile:", e);
         } finally {
@@ -141,98 +148,167 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
     };
 
     const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+    const [isUploadingBanner, setIsUploadingBanner] = useState(false);
+    const [uploadRetryCount, setUploadRetryCount] = useState(0);
 
-    const pickImage = async () => {
+    const pickImage = async (type: 'avatar' | 'banner') => {
         triggerHaptic();
+
+        // Request permissions first
+        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (status !== 'granted') {
+            Alert.alert(
+                "Permission Required",
+                "Please allow access to your photos to update your profile.",
+                [{ text: "OK" }]
+            );
+            return;
+        }
+
         const result = await ImagePicker.launchImageLibraryAsync({
             mediaTypes: ['images'],
             allowsEditing: true,
-            aspect: [1, 1],
+            aspect: type === 'avatar' ? [1, 1] : [3, 1], // 3:1 aspect ratio for banner
             quality: 0.8,
+            base64: true, // Get base64 for more reliable upload
         });
 
         if (!result.canceled && result.assets[0]) {
-            const localUri = result.assets[0].uri;
-            // Immediately show the selected image in UI
-            setFormData(prev => ({ ...prev, avatar_url: localUri }));
+            const asset = result.assets[0];
+            const localUri = asset.uri;
 
-            // Start upload immediately for faster UX
-            await uploadAvatarImmediately(localUri);
+            // Immediately show the selected image in UI (optimistic update)
+            if (type === 'avatar') {
+                setLocalAvatarUri(localUri);
+                setAvatarError(false);
+                // Start upload with retry logic
+                await uploadImageWithRetry(asset, 0, 'avatar');
+            } else {
+                setLocalBannerUri(localUri);
+                // Start upload with retry logic
+                await uploadImageWithRetry(asset, 0, 'banner');
+            }
         }
     };
 
-    // Upload avatar immediately after selection for instant feedback
-    const uploadAvatarImmediately = async (localUri: string) => {
+    // Generic upload function for both avatar and banner
+    const uploadImageWithRetry = async (
+        asset: ImagePicker.ImagePickerAsset,
+        retryCount: number,
+        type: 'avatar' | 'banner'
+    ): Promise<void> => {
         if (!user) return;
 
-        setIsUploadingPhoto(true);
+        const MAX_RETRIES = 3;
+        const setUploading = type === 'avatar' ? setIsUploadingPhoto : setIsUploadingBanner;
+        setUploading(true);
+        setUploadRetryCount(retryCount);
+
         try {
-            const fileExt = localUri.split('.').pop()?.toLowerCase() || 'jpg';
-            const fileName = `avatar_${Date.now()}.${fileExt}`;
+            const fileExt = asset.uri.split('.').pop()?.toLowerCase() || 'jpg';
+            const timestamp = Date.now();
+            const fileName = `${type}_${timestamp}.${fileExt}`;
             const filePath = `${user.id}/${fileName}`;
+            const bucket = type === 'avatar' ? 'avatars' : 'banners'; // Banners bucket or folder
 
-            // Read the file and convert to blob
-            const response = await fetch(localUri);
-            const blob = await response.blob();
+            // Note: If using 'avatars' bucket for both, filePath is fine. If separate buckets, ensure 'banners' bucket exists.
+            // For simplicity, we'll store everything in 'avatars' bucket but with distinctive names, or 'portfolio' if available.
+            // Let's use 'avatars' bucket for now as it's definitely configured for this user.
+            const targetBucket = 'avatars';
 
-            // Delete old avatar if exists (clean up storage)
-            if (profile?.avatar_url) {
-                try {
-                    const oldPath = profile.avatar_url.split('/avatars/')[1]?.split('?')[0];
-                    if (oldPath) {
-                        await supabase.storage.from('avatars').remove([oldPath]);
-                    }
-                } catch (e) {
-                    // Ignore cleanup errors
-                }
+            let uploadResult;
+
+            // Method 1: Try base64 upload (most reliable for React Native)
+            if (asset.base64) {
+                const base64Data = asset.base64;
+                const arrayBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0));
+
+                uploadResult = await supabase.storage
+                    .from(targetBucket)
+                    .upload(filePath, arrayBuffer, {
+                        cacheControl: '0',
+                        upsert: true,
+                        contentType: `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`,
+                    });
+            } else {
+                // Method 2: Fetch and upload as blob
+                const response = await fetch(asset.uri);
+                const blob = await response.blob();
+
+                uploadResult = await supabase.storage
+                    .from(targetBucket)
+                    .upload(filePath, blob, {
+                        cacheControl: '0',
+                        upsert: true,
+                        contentType: `image/${fileExt === 'jpg' ? 'jpeg' : fileExt}`,
+                    });
             }
 
-            // Upload to Supabase Storage
-            const { data: uploadData, error: uploadError } = await supabase.storage
-                .from('avatars')
-                .upload(filePath, blob, {
-                    cacheControl: '0', // No cache to ensure fresh image
-                    upsert: true,
-                    contentType: `image/${fileExt}`,
-                });
-
-            if (uploadError) {
-                console.log("Avatar upload error:", uploadError);
-                Alert.alert(
-                    "Upload Issue",
-                    "Could not upload profile picture. Please try again.",
-                    [{ text: "OK" }]
-                );
-                // Revert to old avatar
-                setFormData(prev => ({ ...prev, avatar_url: profile?.avatar_url || null }));
-                return;
+            if (uploadResult.error) {
+                throw uploadResult.error;
             }
 
             // Get public URL with cache-busting timestamp
             const { data: urlData } = supabase.storage
-                .from('avatars')
+                .from(targetBucket)
                 .getPublicUrl(filePath);
 
-            // Add timestamp to bust CDN cache
-            const publicUrlWithCacheBust = `${urlData.publicUrl}?t=${Date.now()}`;
+            const publicUrlWithCacheBust = `${urlData.publicUrl}?t=${timestamp}`;
 
-            // Update formData with the new URL
-            setFormData(prev => ({ ...prev, avatar_url: publicUrlWithCacheBust }));
+            // Update database immediately
+            const updateField = type === 'avatar' ? 'avatar_url' : 'banner_url';
+            const { error: updateError } = await supabase
+                .from('profiles')
+                .update({
+                    [updateField]: publicUrlWithCacheBust,
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', user.id);
 
-            // Also update profile state for consistency
-            if (profile) {
-                setProfile({ ...profile, avatar_url: publicUrlWithCacheBust });
+            if (updateError) {
+                throw updateError;
             }
 
-            console.log("Avatar uploaded successfully:", publicUrlWithCacheBust);
-            triggerHaptic();
-        } catch (uploadErr) {
-            console.log("Error uploading avatar:", uploadErr);
-            Alert.alert("Error", "Failed to upload photo. Please try again.");
-            // Revert to old avatar
-            setFormData(prev => ({ ...prev, avatar_url: profile?.avatar_url || null }));
+            // Update local state for immediate UI refresh
+            setFormData(prev => ({ ...prev, [updateField]: publicUrlWithCacheBust }));
+            if (profile) {
+                setProfile({ ...profile, [updateField]: publicUrlWithCacheBust });
+            }
+
+            if (type === 'avatar') setLocalAvatarUri(null);
+            else setLocalBannerUri(null);
+
+            // Force context refresh for app-wide update
+            if (refreshProfile) {
+                await refreshProfile();
+            }
+
+            console.log(`✅ ${type} uploaded and saved successfully:`, publicUrlWithCacheBust);
+            await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+
+        } catch (error: any) {
+            console.log(`Upload attempt ${retryCount + 1} failed:`, error);
+
+            if (retryCount < MAX_RETRIES - 1) {
+                // Retry with exponential backoff
+                const delay = Math.pow(2, retryCount) * 1000;
+                setTimeout(() => {
+                    uploadImageWithRetry(asset, retryCount + 1, type);
+                }, delay);
+            } else {
+                // All retries exhausted
+                if (type === 'avatar') setLocalAvatarUri(null);
+                else setLocalBannerUri(null);
+
+                Alert.alert(
+                    "Upload Failed",
+                    `Could not upload ${type}. Please check your connection and try again.`,
+                    [{ text: "OK" }]
+                );
+            }
         } finally {
-            setIsUploadingPhoto(false);
+            if (type === 'avatar') setIsUploadingPhoto(false);
+            else setIsUploadingBanner(false);
         }
     };
 
@@ -249,8 +325,8 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         }
 
         // Don't save while photo is uploading
-        if (isUploadingPhoto) {
-            Alert.alert("Please Wait", "Photo is still uploading...");
+        if (isUploadingPhoto || isUploadingBanner) {
+            Alert.alert("Please Wait", "Image upload in progress...");
             return;
         }
 
@@ -259,48 +335,17 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
 
         try {
             let avatarUrl = formData.avatar_url;
+            let bannerUrl = formData.banner_url;
 
-            // If avatar_url is still a local file (upload failed or wasn't triggered)
-            // try to upload again
+            // If avatar_url is still a local file (edge case where upload failed silently)
             if (avatarUrl && (avatarUrl.startsWith('file://') || avatarUrl.startsWith('content://'))) {
-                try {
-                    const fileExt = avatarUrl.split('.').pop()?.toLowerCase() || 'jpg';
-                    const fileName = `avatar_${Date.now()}.${fileExt}`;
-                    const filePath = `${user.id}/${fileName}`;
-
-                    const response = await fetch(avatarUrl);
-                    const blob = await response.blob();
-
-                    const { data: uploadData, error: uploadError } = await supabase.storage
-                        .from('avatars')
-                        .upload(filePath, blob, {
-                            cacheControl: '0',
-                            upsert: true,
-                            contentType: `image/${fileExt}`,
-                        });
-
-                    if (uploadError) {
-                        console.log("Avatar upload error:", uploadError);
-                        avatarUrl = profile?.avatar_url || null;
-                        Alert.alert(
-                            "Upload Issue",
-                            "Could not upload profile picture. Using previous image if available.",
-                            [{ text: "OK" }]
-                        );
-                    } else {
-                        const { data: urlData } = supabase.storage
-                            .from('avatars')
-                            .getPublicUrl(filePath);
-                        avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
-                        console.log("Avatar uploaded successfully:", avatarUrl);
-                    }
-                } catch (uploadErr) {
-                    console.log("Error uploading avatar:", uploadErr);
-                    avatarUrl = profile?.avatar_url || null;
-                }
+                avatarUrl = profile?.avatar_url || null;
+            }
+            if (bannerUrl && (bannerUrl.startsWith('file://') || bannerUrl.startsWith('content://'))) {
+                bannerUrl = profile?.banner_url || null;
             }
 
-            // Prepare update data (don't include id, it's used in the where clause)
+            // Prepare update data
             const updateData = {
                 full_name: formData.full_name.trim(),
                 headline: formData.headline.trim() || null,
@@ -310,6 +355,7 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                 city: formData.city.trim() || null,
                 country: formData.country.trim() || null,
                 avatar_url: avatarUrl,
+                banner_url: bannerUrl,
                 linkedin_url: formData.linkedin_url.trim() || null,
                 website_url: formData.website_url.trim() || null,
                 phone: formData.phone.trim() || null,
@@ -317,49 +363,33 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                 updated_at: new Date().toISOString(),
             };
 
-            console.log("[EditProfile] User ID:", user.id);
-            console.log("[EditProfile] Saving profile data:", updateData);
-
             // Use update with select to verify it worked
-            const { data: updatedData, error, count } = await supabase
+            const { data: updatedData, error } = await supabase
                 .from("profiles")
                 .update(updateData)
                 .eq("id", user.id)
                 .select()
                 .single();
 
-            console.log("[EditProfile] Response - data:", updatedData, "error:", error, "count:", count);
-
-            if (error) {
-                console.log("[EditProfile] Save error:", error);
-                throw error;
-            }
+            if (error) throw error;
 
             if (!updatedData) {
-                console.log("[EditProfile] No data returned - update may have failed");
-                throw new Error("Profile update failed - no data returned. Please try again.");
+                throw new Error("Profile update failed - no data returned.");
             }
 
-            console.log("[EditProfile] Profile saved successfully:", updatedData.id);
-
-            // Update local state immediately for instant UI refresh
-            setFormData(prev => ({ ...prev, avatar_url: avatarUrl }));
+            // Update local state
             if (profile) {
                 setProfile({
                     ...profile,
-                    full_name: formData.full_name.trim(),
-                    headline: formData.headline.trim(),
-                    bio: formData.bio.trim(),
-                    job_title: formData.job_title.trim(),
-                    company_name: formData.company_name.trim(),
-                    city: formData.city.trim(),
-                    country: formData.country.trim(),
+                    ...updateData,
                     avatar_url: avatarUrl,
-                    linkedin_url: formData.linkedin_url.trim(),
-                    website_url: formData.website_url.trim(),
-                    phone: formData.phone.trim(),
-                    resume_visible: formData.resume_visible,
-                });
+                    banner_url: bannerUrl,
+                } as Profile);
+            }
+
+            // **CRITICAL: Force context refresh for app-wide update**
+            if (refreshProfile) {
+                await refreshProfile();
             }
 
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -403,6 +433,20 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
         </View>
     );
 
+    // Get the current display avatar URL
+    const getDisplayAvatarUrl = () => {
+        if (localAvatarUri) return localAvatarUri;
+        if (formData.avatar_url && !avatarError) return formData.avatar_url;
+        return null; // Return null to show placeholder
+    };
+
+    // Get banner URL
+    const getDisplayBannerUrl = () => {
+        if (localBannerUri) return localBannerUri;
+        if (formData.banner_url) return formData.banner_url;
+        return null;
+    };
+
     if (isLoading) {
         return (
             <View style={styles.loadingContainer}>
@@ -445,18 +489,46 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                 contentContainerStyle={styles.scrollContent}
                 showsVerticalScrollIndicator={false}
             >
+                {/* Banner Section */}
+                <Animated.View entering={FadeInDown.delay(100)} style={styles.bannerSection}>
+                    <Pressable onPress={() => pickImage('banner')} style={styles.bannerContainer}>
+                        {getDisplayBannerUrl() ? (
+                            <Image
+                                source={{ uri: getDisplayBannerUrl()! }}
+                                style={styles.bannerImage}
+                                resizeMode="cover"
+                            />
+                        ) : (
+                            <View style={styles.bannerPlaceholder}>
+                                <ImageIcon size={32} color="#a5b4fc" />
+                                <ThemedText style={styles.bannerPlaceholderText}>Tap to add cover photo</ThemedText>
+                            </View>
+                        )}
+
+                        {isUploadingBanner && (
+                            <View style={styles.uploadingOverlay}>
+                                <ActivityIndicator size="small" color="#FFFFFF" />
+                            </View>
+                        )}
+
+                        <View style={styles.bannerEditBadge}>
+                            <Camera size={14} color="#FFFFFF" />
+                        </View>
+                    </Pressable>
+                </Animated.View>
+
                 {/* Avatar Section */}
-                <Animated.View entering={FadeInDown.delay(100)} style={styles.avatarSection}>
-                    <Pressable onPress={pickImage} style={styles.avatarContainer} disabled={isUploadingPhoto}>
-                        {formData.avatar_url && !avatarError ? (
+                <Animated.View entering={FadeInDown.delay(150)} style={styles.avatarSection}>
+                    <Pressable onPress={() => pickImage('avatar')} style={styles.avatarContainer} disabled={isUploadingPhoto}>
+                        {getDisplayAvatarUrl() ? (
                             <View style={styles.avatarWrapper}>
                                 <Image
-                                    key={formData.avatar_url}
-                                    source={{ uri: formData.avatar_url }}
+                                    key={getDisplayAvatarUrl()}
+                                    source={{ uri: getDisplayAvatarUrl()! }}
                                     style={styles.avatarImage}
                                     resizeMode="cover"
                                     onError={() => {
-                                        console.log("EditProfile avatar failed to load, showing placeholder");
+                                        console.log("EditProfile avatar failed to load");
                                         setAvatarError(true);
                                     }}
                                     onLoad={() => setAvatarError(false)}
@@ -475,6 +547,11 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                         {isUploadingPhoto && (
                             <View style={styles.uploadingOverlay}>
                                 <ActivityIndicator size="small" color="#FFFFFF" />
+                                {uploadRetryCount > 0 && (
+                                    <View style={styles.retryIndicator}>
+                                        <RefreshCw size={10} color="#FFFFFF" />
+                                    </View>
+                                )}
                             </View>
                         )}
                         <View style={styles.cameraButton}>
@@ -482,7 +559,9 @@ export default function EditProfileScreen({ navigation }: EditProfileScreenProps
                         </View>
                     </Pressable>
                     <ThemedText style={styles.avatarHint}>
-                        {isUploadingPhoto ? "Uploading..." : "Tap to change photo"}
+                        {isUploadingPhoto
+                            ? (uploadRetryCount > 0 ? `Retrying... (${uploadRetryCount + 1}/3)` : "Uploading...")
+                            : "Tap to change photo"}
                     </ThemedText>
                 </Animated.View>
 
@@ -712,6 +791,50 @@ const styles = StyleSheet.create({
         paddingHorizontal: 20,
     },
 
+    // Banner
+    bannerSection: {
+        marginBottom: -50, // Overlap with avatar
+        borderRadius: 12,
+        overflow: 'hidden',
+    },
+    bannerContainer: {
+        width: '100%',
+        height: 120,
+        backgroundColor: 'rgba(255,255,255,0.05)',
+        borderRadius: 12,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.1)',
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    bannerImage: {
+        width: '100%',
+        height: '100%',
+    },
+    bannerPlaceholder: {
+        alignItems: 'center',
+        gap: 8,
+    },
+    bannerPlaceholderText: {
+        color: '#a5b4fc',
+        fontSize: 12,
+        fontWeight: '500',
+    },
+    bannerEditBadge: {
+        position: 'absolute',
+        bottom: 8,
+        right: 8,
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: '#6366f1',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 2,
+        borderColor: '#000',
+    },
+
     // Avatar
     avatarSection: {
         alignItems: "center",
@@ -720,20 +843,21 @@ const styles = StyleSheet.create({
     avatarContainer: {
         position: "relative",
     },
+    avatarWrapper: {
+        width: 100,
+        height: 100,
+        borderRadius: 50,
+        borderWidth: 3,
+        borderColor: '#050510', // Dark border to match bg for cutout effect
+        overflow: "hidden",
+        backgroundColor: '#050510',
+    },
     avatar: {
         width: 100,
         height: 100,
         borderRadius: 50,
         borderWidth: 3,
         borderColor: "#6366f1",
-    },
-    avatarWrapper: {
-        width: 100,
-        height: 100,
-        borderRadius: 50,
-        borderWidth: 3,
-        borderColor: "#6366f1",
-        overflow: "hidden",
     },
     avatarImage: {
         width: "100%",
@@ -745,6 +869,8 @@ const styles = StyleSheet.create({
         borderRadius: 50,
         alignItems: "center",
         justifyContent: "center",
+        borderWidth: 3,
+        borderColor: '#050510',
     },
     avatarText: {
         fontSize: 40,
@@ -775,26 +901,27 @@ const styles = StyleSheet.create({
         left: 0,
         right: 0,
         bottom: 0,
-        backgroundColor: "rgba(0, 0, 0, 0.5)",
-        borderRadius: 50,
+        backgroundColor: "rgba(0,0,0,0.6)",
         alignItems: "center",
         justifyContent: "center",
+        borderRadius: 50,
+        zIndex: 10,
+    },
+    retryIndicator: {
+        position: "absolute",
+        bottom: 25,
     },
 
-    // Section
+    // Form
     section: {
-        marginBottom: 28,
+        marginBottom: 24,
     },
     sectionTitle: {
-        fontSize: 14,
-        fontWeight: "600",
-        color: "#9ca3af",
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
         marginBottom: 16,
-        textTransform: "uppercase",
-        letterSpacing: 1,
     },
-
-    // Input
     inputGroup: {
         marginBottom: 16,
     },
@@ -806,70 +933,53 @@ const styles = StyleSheet.create({
     },
     inputLabelText: {
         fontSize: 14,
-        fontWeight: "500",
-        color: "#d1d5db",
+        fontWeight: "600",
+        color: "#9ca3af",
     },
     input: {
-        backgroundColor: "rgba(255, 255, 255, 0.06)",
-        borderRadius: 14,
-        paddingHorizontal: 16,
-        paddingVertical: 14,
-        fontSize: 16,
+        backgroundColor: "rgba(255, 255, 255, 0.05)",
+        borderRadius: 12,
+        padding: 16,
+        fontSize: 15,
         color: "#FFFFFF",
         borderWidth: 1,
-        borderColor: "rgba(255, 255, 255, 0.08)",
+        borderColor: "rgba(255, 255, 255, 0.1)",
     },
     inputMultiline: {
         minHeight: 100,
         textAlignVertical: "top",
     },
-
-    // Save
-    saveSection: {
-        marginTop: 16,
-    },
-    saveButtonLarge: {
-        borderRadius: 16,
-        overflow: "hidden",
-    },
-    saveButtonGradient: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "center",
-        paddingVertical: 16,
-        gap: 10,
-    },
-    saveButtonText: {
-        fontSize: 16,
-        fontWeight: "600",
-        color: "#FFFFFF",
+    helperText: {
+        fontSize: 12,
+        color: "#6b7280",
+        marginTop: 6,
+        marginLeft: 4,
     },
 
-    // Resume Settings
+    // Resume
     resumeCard: {
         backgroundColor: "rgba(99, 102, 241, 0.1)",
-        borderRadius: 14,
+        borderRadius: 12,
         padding: 16,
         marginBottom: 16,
         borderWidth: 1,
-        borderColor: "rgba(99, 102, 241, 0.2)",
+        borderColor: "rgba(99, 102, 241, 0.3)",
+        borderStyle: 'dashed',
     },
     resumeInfo: {
         flexDirection: "row",
         alignItems: "center",
-        gap: 14,
+        gap: 12,
     },
     resumeIcon: {
-        width: 48,
-        height: 48,
-        borderRadius: 12,
+        width: 40,
+        height: 40,
+        borderRadius: 20,
         backgroundColor: "rgba(99, 102, 241, 0.2)",
         alignItems: "center",
         justifyContent: "center",
     },
-    resumeDetails: {
-        flex: 1,
-    },
+    resumeDetails: {},
     resumeTitle: {
         fontSize: 15,
         fontWeight: "600",
@@ -877,15 +987,15 @@ const styles = StyleSheet.create({
     },
     resumeSubtitle: {
         fontSize: 13,
-        color: "#6b7280",
+        color: "#9ca3af",
         marginTop: 2,
     },
     visibilityToggle: {
         flexDirection: "row",
         alignItems: "center",
         justifyContent: "space-between",
-        backgroundColor: "rgba(255, 255, 255, 0.04)",
-        borderRadius: 14,
+        backgroundColor: "rgba(255, 255, 255, 0.03)",
+        borderRadius: 12,
         padding: 16,
         borderWidth: 1,
         borderColor: "rgba(255, 255, 255, 0.08)",
@@ -893,8 +1003,9 @@ const styles = StyleSheet.create({
     visibilityInfo: {
         flexDirection: "row",
         alignItems: "center",
-        flex: 1,
         gap: 12,
+        flex: 1,
+        paddingRight: 16,
     },
     visibilityText: {
         flex: 1,
@@ -909,10 +1020,31 @@ const styles = StyleSheet.create({
         color: "#6b7280",
         marginTop: 2,
     },
-    helperText: {
-        fontSize: 12,
-        color: "#6b7280",
-        marginTop: 6,
-        marginLeft: 4,
+
+    // Save Button
+    saveSection: {
+        marginTop: 8,
+        marginBottom: 20,
+    },
+    saveButtonLarge: {
+        borderRadius: 16,
+        overflow: "hidden",
+        shadowColor: "#6366f1",
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 10,
+        elevation: 6,
+    },
+    saveButtonGradient: {
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 10,
+        paddingVertical: 18,
+    },
+    saveButtonText: {
+        fontSize: 18,
+        fontWeight: "700",
+        color: "#FFFFFF",
     },
 });

@@ -821,6 +821,8 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
                 data={filter === "managing" ? myManagedEvents : events}
                 renderItem={renderEvent}
                 keyExtractor={(item) => item.id}
+                estimatedItemSize={320}
+                extraData={myApplications}
                 contentContainerStyle={styles.listContent}
                 ListEmptyComponent={!isLoading ? renderEmpty : null}
                 showsVerticalScrollIndicator={false}
@@ -931,6 +933,7 @@ const styles = StyleSheet.create({
         overflow: "hidden",
         borderWidth: 1,
         borderColor: "#252525",
+        minHeight: 280,
     },
     eventCover: {
         width: "100%",

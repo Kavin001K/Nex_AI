@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import {
     StyleSheet,
     View,
@@ -6,6 +6,7 @@ import {
     Dimensions,
     Platform,
     Alert,
+    Text,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
@@ -15,8 +16,15 @@ import Animated, {
     useAnimatedStyle,
     withSpring,
     withSequence,
+    withTiming,
+    withRepeat,
+    withDelay,
     FadeIn,
     FadeInDown,
+    interpolate,
+    Extrapolation,
+    Easing,
+    runOnJS,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
@@ -25,13 +33,14 @@ import {
     Camera,
     Flashlight,
     FlashlightOff,
-    Image as ImageIcon,
     Users,
     CheckCircle,
     XCircle,
+    QrCode,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import Svg, { Path } from "react-native-svg";
 
 import { ThemedText } from "@/components/ThemedText";
 import ConnectionSuccessModal from "@/components/ConnectionSuccessModal";
@@ -40,6 +49,60 @@ import { useAuth } from "@/hooks/useAuth";
 import NetworkService from "@/lib/NetworkService";
 
 const { width, height } = Dimensions.get("window");
+const SCAN_SIZE = width * 0.7;
+const CORNER_LENGTH = 40;
+const CORNER_THICKNESS = 4;
+
+// --- PARTICLE SYSTEM ---
+const NUM_PARTICLES = 25;
+
+const Particle = ({ active }: { active: boolean }) => {
+    // Random position within the scan box (PERCENTAGE 0-100)
+    const randomX = useMemo(() => Math.random() * 100, []);
+    const randomY = useMemo(() => Math.random() * 100, []);
+    const delay = useMemo(() => Math.random() * 2000, []);
+
+    // Animation value (0 = invisible, 1 = fully visible)
+    const opacity = useSharedValue(0);
+
+    useEffect(() => {
+        if (active) {
+            opacity.value = withDelay(
+                delay,
+                withRepeat(
+                    withSequence(
+                        withTiming(1, { duration: 300 }), // Fade in
+                        withTiming(1, { duration: 200 }), // Stay
+                        withTiming(0, { duration: 300 }), // Fade out
+                        withTiming(0, { duration: Math.random() * 1000 + 500 }) // Wait before next loop
+                    ),
+                    -1,
+                    false
+                )
+            );
+        } else {
+            opacity.value = withTiming(0);
+        }
+    }, [active]);
+
+    const animatedStyle = useAnimatedStyle(() => ({
+        opacity: opacity.value,
+        transform: [{ scale: interpolate(opacity.value, [0, 1], [0.5, 1.2]) }],
+    }));
+
+    return (
+        <Animated.View
+            style={[
+                styles.particle,
+                {
+                    left: `${randomX}%`,
+                    top: `${randomY}%`,
+                },
+                animatedStyle,
+            ]}
+        />
+    );
+};
 
 interface ScannerScreenProps {
     navigation: NativeStackNavigationProp<any>;
@@ -68,39 +131,33 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     const [showCelebration, setShowCelebration] = useState(false);
     const [connectedProfile, setConnectedProfile] = useState<ConnectedProfile | null>(null);
     const [myProfile, setMyProfile] = useState<ConnectedProfile | null>(null);
-
-    // Battery optimization: pause camera when screen is not focused
     const [isCameraActive, setIsCameraActive] = useState(true);
 
-    const scanLinePosition = useSharedValue(0);
+    // Corner Glow Animation
+    const cornerGlow = useSharedValue(0.8);
 
-    // Battery Optimization: Pause camera when screen loses focus
+    useEffect(() => {
+        cornerGlow.value = withRepeat(
+            withTiming(1, { duration: 1000, easing: Easing.inOut(Easing.ease) }),
+            -1,
+            true
+        );
+    }, []);
+
     useFocusEffect(
         useCallback(() => {
-            // Screen is focused - activate camera
             setIsCameraActive(true);
-            console.log("[Scanner] Camera activated - screen focused");
-
             return () => {
-                // Screen is unfocused - deactivate camera to save battery
                 setIsCameraActive(false);
-                setFlashOn(false); // Turn off flash when leaving
-                console.log("[Scanner] Camera deactivated - screen unfocused");
+                setFlashOn(false);
             };
         }, [])
     );
 
-    useEffect(() => {
-        // Animate scan line
-        const animate = () => {
-            scanLinePosition.value = withSequence(
-                withSpring(200, { damping: 15 }),
-                withSpring(0, { damping: 15 })
-            );
-        };
-        const interval = setInterval(animate, 2000);
-        return () => clearInterval(interval);
-    }, []);
+    const cornerAnimatedStyle = useAnimatedStyle(() => ({
+        opacity: cornerGlow.value,
+        shadowOpacity: interpolate(cornerGlow.value, [0.8, 1], [0.3, 0.8]),
+    }));
 
     const triggerHaptic = async (type: "success" | "error" | "light" = "light") => {
         if (Platform.OS === "web") return;
@@ -118,7 +175,8 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     const handleBarCodeScanned = async ({ type, data }: { type: string; data: string }) => {
         if (hasScanned) return;
         setHasScanned(true);
-        triggerHaptic();
+        triggerHaptic("success"); // Stronger haptic on scan
+        setFlashOn(false); // Turn off flash
 
         console.log("Scanned QR data:", data);
 
@@ -139,13 +197,14 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
             }
 
             if (parsed && parsed.type === "nex_connect" && parsed.userId) {
-                // NEX Connect QR - networking card
+                // NEX Connect QR
                 setScanResult({
                     type: parsed.type,
                     userId: parsed.userId,
                     name: parsed.name || "Unknown"
                 });
-                await handleConnect(parsed.userId);
+                // Slight delay to let the user see the "Scanned" state
+                setTimeout(() => handleConnect(parsed.userId), 500);
             } else if (parsed && parsed.type === "nex_event_pass" && parsed.code) {
                 // Event entry pass QR - redirect to event scanner info
                 Alert.alert(
@@ -162,7 +221,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                     userId: parsed.userId,
                     name: parsed.name || "Unknown"
                 });
-                await handleConnect(parsed.userId);
+                setTimeout(() => handleConnect(parsed.userId), 500);
             } else {
                 // Unknown QR format
                 Alert.alert(
@@ -173,11 +232,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
             }
         } catch (e: any) {
             console.log("QR Scan error:", e);
-            Alert.alert(
-                "Scan Error",
-                "Could not process this QR code. Please try again.",
-                [{ text: "OK", onPress: () => setHasScanned(false) }]
-            );
+            Alert.alert("Scan Error", "Could not process this QR code.", [{ text: "OK", onPress: () => setHasScanned(false) }]);
         }
     };
 
@@ -193,7 +248,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         setIsConnecting(true);
 
         try {
-            // Check if already connected (both directions)
+            // Check if already connected
             const { data: existingConnection } = await supabase
                 .from("connections")
                 .select("id")
@@ -202,7 +257,6 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                 .maybeSingle();
 
             if (existingConnection) {
-                // Already connected - navigate to their profile
                 triggerHaptic("success");
                 Alert.alert(
                     "Already Connected! 🤝",
@@ -230,54 +284,32 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                 return;
             }
 
-            // Fetch both profiles for the celebration animation
+            // Fetch profiles
             const [targetProfileResult, myProfileResult] = await Promise.all([
-                supabase
-                    .from("profiles")
-                    .select("full_name, avatar_url")
-                    .eq("id", targetUserId)
-                    .single(),
-                supabase
-                    .from("profiles")
-                    .select("full_name, avatar_url")
-                    .eq("id", user.id)
-                    .single()
+                supabase.from("profiles").select("full_name, avatar_url").eq("id", targetUserId).single(),
+                supabase.from("profiles").select("full_name, avatar_url").eq("id", user.id).single()
             ]);
 
-            if (targetProfileResult.data) {
-                setConnectedProfile(targetProfileResult.data);
-            }
-            if (myProfileResult.data) {
-                setMyProfile(myProfileResult.data);
-            }
+            if (targetProfileResult.data) setConnectedProfile(targetProfileResult.data);
+            if (myProfileResult.data) setMyProfile(myProfileResult.data);
 
-            // Use NetworkService for instant QR connection
+            // Instant connect
             const connectResult = await NetworkService.instantConnect(targetUserId, "qr");
+            if (!connectResult.success) throw new Error(connectResult.message || "Connection failed");
 
-            if (!connectResult.success) {
-                throw new Error(connectResult.message || "Connection failed");
-            }
-
-            // Update scan count on target's business card (atomic increment via RPC)
+            // Update scan count
             try {
-                const { error } = await supabase
-                    .rpc('increment_scan_count', { row_id: targetUserId });
-
-                if (error) console.error("Error incrementing scan count:", error);
-            } catch (e) {
-                console.log("Could not update scan count", e);
-            }
+                await supabase.rpc('increment_scan_count', { row_id: targetUserId });
+            } catch (e) { console.log(e) }
 
             triggerHaptic("success");
             setConnectionStatus("success");
-
-            // Show celebration animation
             setShowCelebration(true);
         } catch (e: any) {
             console.log("Connection error:", e);
             triggerHaptic("error");
             setConnectionStatus("error");
-            Alert.alert("Connection Failed", e.message || "Could not connect. Please try again.");
+            Alert.alert("Connection Failed", e.message || "Could not connect.");
             setTimeout(() => {
                 setHasScanned(false);
                 setScanResult(null);
@@ -288,107 +320,73 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         }
     };
 
-    const scanLineStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: scanLinePosition.value }],
-    }));
-
-    // Permission not granted yet
+    // Permission Handling
     if (!permission?.granted) {
         return (
-            <View style={styles.container}>
-                <LinearGradient
-                    colors={["#0f172a", "#050505", "#050505"]}
-                    style={StyleSheet.absoluteFill}
-                />
-                <View style={styles.permissionContainer}>
-                    <Camera size={64} color="#6366f1" />
-                    <ThemedText style={styles.permissionTitle}>
-                        Camera Access Required
-                    </ThemedText>
-                    <ThemedText style={styles.permissionText}>
-                        We need camera access to scan QR codes and connect with other users.
-                    </ThemedText>
-                    <Pressable onPress={requestPermission}>
-                        <LinearGradient
-                            colors={["#6366f1", "#a855f7"]}
-                            style={styles.permissionButton}
-                        >
-                            <ThemedText style={styles.permissionButtonText}>
-                                Grant Access
-                            </ThemedText>
-                        </LinearGradient>
-                    </Pressable>
-                    <Pressable
-                        onPress={() => navigation.goBack()}
-                        style={styles.cancelButton}
-                    >
-                        <ThemedText style={styles.cancelText}>Cancel</ThemedText>
-                    </Pressable>
-                </View>
+            <View style={styles.permissionContainer}>
+                <LinearGradient colors={["#0f172a", "#050505"]} style={StyleSheet.absoluteFill} />
+                <Camera size={64} color="#6366f1" />
+                <ThemedText style={styles.permissionTitle}>Camera Access Required</ThemedText>
+                <ThemedText style={styles.permissionText}>We need camera access to scan QR codes and connect with other users.</ThemedText>
+                <Pressable onPress={requestPermission} style={styles.permissionButton}>
+                    <Text style={styles.permissionButtonText}>Grant Access</Text>
+                </Pressable>
+                <Pressable onPress={() => navigation.goBack()} style={styles.cancelButton}>
+                    <Text style={styles.cancelText}>Cancel</Text>
+                </Pressable>
             </View>
         );
     }
 
     return (
         <View style={styles.container}>
-            {/* Camera View - Only active when screen is focused (battery optimization) */}
+            {/* Camera Preview */}
             {isCameraActive && (
                 <CameraView
                     style={StyleSheet.absoluteFill}
                     facing="back"
                     enableTorch={flashOn}
-                    barcodeScannerSettings={{
-                        barcodeTypes: ["qr"],
-                    }}
+                    barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
                     onBarcodeScanned={hasScanned ? undefined : handleBarCodeScanned}
                 />
             )}
 
-            {/* Overlay */}
-            <View style={styles.overlay}>
-                {/* Header */}
-                <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-                    <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
-                        <ArrowLeft size={24} color="#FFFFFF" />
-                    </Pressable>
-                    <ThemedText style={styles.headerTitle}>Scan to Connect</ThemedText>
-                    <Pressable
-                        onPress={() => {
-                            triggerHaptic();
-                            setFlashOn(!flashOn);
-                        }}
-                        style={styles.flashButton}
-                    >
-                        {flashOn ? (
-                            <Flashlight size={24} color="#f59e0b" />
-                        ) : (
-                            <FlashlightOff size={24} color="#FFFFFF" />
-                        )}
-                    </Pressable>
-                </View>
-
-                {/* Scan Frame */}
-                <View style={styles.scanFrameContainer}>
-                    <View style={styles.scanFrame}>
-                        {/* Corner decorations */}
-                        <View style={[styles.corner, styles.cornerTopLeft]} />
-                        <View style={[styles.corner, styles.cornerTopRight]} />
-                        <View style={[styles.corner, styles.cornerBottomLeft]} />
-                        <View style={[styles.corner, styles.cornerBottomRight]} />
-
-                        {/* Scan line animation */}
+            {/* Dark Overlay with Transparent Cutout */}
+            <View style={styles.overlayContainer}>
+                <View style={[styles.overlaySide, { height: (height - SCAN_SIZE) / 2 }]} />
+                <View style={styles.overlayCenterRow}>
+                    <View style={styles.overlaySide} />
+                    <View style={styles.scanWindow}>
+                        {/* SCI-FI PARTICLES */}
                         {!hasScanned && (
-                            <Animated.View style={[styles.scanLine, scanLineStyle]}>
-                                <LinearGradient
-                                    colors={["transparent", "#6366f1", "transparent"]}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 0 }}
-                                    style={styles.scanLineGradient}
-                                />
-                            </Animated.View>
+                            <View style={StyleSheet.absoluteFill}>
+                                {Array.from({ length: NUM_PARTICLES }).map((_, i) => (
+                                    <Particle key={i} active={!hasScanned} />
+                                ))}
+                            </View>
                         )}
 
-                        {/* Success/Error overlay */}
+                        {/* Neon Corner Brackets */}
+                        <Animated.View style={[StyleSheet.absoluteFill, cornerAnimatedStyle]}>
+                            {/* Top Left */}
+                            <Svg style={styles.cornerTopLeft} width={CORNER_LENGTH} height={CORNER_LENGTH}>
+                                <Path d={`M0,${CORNER_LENGTH} L0,0 L${CORNER_LENGTH},0`} stroke="#22d3ee" strokeWidth={CORNER_THICKNESS} fill="none" />
+                            </Svg>
+                            {/* Top Right */}
+                            <Svg style={styles.cornerTopRight} width={CORNER_LENGTH} height={CORNER_LENGTH}>
+                                <Path d={`M0,0 L${CORNER_LENGTH},0 L${CORNER_LENGTH},${CORNER_LENGTH}`} stroke="#22d3ee" strokeWidth={CORNER_THICKNESS} fill="none" />
+                            </Svg>
+                            {/* Bottom Left */}
+                            <Svg style={styles.cornerBottomLeft} width={CORNER_LENGTH} height={CORNER_LENGTH}>
+                                <Path d={`M0,0 L0,${CORNER_LENGTH} L${CORNER_LENGTH},${CORNER_LENGTH}`} stroke="#22d3ee" strokeWidth={CORNER_THICKNESS} fill="none" />
+                            </Svg>
+                            {/* Bottom Right */}
+                            <Svg style={styles.cornerBottomRight} width={CORNER_LENGTH} height={CORNER_LENGTH}>
+                                <Path d={`M0,${CORNER_LENGTH} L${CORNER_LENGTH},${CORNER_LENGTH} L${CORNER_LENGTH},0`} stroke="#22d3ee" strokeWidth={CORNER_THICKNESS} fill="none" />
+                            </Svg>
+                        </Animated.View>
+
+                        {/* Status Overlay */}
                         {connectionStatus && (
                             <Animated.View entering={FadeIn} style={styles.statusOverlay}>
                                 {connectionStatus === "success" ? (
@@ -405,203 +403,165 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
                             </Animated.View>
                         )}
                     </View>
+                    <View style={styles.overlaySide} />
                 </View>
-
-                {/* Instructions */}
-                <Animated.View
-                    entering={FadeInDown.delay(300)}
-                    style={[styles.instructions, { paddingBottom: insets.bottom + 32 }]}
-                >
-                    <BlurView intensity={40} tint="dark" style={styles.instructionsBlur}>
-                        <Users size={24} color="#6366f1" />
-                        <ThemedText style={styles.instructionsText}>
-                            {hasScanned && scanResult
-                                ? `Connecting with ${scanResult.name}...`
-                                : "Point your camera at someone's NEX QR code"}
-                        </ThemedText>
-                    </BlurView>
-                </Animated.View>
+                <View style={[styles.overlaySide, { flex: 1 }]} />
             </View>
 
-            {/* Connection Success Celebration */}
-            <ConnectionSuccessModal
-                visible={showCelebration}
-                currentUserAvatar={myProfile?.avatar_url}
-                currentUserName={myProfile?.full_name || "You"}
-                connectedUserAvatar={connectedProfile?.avatar_url}
-                connectedUserName={connectedProfile?.full_name || scanResult?.name || "New Connection"}
-                onDismiss={() => {
-                    setShowCelebration(false);
-                    if (scanResult) {
-                        navigation.replace("ConnectionDetail", { id: scanResult.userId });
-                    }
-                }}
-                autoDismissMs={3500}
-            />
+            {/* UI Controls - Top */}
+            <View style={[styles.header, { paddingTop: insets.top + 16 }]}>
+                <Pressable onPress={() => navigation.goBack()} style={styles.iconButton}>
+                    <ArrowLeft size={24} color="#FFF" />
+                </Pressable>
+                <View style={styles.titleContainer}>
+                    <QrCode size={16} color="#22d3ee" />
+                    <ThemedText style={styles.headerTitle}>SCANNER</ThemedText>
+                </View>
+                <Pressable onPress={() => { triggerHaptic(); setFlashOn(!flashOn); }} style={styles.iconButton}>
+                    {flashOn ? <Flashlight size={24} color="#f59e0b" /> : <FlashlightOff size={24} color="#FFF" />}
+                </Pressable>
+            </View>
+
+            {/* Instructions - Bottom */}
+            <View style={[styles.bottomContainer, { paddingBottom: insets.bottom + 32 }]}>
+                <BlurView intensity={30} tint="dark" style={styles.instructionsParams}>
+                    <ThemedText style={styles.instructionsText}>
+                        {hasScanned && scanResult
+                            ? `Processing: ${scanResult.name}...`
+                            : "Align QR code within the frame"}
+                    </ThemedText>
+                </BlurView>
+            </View>
+
+            {/* Connection Success Animation Modal */}
+            <View style={StyleSheet.absoluteFill} pointerEvents="box-none">
+                <ConnectionSuccessModal
+                    visible={showCelebration}
+                    currentUserAvatar={myProfile?.avatar_url}
+                    currentUserName={myProfile?.full_name || "You"}
+                    connectedUserAvatar={connectedProfile?.avatar_url}
+                    connectedUserName={connectedProfile?.full_name || scanResult?.name || "New Connection"}
+                    onDismiss={() => {
+                        setShowCelebration(false);
+                        if (scanResult) navigation.replace("ConnectionDetail", { id: scanResult.userId });
+                    }}
+                    autoDismissMs={3500}
+                />
+            </View>
         </View>
     );
 }
 
-const FRAME_SIZE = width * 0.7;
-
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: "#000",
+    container: { flex: 1, backgroundColor: "#000" },
+    permissionContainer: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32 },
+    // Overlay Grid Construction
+    overlayContainer: { ...StyleSheet.absoluteFillObject },
+    overlaySide: { backgroundColor: "rgba(0,0,0,0.7)", flex: 1 }, // 70% opacity black
+    overlayCenterRow: { flexDirection: "row", height: SCAN_SIZE },
+
+    // The main window
+    scanWindow: { width: SCAN_SIZE, height: SCAN_SIZE, position: "relative" },
+
+    // Particles
+    particle: {
+        position: 'absolute',
+        width: 4,
+        height: 4,
+        borderRadius: 2,
+        backgroundColor: '#22d3ee', // Neon Blue
+        shadowColor: '#22d3ee',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.8,
+        shadowRadius: 4,
     },
-    overlay: {
-        flex: 1,
-        backgroundColor: "rgba(0, 0, 0, 0.4)",
-    },
+
+    // UI Styles
     header: {
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        paddingHorizontal: 16,
-        paddingBottom: 16,
-    },
-    backButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: "rgba(30, 30, 30, 0.8)",
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    headerTitle: {
-        fontSize: 20,
-        fontWeight: "700",
-        color: "#FFFFFF",
-    },
-    flashButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: "rgba(30, 30, 30, 0.8)",
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    scanFrameContainer: {
-        flex: 1,
-        alignItems: "center",
-        justifyContent: "center",
-    },
-    scanFrame: {
-        width: FRAME_SIZE,
-        height: FRAME_SIZE,
-        position: "relative",
-    },
-    corner: {
-        position: "absolute",
-        width: 32,
-        height: 32,
-        borderColor: "#6366f1",
-        borderWidth: 4,
-    },
-    cornerTopLeft: {
+        position: 'absolute',
         top: 0,
         left: 0,
-        borderRightWidth: 0,
-        borderBottomWidth: 0,
-        borderTopLeftRadius: 12,
-    },
-    cornerTopRight: {
-        top: 0,
         right: 0,
-        borderLeftWidth: 0,
-        borderBottomWidth: 0,
-        borderTopRightRadius: 12,
-    },
-    cornerBottomLeft: {
-        bottom: 0,
-        left: 0,
-        borderRightWidth: 0,
-        borderTopWidth: 0,
-        borderBottomLeftRadius: 12,
-    },
-    cornerBottomRight: {
-        bottom: 0,
-        right: 0,
-        borderLeftWidth: 0,
-        borderTopWidth: 0,
-        borderBottomRightRadius: 12,
-    },
-    scanLine: {
-        position: "absolute",
-        left: 16,
-        right: 16,
-        height: 2,
-    },
-    scanLineGradient: {
-        flex: 1,
-        borderRadius: 1,
-    },
-    statusOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: "rgba(0, 0, 0, 0.8)",
-        alignItems: "center",
-        justifyContent: "center",
-        borderRadius: 12,
-    },
-    statusText: {
-        fontSize: 24,
-        fontWeight: "700",
-        color: "#FFFFFF",
-        marginTop: 16,
-    },
-    instructions: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
         paddingHorizontal: 24,
     },
-    instructionsBlur: {
-        flexDirection: "row",
-        alignItems: "center",
-        padding: 20,
-        borderRadius: 16,
-        backgroundColor: "rgba(30, 30, 30, 0.8)",
-        gap: 12,
+    titleContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        backgroundColor: 'rgba(0,0,0,0.5)',
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        borderRadius: 20,
+        borderWidth: 1,
+        borderColor: 'rgba(34, 211, 238, 0.3)', // Subtle cyan border
+    },
+    headerTitle: {
+        color: '#22d3ee',
+        fontWeight: '900',
+        fontSize: 14,
+        letterSpacing: 2,
+    },
+    iconButton: {
+        width: 44,
+        height: 44,
+        borderRadius: 22,
+        backgroundColor: 'rgba(255,255,255,0.15)',
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.2)',
+    },
+    bottomContainer: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
+        alignItems: 'center',
+    },
+    instructionsParams: {
+        paddingHorizontal: 24,
+        paddingVertical: 12,
+        borderRadius: 100,
+        overflow: 'hidden',
+        borderWidth: 1,
+        borderColor: 'rgba(255,255,255,0.1)',
+        backgroundColor: 'rgba(0,0,0,0.3)',
     },
     instructionsText: {
-        flex: 1,
-        fontSize: 16,
-        color: "#FFFFFF",
+        color: '#fff',
+        fontSize: 14,
+        fontWeight: '500',
+        letterSpacing: 0.5,
     },
-    permissionContainer: {
-        flex: 1,
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 32,
+
+    // Corners
+    cornerTopLeft: { position: 'absolute', top: 0, left: 0 },
+    cornerTopRight: { position: 'absolute', top: 0, right: 0 },
+    cornerBottomLeft: { position: 'absolute', bottom: 0, left: 0 },
+    cornerBottomRight: { position: 'absolute', bottom: 0, right: 0 },
+
+    // Status
+    statusOverlay: {
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'rgba(0,0,0,0.85)',
+        alignItems: 'center',
+        justifyContent: 'center',
     },
-    permissionTitle: {
-        fontSize: 24,
-        fontWeight: "700",
-        color: "#FFFFFF",
-        marginTop: 24,
-        textAlign: "center",
-    },
-    permissionText: {
-        fontSize: 16,
-        color: "#757575",
-        marginTop: 12,
-        textAlign: "center",
-        lineHeight: 24,
-    },
-    permissionButton: {
-        marginTop: 32,
-        paddingVertical: 16,
-        paddingHorizontal: 48,
-        borderRadius: 16,
-    },
-    permissionButtonText: {
-        fontSize: 18,
-        fontWeight: "700",
-        color: "#FFFFFF",
-    },
-    cancelButton: {
+    statusText: {
+        color: '#fff',
+        fontSize: 22,
+        fontWeight: 'bold',
         marginTop: 16,
-        padding: 16,
     },
-    cancelText: {
-        fontSize: 16,
-        color: "#757575",
-    },
+
+    // Permissions
+    permissionTitle: { fontSize: 24, fontWeight: "700", color: "#FFFFFF", marginTop: 24, textAlign: "center" },
+    permissionText: { fontSize: 16, color: "#9ca3af", marginTop: 12, textAlign: "center", lineHeight: 24 },
+    permissionButton: { marginTop: 32, paddingVertical: 14, paddingHorizontal: 32, backgroundColor: '#6366f1', borderRadius: 12 },
+    permissionButtonText: { color: "white", fontSize: 16, fontWeight: "bold" },
+    cancelButton: { marginTop: 16, padding: 12 },
+    cancelText: { color: "#9ca3af", fontSize: 16 },
 });

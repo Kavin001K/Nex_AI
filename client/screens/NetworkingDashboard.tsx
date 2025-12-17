@@ -49,6 +49,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuthContext } from "@/context/AuthContext";
 import QRCode from "react-native-qrcode-svg";
+import { CARD_THEMES } from "@/constants/CardThemes";
 
 const { width } = Dimensions.get("window");
 
@@ -181,6 +182,9 @@ export default function NetworkingDashboard({
     const [myEventId, setMyEventId] = useState<string | null>(null);
     const [avatarError, setAvatarError] = useState(false);
 
+    // Derived State
+    const currentTheme = CARD_THEMES.find(t => t.id === profile?.card_theme) || CARD_THEMES[0];
+
     // Use reanimated for smooth flip
     const flipProgress = useSharedValue(0);
 
@@ -289,6 +293,8 @@ export default function NetworkingDashboard({
 
             if (data) {
                 console.log("Dashboard Profile loaded, avatar_url:", data.avatar_url);
+                // **CRITICAL FIX**: Reset avatar error when profile is fetched
+                setAvatarError(false);
                 setProfile(data);
             }
             // Don't log error for missing profile - it's expected for new users
@@ -442,17 +448,17 @@ export default function NetworkingDashboard({
                 {/* Front Side */}
                 <Animated.View style={[styles.cardFace, frontCardStyle]}>
                     <LinearGradient
-                        colors={["#1a1a2e", "#16213e", "#0f0f23"]}
+                        colors={currentTheme.colors as any}
                         style={styles.cardGradient}
                     >
                         {/* Header */}
                         <View style={styles.cardHeader}>
                             <View style={styles.brandContainer}>
-                                <View style={styles.brandDot} />
-                                <ThemedText style={styles.brandText}>NEX</ThemedText>
+                                <View style={[styles.brandDot, { backgroundColor: currentTheme.accent }]} />
+                                <ThemedText style={[styles.brandText, { color: currentTheme.accent }]}>NEX</ThemedText>
                             </View>
                             <View style={styles.qrIconSmall}>
-                                <QrCode size={16} color="#6366f1" />
+                                <QrCode size={16} color={currentTheme.accent} />
                             </View>
                         </View>
 
@@ -460,21 +466,30 @@ export default function NetworkingDashboard({
                         <View style={styles.cardMainContent}>
                             {/* Avatar */}
                             {profile?.avatar_url && profile.avatar_url.startsWith("http") && !avatarError ? (
-                                <View style={styles.cardAvatarWrapper}>
+                                <View style={[styles.cardAvatarWrapper, { borderColor: currentTheme.accent }]}>
                                     <Image
-                                        key={profile.avatar_url}
-                                        source={{ uri: profile.avatar_url }}
+                                        key={`dashboard-avatar-${profile.avatar_url}`}
+                                        source={{
+                                            uri: profile.avatar_url.includes('?')
+                                                ? profile.avatar_url
+                                                : `${profile.avatar_url}?t=${Date.now()}`,
+                                            cache: 'reload' // Force fresh load
+                                        }}
                                         style={styles.cardAvatarImage}
                                         resizeMode="cover"
+                                        onLoad={() => {
+                                            console.log("Dashboard avatar loaded successfully");
+                                            setAvatarError(false);
+                                        }}
                                         onError={() => {
-                                            console.log("Dashboard avatar failed to load, showing placeholder");
+                                            console.log("Dashboard avatar failed to load:", profile.avatar_url);
                                             setAvatarError(true);
                                         }}
                                     />
                                 </View>
                             ) : (
                                 <LinearGradient
-                                    colors={["#6366f1", "#a855f7"]}
+                                    colors={[currentTheme.accent, currentTheme.accent + "99"]}
                                     style={styles.cardAvatarPlaceholder}
                                 >
                                     <ThemedText style={styles.cardAvatarText}>
@@ -485,26 +500,26 @@ export default function NetworkingDashboard({
 
                             {/* Info */}
                             <View style={styles.cardInfo}>
-                                <ThemedText style={styles.cardName} numberOfLines={1}>
+                                <ThemedText style={[styles.cardName, { color: currentTheme.textColor }]} numberOfLines={1}>
                                     {profile?.full_name || "Complete Your Profile"}
                                 </ThemedText>
-                                <ThemedText style={styles.cardHeadline} numberOfLines={1}>
+                                <ThemedText style={[styles.cardHeadline, { color: currentTheme.textColor + "CC" }]} numberOfLines={1}>
                                     {profile?.headline || profile?.job_title || "Add a headline"}
                                 </ThemedText>
 
                                 <View style={styles.cardDetails}>
                                     {profile?.company_name && (
                                         <View style={styles.cardDetailItem}>
-                                            <Building2 size={10} color="#6366f1" />
-                                            <ThemedText style={styles.cardDetailText} numberOfLines={1}>
+                                            <Building2 size={10} color={currentTheme.accent} />
+                                            <ThemedText style={[styles.cardDetailText, { color: currentTheme.textColor + "B3" }]} numberOfLines={1}>
                                                 {profile.company_name}
                                             </ThemedText>
                                         </View>
                                     )}
                                     {(profile?.city || profile?.country) && (
                                         <View style={styles.cardDetailItem}>
-                                            <MapPin size={10} color="#a855f7" />
-                                            <ThemedText style={styles.cardDetailText} numberOfLines={1}>
+                                            <MapPin size={10} color={currentTheme.accent} />
+                                            <ThemedText style={[styles.cardDetailText, { color: currentTheme.textColor + "B3" }]} numberOfLines={1}>
                                                 {[profile.city, profile.country].filter(Boolean).join(", ")}
                                             </ThemedText>
                                         </View>
@@ -517,12 +532,12 @@ export default function NetworkingDashboard({
                         <View style={styles.cardFooter}>
                             <View style={styles.statsRow}>
                                 <View style={styles.statBox}>
-                                    <ThemedText style={styles.statNumber}>
+                                    <ThemedText style={[styles.statNumber, { color: currentTheme.textColor }]}>
                                         {profile?.connection_count || 0}
                                     </ThemedText>
-                                    <ThemedText style={styles.statLabel}>Connections</ThemedText>
+                                    <ThemedText style={[styles.statLabel, { color: currentTheme.textColor + "80" }]}>Connections</ThemedText>
                                 </View>
-                                <View style={styles.footerDivider} />
+                                <View style={[styles.footerDivider, { backgroundColor: currentTheme.textColor + "20" }]} />
                                 <Pressable
                                     style={styles.viewCardButton}
                                     onPress={(e) => {
@@ -530,49 +545,49 @@ export default function NetworkingDashboard({
                                         navigation.navigate("MyCard");
                                     }}
                                 >
-                                    <ThemedText style={styles.viewCardText}>View Card</ThemedText>
-                                    <ChevronRight size={14} color="#6366f1" />
+                                    <ThemedText style={[styles.viewCardText, { color: currentTheme.accent }]}>View Card</ThemedText>
+                                    <ChevronRight size={14} color={currentTheme.accent} />
                                 </Pressable>
                             </View>
                         </View>
 
-                        <ThemedText style={styles.tapHint}>Tap to flip</ThemedText>
+                        <ThemedText style={[styles.tapHint, { color: currentTheme.textColor + "60" }]}>Tap to flip</ThemedText>
                     </LinearGradient>
                 </Animated.View>
 
                 {/* Back Side - Real QR Code */}
                 <Animated.View style={[styles.cardFace, styles.cardBackFace, backCardStyle]}>
                     <LinearGradient
-                        colors={["#0f0f23", "#16213e", "#1a1a2e"]}
+                        colors={[...currentTheme.colors].reverse() as any}
                         style={styles.cardGradient}
                     >
                         <View style={styles.cardHeader}>
                             <View style={styles.brandContainer}>
-                                <View style={styles.brandDot} />
-                                <ThemedText style={styles.brandText}>NEX</ThemedText>
+                                <View style={[styles.brandDot, { backgroundColor: currentTheme.accent }]} />
+                                <ThemedText style={[styles.brandText, { color: currentTheme.accent }]}>NEX</ThemedText>
                             </View>
                         </View>
 
                         <View style={styles.qrContainer}>
-                            <View style={styles.qrBox}>
+                            <View style={[styles.qrBox, { borderColor: currentTheme.accent + "40" }]}>
                                 {user?.id ? (
                                     <QRCode
                                         value={`nex://connect/${user.id}`}
                                         size={100}
-                                        color="#6366f1"
+                                        color={currentTheme.accent}
                                         backgroundColor="transparent"
                                     />
                                 ) : (
-                                    <QrCode size={80} color="#6366f1" strokeWidth={1.5} />
+                                    <QrCode size={80} color={currentTheme.accent} strokeWidth={1.5} />
                                 )}
                             </View>
-                            <ThemedText style={styles.qrTitle}>Scan to Connect</ThemedText>
-                            <ThemedText style={styles.qrSubtitle}>
+                            <ThemedText style={[styles.qrTitle, { color: currentTheme.textColor }]}>Scan to Connect</ThemedText>
+                            <ThemedText style={[styles.qrSubtitle, { color: currentTheme.textColor + "80" }]}>
                                 {profile?.full_name || "Your Digital Card"}
                             </ThemedText>
                         </View>
 
-                        <ThemedText style={styles.tapHint}>Tap to flip back</ThemedText>
+                        <ThemedText style={[styles.tapHint, { color: currentTheme.textColor + "60" }]}>Tap to flip back</ThemedText>
                     </LinearGradient>
                 </Animated.View>
             </Pressable>
@@ -788,10 +803,22 @@ export default function NetworkingDashboard({
                         <ThemedText style={styles.navLabel}>Chat</ThemedText>
                     </Pressable>
 
-                    {/* Settings */}
-                    <Pressable style={styles.navItem} onPress={() => navigation.navigate("Settings")}>
-                        <Settings size={22} color="#9ca3af" strokeWidth={1.5} />
-                        <ThemedText style={styles.navLabel}>Settings</ThemedText>
+                    {/* Profile (replaced Settings) */}
+                    <Pressable style={styles.navItem} onPress={() => navigation.navigate("MyProfile")}>
+                        <View style={styles.navProfileAvatar}>
+                            {profile?.avatar_url && !avatarError ? (
+                                <Image
+                                    source={{ uri: profile.avatar_url }}
+                                    style={styles.navProfileImage}
+                                    resizeMode="cover"
+                                />
+                            ) : (
+                                <ThemedText style={styles.navProfileInitial}>
+                                    {profile?.full_name?.charAt(0) || "?"}
+                                </ThemedText>
+                            )}
+                        </View>
+                        <ThemedText style={styles.navLabel}>Profile</ThemedText>
                     </Pressable>
                 </View>
             </View>
@@ -1346,5 +1373,28 @@ const styles = StyleSheet.create({
         color: "#f59e0b",
         marginTop: 4,
         fontWeight: "600",
+    },
+
+    // Profile Avatar in Nav
+    navProfileAvatar: {
+        width: 26,
+        height: 26,
+        borderRadius: 13,
+        backgroundColor: "#6366f1",
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: 2,
+        borderColor: "rgba(99, 102, 241, 0.5)",
+        overflow: "hidden",
+    },
+    navProfileImage: {
+        width: "100%",
+        height: "100%",
+        borderRadius: 13,
+    },
+    navProfileInitial: {
+        fontSize: 11,
+        fontWeight: "700",
+        color: "#FFFFFF",
     },
 });

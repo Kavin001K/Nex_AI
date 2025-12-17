@@ -4,10 +4,16 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 
 // Get credentials from Expo config (app.json extra) or environment variables
-const supabaseUrl =
+let supabaseUrl =
   Constants.expoConfig?.extra?.supabaseUrl ||
   process.env.EXPO_PUBLIC_SUPABASE_URL ||
   "";
+
+// Fix for Android Emulator accessing localhost
+if (Platform.OS === "android" && (supabaseUrl.includes("localhost") || supabaseUrl.includes("127.0.0.1"))) {
+  console.log("🔧 Remapped Supabase URL for Android Emulator");
+  supabaseUrl = supabaseUrl.replace("localhost", "10.0.2.2").replace("127.0.0.1", "10.0.2.2");
+}
 
 const supabaseAnonKey =
   Constants.expoConfig?.extra?.supabaseAnonKey ||

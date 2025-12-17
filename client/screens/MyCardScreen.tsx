@@ -41,6 +41,7 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { useNFC, createNFCContactData } from "@/hooks/useNFC";
 import { NFCSharingOverlay } from "@/components/NFCSharingOverlay";
+import { CARD_THEMES } from "@/constants/CardThemes";
 
 const { width } = Dimensions.get("window");
 
@@ -61,75 +62,12 @@ interface Profile {
     avatar_url: string | null;
     linkedin_url: string;
     website_url: string;
-    card_theme: string;
+    card_theme?: string;
+    card_font?: string;
 }
 
-// Card Theme Options
-const CARD_THEMES = [
-    {
-        id: "midnight",
-        name: "Midnight",
-        colors: ["#1a1a2e", "#16213e", "#0f0f23"],
-        accent: "#6366f1",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "ocean",
-        name: "Ocean",
-        colors: ["#0c4a6e", "#075985", "#0369a1"],
-        accent: "#22d3ee",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "forest",
-        name: "Forest",
-        colors: ["#14532d", "#166534", "#15803d"],
-        accent: "#4ade80",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "sunset",
-        name: "Sunset",
-        colors: ["#7c2d12", "#9a3412", "#c2410c"],
-        accent: "#fb923c",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "royal",
-        name: "Royal",
-        colors: ["#4c1d95", "#5b21b6", "#6d28d9"],
-        accent: "#a78bfa",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "rose",
-        name: "Rose",
-        colors: ["#831843", "#9d174d", "#be185d"],
-        accent: "#f472b6",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "gold",
-        name: "Gold",
-        colors: ["#78350f", "#92400e", "#a16207"],
-        accent: "#fbbf24",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "slate",
-        name: "Slate",
-        colors: ["#1e293b", "#334155", "#475569"],
-        accent: "#94a3b8",
-        textColor: "#FFFFFF",
-    },
-    {
-        id: "neon",
-        name: "Neon",
-        colors: ["#0f0f0f", "#1a1a1a", "#0a0a0a"],
-        accent: "#00ff88",
-        textColor: "#FFFFFF",
-    },
-];
+// Card Theme Options - Imported from constants
+
 
 // Font Style Options
 const FONT_STYLES = [
@@ -189,6 +127,11 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                     const savedTheme = CARD_THEMES.find(t => t.id === data.card_theme);
                     if (savedTheme) setSelectedTheme(savedTheme);
                 }
+                // Load saved font
+                if (data.card_font) {
+                    const savedFont = FONT_STYLES.find(t => t.id === data.card_font);
+                    if (savedFont) setSelectedFont(savedFont);
+                }
             }
             // Don't log error for missing profile - it's expected for new users
         } catch (e) {
@@ -222,12 +165,35 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
         triggerHaptic();
         setSelectedTheme(theme);
 
-        // Save to database
         if (user) {
-            await supabase
-                .from("profiles")
-                .update({ card_theme: theme.id })
-                .eq("id", user.id);
+            try {
+                const { error } = await supabase
+                    .from("profiles")
+                    .update({ card_theme: theme.id })
+                    .eq("id", user.id);
+
+                if (error) throw error;
+            } catch (e) {
+                console.log("Error saving theme:", e);
+            }
+        }
+    };
+
+    const selectFont = async (font: typeof FONT_STYLES[0]) => {
+        triggerHaptic();
+        setSelectedFont(font);
+
+        if (user) {
+            try {
+                const { error } = await supabase
+                    .from("profiles")
+                    .update({ card_font: font.id })
+                    .eq("id", user.id);
+
+                if (error) throw error;
+            } catch (e) {
+                console.log("Error saving font:", e);
+            }
         }
     };
 
@@ -525,10 +491,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                         {FONT_STYLES.map((font) => (
                             <Pressable
                                 key={font.id}
-                                onPress={() => {
-                                    triggerHaptic();
-                                    setSelectedFont(font);
-                                }}
+                                onPress={() => selectFont(font)}
                                 style={[
                                     styles.fontOption,
                                     selectedFont.id === font.id && styles.fontOptionSelected,
