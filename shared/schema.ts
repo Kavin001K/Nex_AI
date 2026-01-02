@@ -1,11 +1,11 @@
 /**
  * Shared Schema Definitions
- * 
+ *
  * This file defines the database schema using Drizzle ORM for type safety.
- * 
+ *
  * IMPORTANT: This schema should match your Supabase/PostgreSQL table definitions.
  * For complex features like RLS policies and triggers, use SQL files in the /database folder.
- * 
+ *
  * Schema Organization:
  * - Table definitions use Drizzle ORM for TypeScript type generation
  * - Zod schemas for runtime validation of inserts/updates
@@ -13,7 +13,13 @@
  */
 
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, boolean, timestamp } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  varchar,
+  boolean,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import { createInsertSchema, createSelectSchema } from "drizzle-zod";
 import { z } from "zod";
 

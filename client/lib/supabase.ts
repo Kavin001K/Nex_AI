@@ -10,9 +10,14 @@ let supabaseUrl =
   "";
 
 // Fix for Android Emulator accessing localhost
-if (Platform.OS === "android" && (supabaseUrl.includes("localhost") || supabaseUrl.includes("127.0.0.1"))) {
+if (
+  Platform.OS === "android" &&
+  (supabaseUrl.includes("localhost") || supabaseUrl.includes("127.0.0.1"))
+) {
   console.log("🔧 Remapped Supabase URL for Android Emulator");
-  supabaseUrl = supabaseUrl.replace("localhost", "10.0.2.2").replace("127.0.0.1", "10.0.2.2");
+  supabaseUrl = supabaseUrl
+    .replace("localhost", "10.0.2.2")
+    .replace("127.0.0.1", "10.0.2.2");
 }
 
 const supabaseAnonKey =
@@ -23,7 +28,7 @@ const supabaseAnonKey =
 // Validate configuration
 if (!supabaseUrl || !supabaseAnonKey) {
   console.warn(
-    "⚠️ Supabase credentials not configured. Please check your app.json or environment variables."
+    "⚠️ Supabase credentials not configured. Please check your app.json or environment variables.",
   );
 }
 

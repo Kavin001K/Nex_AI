@@ -1,12 +1,22 @@
-import React, { useState, useEffect, useCallback } from "react";
+/**
+ * RootStackNavigator - Optimized Navigation
+ *
+ * Key optimizations:
+ * - Simplified skeleton screen (no heavy animations)
+ * - Clean navigation transitions
+ * - Better loading experience
+ */
+
+import React, { useState, useEffect } from "react";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { useScreenOptions } from "@/hooks/useScreenOptions";
 import { useAuthContext } from "@/context/AuthContext";
-import { ActivityIndicator, View, StyleSheet, Animated, Easing } from "react-native";
-import { Colors } from "@/constants/theme";
-import { profileService } from "@/lib/ProfileService";
+import { View, StyleSheet } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { LinearGradient } from "expo-linear-gradient";
+
+import { Colors, Spacing, BorderRadius } from "@/constants/theme";
+import { Skeleton, Spinner } from "@/components/AnimatedLoading";
+import { ThemedText } from "@/components/ThemedText";
 
 // Screens
 import AuthScreen from "@/screens/AuthScreen";
@@ -44,8 +54,8 @@ import AddWorkScreen from "@/screens/AddWorkScreen";
 import UserProfileScreen from "@/screens/UserProfileScreen";
 import MyProfileScreen from "@/screens/MyProfileScreen";
 import WorkDetailScreen from "@/screens/WorkDetailScreen";
+import GeneratedPortfolioScreen from "@/screens/GeneratedPortfolioScreen";
 
-// AsyncStorage keys
 const ONBOARDING_COMPLETE_KEY = "@nex_onboarding_complete";
 
 export type RootStackParamList = {
@@ -68,7 +78,7 @@ export type RootStackParamList = {
   HelpCenter: undefined;
   PrivacyPolicy: undefined;
   TermsOfService: undefined;
-  CreateEvent: { eventId?: string; mode?: 'edit' } | undefined;
+  CreateEvent: { eventId?: string; mode?: "edit" } | undefined;
   EventDetail: { eventId: string };
   EventScanner: { eventId: string; mode?: string };
   EventAttendees: { eventId: string };
@@ -84,90 +94,82 @@ export type RootStackParamList = {
   UserProfile: { userId: string };
   MyProfile: undefined;
   WorkDetail: { item: any };
+  GeneratedPortfolio: { username: string };
   App: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-// Skeleton Loading Screen - Premium shimmer effect
-function SkeletonScreen() {
-  const shimmerAnim = React.useRef(new Animated.Value(0)).current;
-
-  React.useEffect(() => {
-    const shimmer = Animated.loop(
-      Animated.timing(shimmerAnim, {
-        toValue: 1,
-        duration: 1500,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    shimmer.start();
-    return () => shimmer.stop();
-  }, []);
-
-  const translateX = shimmerAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [-200, 200],
-  });
-
-  const SkeletonBox = ({ width, height, style }: any) => (
-    <View style={[styles.skeletonBox, { width, height }, style]}>
-      <Animated.View
-        style={[
-          styles.shimmer,
-          { transform: [{ translateX }] },
-        ]}
-      >
-        <LinearGradient
-          colors={['transparent', 'rgba(255,255,255,0.1)', 'transparent']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
-    </View>
-  );
-
+// ============================================
+// LOADING SCREEN - Lightweight
+// ============================================
+function LoadingScreen() {
   return (
-    <View style={styles.skeletonContainer}>
-      <LinearGradient
-        colors={["#0f172a", "#050505", "#050505"]}
-        style={StyleSheet.absoluteFill}
-      />
-      {/* Header skeleton */}
-      <View style={styles.skeletonHeader}>
-        <SkeletonBox width={48} height={48} style={{ borderRadius: 24 }} />
-        <SkeletonBox width={150} height={24} style={{ borderRadius: 8 }} />
-        <SkeletonBox width={48} height={48} style={{ borderRadius: 24 }} />
-      </View>
-      {/* Profile card skeleton */}
-      <View style={styles.skeletonCard}>
-        <SkeletonBox width={80} height={80} style={{ borderRadius: 40, alignSelf: 'center' }} />
-        <SkeletonBox width="60%" height={20} style={{ borderRadius: 6, alignSelf: 'center', marginTop: 16 }} />
-        <SkeletonBox width="40%" height={16} style={{ borderRadius: 6, alignSelf: 'center', marginTop: 8 }} />
-      </View>
-      {/* Action buttons skeleton */}
-      <View style={styles.skeletonActions}>
-        <SkeletonBox width="45%" height={50} style={{ borderRadius: 12 }} />
-        <SkeletonBox width="45%" height={50} style={{ borderRadius: 12 }} />
-      </View>
-      {/* List items skeleton */}
-      {[1, 2, 3].map((i) => (
-        <View key={i} style={styles.skeletonListItem}>
-          <SkeletonBox width={50} height={50} style={{ borderRadius: 25 }} />
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <SkeletonBox width="70%" height={16} style={{ borderRadius: 6 }} />
-            <SkeletonBox width="50%" height={12} style={{ borderRadius: 6, marginTop: 8 }} />
-          </View>
+    <View style={styles.loadingContainer}>
+      {/* Simple skeleton layout */}
+      <View style={styles.loadingHeader}>
+        <Skeleton width={48} height={48} borderRadius={24} />
+        <View style={styles.loadingHeaderText}>
+          <Skeleton width={120} height={16} />
+          <Skeleton width={80} height={12} style={{ marginTop: 8 }} />
         </View>
-      ))}
+      </View>
+
+      {/* Card skeleton */}
+      <View style={styles.loadingCard}>
+        <Skeleton
+          width={64}
+          height={64}
+          borderRadius={32}
+          style={{ alignSelf: "center" }}
+        />
+        <Skeleton
+          width="60%"
+          height={20}
+          style={{ alignSelf: "center", marginTop: 16 }}
+        />
+        <Skeleton
+          width="40%"
+          height={14}
+          style={{ alignSelf: "center", marginTop: 8 }}
+        />
+      </View>
+
+      {/* Actions skeleton */}
+      <View style={styles.loadingActions}>
+        {[1, 2, 3, 4].map((i) => (
+          <View key={i} style={styles.loadingActionItem}>
+            <Skeleton width={48} height={48} borderRadius={12} />
+            <Skeleton width={40} height={10} style={{ marginTop: 6 }} />
+          </View>
+        ))}
+      </View>
+
+      {/* List skeleton */}
+      <View style={styles.loadingList}>
+        {[1, 2, 3].map((i) => (
+          <View key={i} style={styles.loadingListItem}>
+            <Skeleton width={44} height={44} borderRadius={22} />
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Skeleton width="70%" height={14} />
+              <Skeleton width="50%" height={10} style={{ marginTop: 6 }} />
+            </View>
+          </View>
+        ))}
+      </View>
+
+      {/* Loading indicator */}
+      <View style={styles.loadingIndicator}>
+        <Spinner size={20} />
+        <ThemedText style={styles.loadingText}>Loading...</ThemedText>
+      </View>
     </View>
   );
 }
 
-// Authenticated Navigator - shows after login
-// App Tour has been completely removed - users go directly to Dashboard
+// ============================================
+// AUTHENTICATED NAVIGATOR
+// ============================================
 function AuthenticatedNavigator() {
   const screenOptions = useScreenOptions({ transparent: false });
 
@@ -176,20 +178,16 @@ function AuthenticatedNavigator() {
       screenOptions={{
         ...screenOptions,
         headerShown: false,
-        animation: 'fade_from_bottom',
-        animationDuration: 300,
-        contentStyle: { backgroundColor: '#050505' },
-        fullScreenGestureEnabled: true,
+        animation: "fade",
+        animationDuration: 200,
+        contentStyle: { backgroundColor: Colors.dark.background },
       }}
       initialRouteName="Dashboard"
     >
       <Stack.Screen
         name="Dashboard"
         component={NetworkingDashboard}
-        options={{
-          headerShown: false,
-          animation: 'none',
-        }}
+        options={{ animation: "none" }}
       />
       {/* Feature Screens */}
       <Stack.Screen name="MyCard" component={MyCardScreen} />
@@ -197,14 +195,17 @@ function AuthenticatedNavigator() {
         name="Scanner"
         component={ScannerScreen}
         options={{
-          presentation: 'fullScreenModal',
-          animation: 'slide_from_bottom',
+          presentation: "fullScreenModal",
+          animation: "slide_from_bottom",
         }}
       />
       <Stack.Screen name="Search" component={SearchScreen} />
       <Stack.Screen name="Events" component={EventsScreen} />
       <Stack.Screen name="Connections" component={ConnectionsScreen} />
-      <Stack.Screen name="ConnectionDetail" component={ConnectionDetailScreen} />
+      <Stack.Screen
+        name="ConnectionDetail"
+        component={ConnectionDetailScreen}
+      />
       <Stack.Screen name="Chat" component={ChatScreen} />
       <Stack.Screen name="ChatRoom" component={ChatRoomScreen} />
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
@@ -218,8 +219,8 @@ function AuthenticatedNavigator() {
         name="CreateEvent"
         component={CreateEventScreen}
         options={{
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
+          presentation: "modal",
+          animation: "slide_from_bottom",
         }}
       />
       <Stack.Screen name="EventDetail" component={EventDetailScreen} />
@@ -227,41 +228,58 @@ function AuthenticatedNavigator() {
         name="EventScanner"
         component={EventScannerScreen}
         options={{
-          presentation: 'fullScreenModal',
-          animation: 'slide_from_bottom',
+          presentation: "fullScreenModal",
+          animation: "slide_from_bottom",
         }}
       />
       <Stack.Screen name="EventAttendees" component={EventAttendeesScreen} />
       <Stack.Screen name="EventManagement" component={EventManagementScreen} />
       <Stack.Screen name="MyTickets" component={MyTicketsScreen} />
-      <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
+      <Stack.Screen
+        name="NotificationSettings"
+        component={NotificationSettingsScreen}
+      />
       <Stack.Screen name="EventAnalytics" component={EventAnalyticsDashboard} />
       <Stack.Screen name="StaffManagement" component={StaffManagementScreen} />
-      <Stack.Screen name="StaffInvitations" component={StaffInvitationsScreen} />
+      <Stack.Screen
+        name="StaffInvitations"
+        component={StaffInvitationsScreen}
+      />
       <Stack.Screen name="EventRoleDashboard" component={EventRoleDashboard} />
-      <Stack.Screen name="FullscreenWebView" component={FullscreenWebViewScreen} />
+      <Stack.Screen
+        name="FullscreenWebView"
+        component={FullscreenWebViewScreen}
+      />
       <Stack.Screen
         name="AddWork"
         component={AddWorkScreen}
         options={{
-          presentation: 'modal',
-          animation: 'slide_from_bottom',
+          presentation: "modal",
+          animation: "slide_from_bottom",
         }}
       />
       <Stack.Screen name="UserProfile" component={UserProfileScreen} />
       <Stack.Screen name="MyProfile" component={MyProfileScreen} />
       <Stack.Screen name="WorkDetail" component={WorkDetailScreen} />
+      <Stack.Screen
+        name="GeneratedPortfolio"
+        component={GeneratedPortfolioScreen}
+        options={{ headerShown: false }}
+      />
     </Stack.Navigator>
   );
 }
 
-// Main Root Navigator
+// ============================================
+// ROOT NAVIGATOR
+// ============================================
 export default function RootStackNavigator() {
   const { status } = useAuthContext();
   const screenOptions = useScreenOptions({ transparent: false });
-  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(null);
+  const [hasSeenOnboarding, setHasSeenOnboarding] = useState<boolean | null>(
+    null,
+  );
 
-  // Check onboarding status (only for unauthenticated flow)
   useEffect(() => {
     const checkOnboarding = async () => {
       try {
@@ -274,14 +292,22 @@ export default function RootStackNavigator() {
     checkOnboarding();
   }, []);
 
-  if (status === "IDLE" || status === "CHECKING" || hasSeenOnboarding === null) {
-    return <SkeletonScreen />;
+  if (
+    status === "IDLE" ||
+    status === "CHECKING" ||
+    hasSeenOnboarding === null
+  ) {
+    return <LoadingScreen />;
   }
 
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: '#050505' } }}>
+    <Stack.Navigator
+      screenOptions={{
+        headerShown: false,
+        contentStyle: { backgroundColor: Colors.dark.background },
+      }}
+    >
       {status === "UNAUTHENTICATED" ? (
-        // Auth Flow
         <Stack.Group screenOptions={screenOptions}>
           {!hasSeenOnboarding && (
             <Stack.Screen name="Onboarding" component={OnboardingScreen} />
@@ -289,74 +315,72 @@ export default function RootStackNavigator() {
           <Stack.Screen name="Auth" component={AuthScreen} />
         </Stack.Group>
       ) : status === "PROFILE_INCOMPLETE" ? (
-        // Force Profile Setup
         <Stack.Screen
           name="ProfileSetup"
           component={ProfileSetupScreen}
           options={{
-            presentation: 'modal',
-            animation: 'slide_from_bottom'
+            presentation: "modal",
+            animation: "slide_from_bottom",
           }}
         />
       ) : (
-        // Main App - Go directly to Dashboard (App Tour removed)
         <Stack.Screen name="App" component={AuthenticatedNavigator} />
       )}
     </Stack.Navigator>
   );
 }
 
+// ============================================
+// STYLES
+// ============================================
 const styles = StyleSheet.create({
   loadingContainer: {
     flex: 1,
-    justifyContent: "center",
+    backgroundColor: Colors.dark.background,
+    paddingTop: 80,
+    paddingHorizontal: Spacing.lg,
+  },
+  loadingHeader: {
+    flexDirection: "row",
     alignItems: "center",
-    backgroundColor: Colors.dark.backgroundRoot,
+    marginBottom: Spacing["2xl"],
   },
-  placeholderContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: Colors.dark.backgroundRoot,
+  loadingHeaderText: {
+    marginLeft: Spacing.md,
   },
-  // Skeleton Screen Styles
-  skeletonContainer: {
-    flex: 1,
-    backgroundColor: "#050505",
-    paddingTop: 60,
-    paddingHorizontal: 20,
+  loadingCard: {
+    backgroundColor: Colors.dark.surface,
+    borderRadius: BorderRadius.lg,
+    padding: Spacing.xl,
+    marginBottom: Spacing.xl,
   },
-  skeletonHeader: {
+  loadingActions: {
     flexDirection: "row",
     justifyContent: "space-between",
+    marginBottom: Spacing.xl,
+  },
+  loadingActionItem: {
     alignItems: "center",
-    marginBottom: 32,
   },
-  skeletonCard: {
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    borderRadius: 20,
-    padding: 24,
-    marginBottom: 24,
+  loadingList: {
+    gap: Spacing.md,
   },
-  skeletonActions: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginBottom: 24,
-  },
-  skeletonListItem: {
+  loadingListItem: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.03)",
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
+    backgroundColor: Colors.dark.surface,
+    borderRadius: BorderRadius.md,
+    padding: Spacing.md,
   },
-  skeletonBox: {
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    overflow: "hidden",
+  loadingIndicator: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: Spacing["2xl"],
+    gap: Spacing.sm,
   },
-  shimmer: {
-    width: 200,
-    height: "100%",
+  loadingText: {
+    fontSize: 13,
+    color: Colors.neutral[500],
   },
 });

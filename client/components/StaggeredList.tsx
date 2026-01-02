@@ -1,128 +1,110 @@
 /**
- * StaggeredList.tsx - Animated Staggered List Component
- * 
- * A wrapper that animates children with staggered fade-in and slide-up effects.
- * Perfect for lists, grids, and any sequential content.
+ * StaggeredList - Optimized List Animation
+ *
+ * Simplified for performance:
+ * - Reduced animation complexity
+ * - Configurable delay and duration
+ * - Option to disable animations entirely
  */
 
-import React from 'react';
-import { View, StyleProp, ViewStyle } from 'react-native';
-import Animated, {
-    FadeInDown,
-    FadeInUp,
-    FadeInLeft,
-    FadeInRight,
-    Layout,
-} from 'react-native-reanimated';
-
-type AnimationDirection = 'up' | 'down' | 'left' | 'right';
+import React from "react";
+import { View, StyleProp, ViewStyle } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 
 interface StaggeredItemProps {
-    children: React.ReactNode;
-    index: number;
-    delay?: number;
-    duration?: number;
-    direction?: AnimationDirection;
-    style?: StyleProp<ViewStyle>;
+  children: React.ReactNode;
+  index: number;
+  delay?: number;
+  duration?: number;
+  style?: StyleProp<ViewStyle>;
+  animated?: boolean;
 }
 
 interface StaggeredListProps {
-    children: React.ReactNode[];
-    baseDelay?: number;
-    staggerDelay?: number;
-    duration?: number;
-    direction?: AnimationDirection;
-    containerStyle?: StyleProp<ViewStyle>;
-    itemStyle?: StyleProp<ViewStyle>;
+  children: React.ReactNode[];
+  baseDelay?: number;
+  staggerDelay?: number;
+  duration?: number;
+  containerStyle?: StyleProp<ViewStyle>;
+  itemStyle?: StyleProp<ViewStyle>;
+  animated?: boolean;
+  maxAnimatedItems?: number; // Limit animations for performance
 }
-
-const getEnteringAnimation = (
-    direction: AnimationDirection,
-    delay: number,
-    duration: number
-) => {
-    const config = {
-        delay,
-        duration,
-        damping: 15,
-        stiffness: 100,
-    };
-
-    switch (direction) {
-        case 'up':
-            return FadeInUp.delay(delay).duration(duration).springify();
-        case 'down':
-            return FadeInDown.delay(delay).duration(duration).springify();
-        case 'left':
-            return FadeInLeft.delay(delay).duration(duration).springify();
-        case 'right':
-            return FadeInRight.delay(delay).duration(duration).springify();
-        default:
-            return FadeInDown.delay(delay).duration(duration).springify();
-    }
-};
 
 /**
  * Individual staggered item
  */
 export const StaggeredItem: React.FC<StaggeredItemProps> = ({
-    children,
-    index,
-    delay = 50,
-    duration = 400,
-    direction = 'up',
-    style,
+  children,
+  index,
+  delay = 30,
+  duration = 250,
+  style,
+  animated = true,
 }) => {
-    const itemDelay = index * delay;
+  if (!animated) {
+    return <View style={style}>{children}</View>;
+  }
 
-    return (
-        <Animated.View
-            entering={getEnteringAnimation(direction, itemDelay, duration)}
-            layout={Layout.springify()}
-            style={style}
-        >
-            {children}
-        </Animated.View>
-    );
+  return (
+    <Animated.View
+      entering={FadeIn.delay(index * delay).duration(duration)}
+      style={style}
+    >
+      {children}
+    </Animated.View>
+  );
 };
 
 /**
- * Staggered list container - automatically staggers all children
+ * Staggered list container
  */
 export const StaggeredList: React.FC<StaggeredListProps> = ({
-    children,
-    baseDelay = 0,
-    staggerDelay = 50,
-    duration = 400,
-    direction = 'up',
-    containerStyle,
-    itemStyle,
+  children,
+  baseDelay = 0,
+  staggerDelay = 30,
+  duration = 250,
+  containerStyle,
+  itemStyle,
+  animated = true,
+  maxAnimatedItems = 10,
 }) => {
-    return (
-        <View style={containerStyle}>
-            {React.Children.map(children, (child, index) => (
-                <Animated.View
-                    key={index}
-                    entering={getEnteringAnimation(
-                        direction,
-                        baseDelay + index * staggerDelay,
-                        duration
-                    )}
-                    layout={Layout.springify()}
-                    style={itemStyle}
-                >
-                    {child}
-                </Animated.View>
-            ))}
-        </View>
-    );
+  return (
+    <View style={containerStyle}>
+      {React.Children.map(children, (child, index) => {
+        // Only animate first N items for performance
+        const shouldAnimate = animated && index < maxAnimatedItems;
+        const itemDelay = shouldAnimate ? baseDelay + index * staggerDelay : 0;
+
+        if (!shouldAnimate) {
+          return <View style={itemStyle}>{child}</View>;
+        }
+
+        return (
+          <Animated.View
+            key={index}
+            entering={FadeIn.delay(itemDelay).duration(duration)}
+            style={itemStyle}
+          >
+            {child}
+          </Animated.View>
+        );
+      })}
+    </View>
+  );
 };
 
 /**
- * Hook for manual staggered animation control
+ * Hook for staggered delay calculation
  */
-export const useStaggeredDelay = (index: number, baseDelay = 0, staggerDelay = 50) => {
-    return baseDelay + index * staggerDelay;
+export const useStaggeredDelay = (
+  index: number,
+  baseDelay = 0,
+  staggerDelay = 30,
+  maxIndex = 10,
+) => {
+  if (index >= maxIndex) return 0;
+  return baseDelay + index * staggerDelay;
 };
 
 export default StaggeredList;

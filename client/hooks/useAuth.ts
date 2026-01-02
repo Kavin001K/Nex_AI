@@ -21,8 +21,14 @@ interface AuthState {
 }
 
 interface AuthActions {
-  signIn: (email: string, password: string) => Promise<{ error: AuthError | null }>;
-  signUp: (email: string, password: string) => Promise<{ error: AuthError | null }>;
+  signIn: (
+    email: string,
+    password: string,
+  ) => Promise<{ error: AuthError | null }>;
+  signUp: (
+    email: string,
+    password: string,
+  ) => Promise<{ error: AuthError | null }>;
   signInWithOAuth: (provider: Provider) => Promise<{ error: AuthError | null }>;
   signOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<{ error: AuthError | null }>;
@@ -40,7 +46,9 @@ export function useAuth(): AuthState & AuthActions {
     // Get initial session and check if new signup
     const init = async () => {
       try {
-        const { data: { session } } = await supabase.auth.getSession();
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
         setSession(session);
         setUser(session?.user ?? null);
 
@@ -128,7 +136,8 @@ export function useAuth(): AuthState & AuthActions {
 
       if (Platform.OS === "web") {
         // For web, use the current origin
-        redirectUrl = typeof window !== "undefined" ? window.location.origin : "";
+        redirectUrl =
+          typeof window !== "undefined" ? window.location.origin : "";
       } else {
         // For native platforms, use the app's URL scheme
         redirectUrl = Linking.createURL("/");
@@ -164,7 +173,7 @@ export function useAuth(): AuthState & AuthActions {
             {
               showInRecents: true,
               preferEphemeralSession: false,
-            }
+            },
           );
 
           if (result.type === "success" && result.url) {
@@ -178,7 +187,9 @@ export function useAuth(): AuthState & AuthActions {
 
               // If not in query params, check hash fragment
               if (!accessToken && resultUrl.hash) {
-                const hashParams = new URLSearchParams(resultUrl.hash.substring(1));
+                const hashParams = new URLSearchParams(
+                  resultUrl.hash.substring(1),
+                );
                 accessToken = hashParams.get("access_token");
                 refreshToken = hashParams.get("refresh_token");
               }

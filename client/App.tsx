@@ -1,9 +1,15 @@
 import React, { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
-import { NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
+import {
+  NavigationContainer,
+  useNavigationContainerRef,
+} from "@react-navigation/native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
-import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
 
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -26,7 +32,7 @@ function AppContent() {
         await pushNotificationService.initialize(navigationRef);
       } catch (error) {
         // Fail silently - notifications are non-critical
-        console.warn('Push notification initialization failed:', error);
+        console.warn("Push notification initialization failed:", error);
       }
     };
     initNotifications();
@@ -35,7 +41,7 @@ function AppContent() {
   return (
     <>
       {/* Global Offline Banner - appears at top */}
-      <View style={{ paddingTop: insets.top, backgroundColor: '#050505' }}>
+      <View style={{ paddingTop: insets.top, backgroundColor: "#050505" }}>
         <OfflineBanner />
       </View>
 
@@ -70,6 +76,6 @@ export default function App() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: '#050505',
+    backgroundColor: "#050505",
   },
 });

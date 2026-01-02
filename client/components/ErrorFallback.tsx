@@ -13,7 +13,13 @@ import { LinearGradient } from "expo-linear-gradient";
 import { ThemedView } from "@/components/ThemedView";
 import { ThemedText } from "@/components/ThemedText";
 import { useTheme } from "@/hooks/useTheme";
-import { Spacing, BorderRadius, Fonts, Gradients, Colors } from "@/constants/theme";
+import {
+  Spacing,
+  BorderRadius,
+  Fonts,
+  Gradients,
+  Colors,
+} from "@/constants/theme";
 
 export type ErrorFallbackProps = {
   error: Error;
@@ -49,7 +55,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
           style={({ pressed }) => [
             styles.topButton,
             {
-              backgroundColor: theme.backgroundDefault,
+              backgroundColor: theme.surface,
               opacity: pressed ? 0.8 : 1,
             },
           ]}
@@ -64,7 +70,8 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
         </ThemedText>
 
         <ThemedText type="body" style={styles.message}>
-          NEX AI Builder encountered an unexpected anomaly. Reinitialize the system to continue your session.
+          NEX AI Builder encountered an unexpected anomaly. Reinitialize the
+          system to continue your session.
         </ThemedText>
 
         <Pressable
@@ -125,7 +132,7 @@ export function ErrorFallback({ error, resetError }: ErrorFallbackProps) {
                 <View
                   style={[
                     styles.errorContainer,
-                    { backgroundColor: theme.backgroundDefault },
+                    { backgroundColor: theme.surface },
                   ]}
                 >
                   <Text

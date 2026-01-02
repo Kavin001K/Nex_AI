@@ -236,7 +236,9 @@ function setupErrorHandler(app: express.Application) {
     if (err.code === "EADDRINUSE") {
       log(`⚠️ Port ${port} is already in use. Try a different port.`);
     } else if (err.code === "ENOTSUP") {
-      log(`⚠️ Socket operation not supported. Trying alternative configuration...`);
+      log(
+        `⚠️ Socket operation not supported. Trying alternative configuration...`,
+      );
     } else {
       log(`Server error: ${err.message}`);
     }
@@ -245,6 +247,8 @@ function setupErrorHandler(app: express.Application) {
 
   server.listen(port, host, () => {
     log(`✅ Express server running at http://${host}:${port}`);
-    log(`📱 Supabase: ${supabaseConfigStatus.isConfigured ? "✓ Configured" : "✗ Not configured"}`);
+    log(
+      `📱 Supabase: ${supabaseConfigStatus.isConfigured ? "✓ Configured" : "✗ Not configured"}`,
+    );
   });
 })();

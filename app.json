@@ -16,10 +16,7 @@
         "NFCReaderUsageDescription": "NEX uses NFC to quickly share and receive contact information with nearby professionals."
       },
       "entitlements": {
-        "com.apple.developer.nfc.readersession.formats": [
-          "NDEF",
-          "TAG"
-        ]
+        "com.apple.developer.nfc.readersession.formats": ["NDEF", "TAG"]
       }
     },
     "android": {

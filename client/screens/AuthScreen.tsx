@@ -130,12 +130,12 @@ export default function AuthScreen() {
     orb1Position.value = withRepeat(
       withTiming(1, { duration: 8000 }),
       -1,
-      true
+      true,
     );
     orb2Position.value = withRepeat(
       withTiming(1, { duration: 10000 }),
       -1,
-      true
+      true,
     );
   }, []);
 
@@ -167,13 +167,13 @@ export default function AuthScreen() {
       orb1Position.value,
       [0, 1],
       [-50, 50],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     const translateY = interpolate(
       orb1Position.value,
       [0, 1],
       [0, 100],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     return {
       transform: [{ translateX }, { translateY }],
@@ -185,13 +185,13 @@ export default function AuthScreen() {
       orb2Position.value,
       [0, 1],
       [30, -70],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     const translateY = interpolate(
       orb2Position.value,
       [0, 1],
       [50, -50],
-      Extrapolation.CLAMP
+      Extrapolation.CLAMP,
     );
     return {
       transform: [{ translateX }, { translateY }],
@@ -209,19 +209,25 @@ export default function AuthScreen() {
       withTiming(10, { duration: 50 }),
       withTiming(-10, { duration: 50 }),
       withTiming(10, { duration: 50 }),
-      withTiming(0, { duration: 50 })
+      withTiming(0, { duration: 50 }),
     );
   };
 
-  const triggerHaptic = async (type: "success" | "error" | "light" | "heavy") => {
+  const triggerHaptic = async (
+    type: "success" | "error" | "light" | "heavy",
+  ) => {
     if (Platform.OS === "web") return;
     try {
       switch (type) {
         case "success":
-          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          await Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success,
+          );
           break;
         case "error":
-          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+          await Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Error,
+          );
           break;
         case "light":
           await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -230,7 +236,7 @@ export default function AuthScreen() {
           await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
           break;
       }
-    } catch (e) { }
+    } catch (e) {}
   };
 
   const handleSubmit = async () => {
@@ -281,7 +287,7 @@ export default function AuthScreen() {
     buttonOpacity.value = withRepeat(
       withTiming(0.8, { duration: 500 }),
       -1,
-      true
+      true,
     );
 
     try {
@@ -308,7 +314,9 @@ export default function AuthScreen() {
       } else {
         triggerHaptic("success");
         if (authMode === "signup") {
-          setSuccessMessage("Account created! Please check your email to verify.");
+          setSuccessMessage(
+            "Account created! Please check your email to verify.",
+          );
         }
       }
     } catch (e: any) {
@@ -452,12 +460,19 @@ export default function AuthScreen() {
                   style={[
                     styles.inputWrapper,
                     emailFocused && styles.inputWrapperFocused,
-                    error && !validateEmail(email) && email.length > 0 && styles.inputWrapperError,
+                    error &&
+                      !validateEmail(email) &&
+                      email.length > 0 &&
+                      styles.inputWrapperError,
                   ]}
                 >
                   <Mail
                     size={20}
-                    color={emailFocused ? Colors.dark.accent : Colors.dark.textPlaceholder}
+                    color={
+                      emailFocused
+                        ? Colors.dark.accent
+                        : Colors.dark.textPlaceholder
+                    }
                     style={styles.inputIcon}
                   />
                   <TextInput
@@ -493,12 +508,19 @@ export default function AuthScreen() {
                     style={[
                       styles.inputWrapper,
                       passwordFocused && styles.inputWrapperFocused,
-                      error && password.length > 0 && password.length < 6 && styles.inputWrapperError,
+                      error &&
+                        password.length > 0 &&
+                        password.length < 6 &&
+                        styles.inputWrapperError,
                     ]}
                   >
                     <Lock
                       size={20}
-                      color={passwordFocused ? Colors.dark.accent : Colors.dark.textPlaceholder}
+                      color={
+                        passwordFocused
+                          ? Colors.dark.accent
+                          : Colors.dark.textPlaceholder
+                      }
                       style={styles.inputIcon}
                     />
                     <TextInput
@@ -520,7 +542,10 @@ export default function AuthScreen() {
                         }
                       }}
                     />
-                    <Pressable onPress={togglePasswordVisibility} style={styles.eyeButton}>
+                    <Pressable
+                      onPress={togglePasswordVisibility}
+                      style={styles.eyeButton}
+                    >
                       {showPassword ? (
                         <EyeOff size={20} color={Colors.dark.textPlaceholder} />
                       ) : (
@@ -541,12 +566,19 @@ export default function AuthScreen() {
                     style={[
                       styles.inputWrapper,
                       confirmPasswordFocused && styles.inputWrapperFocused,
-                      error && confirmPassword !== password && confirmPassword.length > 0 && styles.inputWrapperError,
+                      error &&
+                        confirmPassword !== password &&
+                        confirmPassword.length > 0 &&
+                        styles.inputWrapperError,
                     ]}
                   >
                     <Lock
                       size={20}
-                      color={confirmPasswordFocused ? Colors.dark.accent : Colors.dark.textPlaceholder}
+                      color={
+                        confirmPasswordFocused
+                          ? Colors.dark.accent
+                          : Colors.dark.textPlaceholder
+                      }
                       style={styles.inputIcon}
                     />
                     <TextInput
@@ -650,7 +682,10 @@ export default function AuthScreen() {
                       ]}
                     >
                       {oauthLoading === "google" ? (
-                        <ActivityIndicator size="small" color={Colors.dark.text} />
+                        <ActivityIndicator
+                          size="small"
+                          color={Colors.dark.text}
+                        />
                       ) : (
                         <GoogleIcon />
                       )}
@@ -667,7 +702,10 @@ export default function AuthScreen() {
                       ]}
                     >
                       {oauthLoading === "apple" ? (
-                        <ActivityIndicator size="small" color={Colors.dark.text} />
+                        <ActivityIndicator
+                          size="small"
+                          color={Colors.dark.text}
+                        />
                       ) : (
                         <AppleIcon />
                       )}
@@ -684,7 +722,10 @@ export default function AuthScreen() {
                       ]}
                     >
                       {oauthLoading === "github" ? (
-                        <ActivityIndicator size="small" color={Colors.dark.text} />
+                        <ActivityIndicator
+                          size="small"
+                          color={Colors.dark.text}
+                        />
                       ) : (
                         <GitHubIcon />
                       )}
@@ -695,7 +736,9 @@ export default function AuthScreen() {
 
               {/* Toggle Auth Mode */}
               <Pressable
-                onPress={() => switchAuthMode(authMode === "login" ? "signup" : "login")}
+                onPress={() =>
+                  switchAuthMode(authMode === "login" ? "signup" : "login")
+                }
                 style={styles.toggleButton}
               >
                 <ThemedText type="small" style={styles.toggleText}>
@@ -713,7 +756,10 @@ export default function AuthScreen() {
 
         {/* Terms & Privacy - Only for signup */}
         {authMode === "signup" && (
-          <Animated.View entering={FadeIn.delay(300)} style={styles.termsContainer}>
+          <Animated.View
+            entering={FadeIn.delay(300)}
+            style={styles.termsContainer}
+          >
             <ThemedText type="small" style={styles.termsText}>
               By signing up, you agree to our{" "}
               <ThemedText type="small" style={styles.termsLink}>

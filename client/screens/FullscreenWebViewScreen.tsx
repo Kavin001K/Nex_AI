@@ -9,7 +9,10 @@ import { X } from "lucide-react-native";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
 import { Colors, Spacing, Shadows } from "@/constants/theme";
 
-type FullscreenWebViewRouteProp = RouteProp<RootStackParamList, "FullscreenWebView">;
+type FullscreenWebViewRouteProp = RouteProp<
+  RootStackParamList,
+  "FullscreenWebView"
+>;
 
 export default function FullscreenWebViewScreen() {
   const insets = useSafeAreaInsets();
@@ -21,7 +24,7 @@ export default function FullscreenWebViewScreen() {
     if (Platform.OS !== "web") {
       try {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      } catch (e) { }
+      } catch (e) {}
     }
     navigation.goBack();
   };

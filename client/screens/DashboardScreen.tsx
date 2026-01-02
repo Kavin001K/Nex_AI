@@ -70,7 +70,9 @@ export default function DashboardScreen() {
   const [showFlash, setShowFlash] = useState(false);
 
   const inputRef = useRef<TextInput>(null);
-  const loadingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const loadingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
+    null,
+  );
 
   const buttonScale = useSharedValue(1);
   const buttonOpacity = useSharedValue(1);
@@ -103,7 +105,7 @@ export default function DashboardScreen() {
           if (newData.website_html) {
             handleHtmlReceived(newData.website_html);
           }
-        }
+        },
       )
       .subscribe();
 
@@ -132,7 +134,7 @@ export default function DashboardScreen() {
     setShowFlash(true);
     flashOpacity.value = withSequence(
       withTiming(1, { duration: 50 }),
-      withTiming(0, { duration: 150 })
+      withTiming(0, { duration: 150 }),
     );
 
     setTimeout(() => {
@@ -143,15 +145,21 @@ export default function DashboardScreen() {
     }, 100);
   }, []);
 
-  const triggerHaptic = async (type: "success" | "error" | "light" | "heavy") => {
+  const triggerHaptic = async (
+    type: "success" | "error" | "light" | "heavy",
+  ) => {
     if (Platform.OS === "web") return;
     try {
       switch (type) {
         case "success":
-          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          await Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Success,
+          );
           break;
         case "error":
-          await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+          await Haptics.notificationAsync(
+            Haptics.NotificationFeedbackType.Error,
+          );
           break;
         case "light":
           await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -160,7 +168,7 @@ export default function DashboardScreen() {
           await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
           break;
       }
-    } catch (e) { }
+    } catch (e) {}
   };
 
   const handleGenerate = async () => {
@@ -172,7 +180,7 @@ export default function DashboardScreen() {
     buttonOpacity.value = withRepeat(
       withTiming(0.8, { duration: 500 }),
       -1,
-      true
+      true,
     );
 
     loadingIntervalRef.current = setInterval(() => {
@@ -227,7 +235,7 @@ export default function DashboardScreen() {
             signOut();
           },
         },
-      ]
+      ],
     );
   };
 
@@ -270,7 +278,11 @@ export default function DashboardScreen() {
           <View
             style={[
               styles.statusDot,
-              { backgroundColor: isOnline ? Colors.dark.success : Colors.dark.error },
+              {
+                backgroundColor: isOnline
+                  ? Colors.dark.success
+                  : Colors.dark.error,
+              },
             ]}
           />
           <ThemedText type="small" style={styles.statusText}>
@@ -356,7 +368,10 @@ export default function DashboardScreen() {
                 cacheEnabled={false}
               />
               <Pressable
-                style={[styles.fullscreenButton, { bottom: insets.bottom + Spacing.lg }]}
+                style={[
+                  styles.fullscreenButton,
+                  { bottom: insets.bottom + Spacing.lg },
+                ]}
                 onPress={handleFullscreen}
               >
                 <Maximize2 size={20} color={Colors.dark.text} />
@@ -366,14 +381,30 @@ export default function DashboardScreen() {
             <View style={styles.emptyViewport}>
               <View style={styles.gridPattern}>
                 {[...Array(12)].map((_, i) => (
-                  <View key={`h-${i}`} style={[styles.gridLine, styles.gridLineHorizontal, { top: `${(i + 1) * 8}%` }]} />
+                  <View
+                    key={`h-${i}`}
+                    style={[
+                      styles.gridLine,
+                      styles.gridLineHorizontal,
+                      { top: `${(i + 1) * 8}%` },
+                    ]}
+                  />
                 ))}
                 {[...Array(8)].map((_, i) => (
-                  <View key={`v-${i}`} style={[styles.gridLine, styles.gridLineVertical, { left: `${(i + 1) * 12.5}%` }]} />
+                  <View
+                    key={`v-${i}`}
+                    style={[
+                      styles.gridLine,
+                      styles.gridLineVertical,
+                      { left: `${(i + 1) * 12.5}%` },
+                    ]}
+                  />
                 ))}
               </View>
               <ThemedText type="small" style={styles.emptyText}>
-                {isGenerating ? LOADING_MESSAGES[loadingMessageIndex] : "Waiting for input coordinates..."}
+                {isGenerating
+                  ? LOADING_MESSAGES[loadingMessageIndex]
+                  : "Waiting for input coordinates..."}
               </ThemedText>
             </View>
           )}
