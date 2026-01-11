@@ -6,12 +6,12 @@ import {
   ScrollView,
   Dimensions,
   Platform,
-  Image,
   TextInput,
   Alert,
   ActivityIndicator,
   Switch,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
@@ -143,7 +143,7 @@ export default function EditProfileScreen({
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
@@ -525,7 +525,8 @@ export default function EditProfileScreen({
               <Image
                 source={{ uri: getDisplayBannerUrl()! }}
                 style={styles.bannerImage}
-                resizeMode="cover"
+                contentFit="cover"
+                transition={500}
               />
             ) : (
               <View style={styles.bannerPlaceholder}>
@@ -564,7 +565,8 @@ export default function EditProfileScreen({
                   key={getDisplayAvatarUrl()}
                   source={{ uri: getDisplayAvatarUrl()! }}
                   style={styles.avatarImage}
-                  resizeMode="cover"
+                  contentFit="cover"
+                  transition={500}
                   onError={() => {
                     console.log("EditProfile avatar failed to load");
                     setAvatarError(true);

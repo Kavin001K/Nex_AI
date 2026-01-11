@@ -8,8 +8,9 @@ import {
   Platform,
   Switch,
   Alert,
-  Image,
+  Alert,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import * as Haptics from "expo-haptics";
@@ -215,7 +216,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     if (Platform.OS === "web" || !settings.haptic_feedback) return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const updateSetting = async (
@@ -317,14 +318,15 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               style={styles.profileCardContent}
             >
               {profile?.avatar_url &&
-              profile.avatar_url.trim() !== "" &&
-              profile.avatar_url.startsWith("http") &&
-              !avatarError ? (
+                profile.avatar_url.trim() !== "" &&
+                profile.avatar_url.startsWith("http") &&
+                !avatarError ? (
                 <Image
                   key={profile.avatar_url}
                   source={{ uri: profile.avatar_url }}
                   style={styles.profileAvatar}
-                  resizeMode="cover"
+                  contentFit="cover"
+                  transition={500}
                   onError={() => {
                     console.log(
                       "Settings avatar failed to load, showing placeholder",
@@ -695,64 +697,66 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
         </Animated.View>
 
         {/* Developer Tools */}
-        <Animated.View entering={FadeInDown.delay(550)} style={styles.section}>
-          <ThemedText style={styles.sectionTitle}>Developer Tools</ThemedText>
-          <View style={styles.sectionContent}>
-            {renderSettingItem(
-              <Database size={20} color="#06b6d4" />,
-              "Add Sample Connections",
-              "Add demo users for testing",
-              undefined,
-              async () => {
-                if (!user) return;
-                triggerHaptic();
-                const result = await addSampleConnections(user.id);
-                if (result.success) {
+        {__DEV__ && (
+          <Animated.View entering={FadeInDown.delay(550)} style={styles.section}>
+            <ThemedText style={styles.sectionTitle}>Developer Tools</ThemedText>
+            <View style={styles.sectionContent}>
+              {renderSettingItem(
+                <Database size={20} color="#06b6d4" />,
+                "Add Sample Connections",
+                "Add demo users for testing",
+                undefined,
+                async () => {
+                  if (!user) return;
+                  triggerHaptic();
+                  const result = await addSampleConnections(user.id);
+                  if (result.success) {
+                    Alert.alert(
+                      "Success",
+                      `Added ${result.count} sample connections for testing!`,
+                    );
+                  } else {
+                    Alert.alert(
+                      "Error",
+                      result.error || "Failed to add connections",
+                    );
+                  }
+                },
+              )}
+              {renderSettingItem(
+                <RotateCcw size={20} color="#f59e0b" />,
+                "Reset App State",
+                "Clear onboarding & tour flags (for testing)",
+                undefined,
+                async () => {
+                  triggerHaptic();
                   Alert.alert(
-                    "Success",
-                    `Added ${result.count} sample connections for testing!`,
-                  );
-                } else {
-                  Alert.alert(
-                    "Error",
-                    result.error || "Failed to add connections",
-                  );
-                }
-              },
-            )}
-            {renderSettingItem(
-              <RotateCcw size={20} color="#f59e0b" />,
-              "Reset App State",
-              "Clear onboarding & tour flags (for testing)",
-              undefined,
-              async () => {
-                triggerHaptic();
-                Alert.alert(
-                  "Reset App State",
-                  "This will clear all onboarding flags. You'll need to sign out and sign back in to see the full flow again.",
-                  [
-                    { text: "Cancel", style: "cancel" },
-                    {
-                      text: "Reset",
-                      style: "destructive",
-                      onPress: async () => {
-                        await AsyncStorage.multiRemove([
-                          "@nex_onboarding_complete",
-                          "@nex_app_tour_complete",
-                          "@nex_just_signed_up",
-                        ]);
-                        Alert.alert(
-                          "Success",
-                          "App state has been reset. Sign out and sign back in to test the flow.",
-                        );
+                    "Reset App State",
+                    "This will clear all onboarding flags. You'll need to sign out and sign back in to see the full flow again.",
+                    [
+                      { text: "Cancel", style: "cancel" },
+                      {
+                        text: "Reset",
+                        style: "destructive",
+                        onPress: async () => {
+                          await AsyncStorage.multiRemove([
+                            "@nex_onboarding_complete",
+                            "@nex_app_tour_complete",
+                            "@nex_just_signed_up",
+                          ]);
+                          Alert.alert(
+                            "Success",
+                            "App state has been reset. Sign out and sign back in to test the flow.",
+                          );
+                        },
                       },
-                    },
-                  ],
-                );
-              },
-            )}
-          </View>
-        </Animated.View>
+                    ],
+                  );
+                },
+              )}
+            </View>
+          </Animated.View>
+        )}
 
         {/* Sign Out */}
         <Animated.View entering={FadeInDown.delay(600)} style={styles.section}>
