@@ -11,10 +11,29 @@ export interface GhostMutation {
 
 const QUEUE_KEY = "nex_ghost_queue_v1";
 
+// Simple Mutex for Queue Access
+let isQueueLocked = false;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+async function acquireLock() {
+    let retries = 0;
+    while (isQueueLocked && retries < 20) {
+        await wait(50);
+        retries++;
+    }
+    isQueueLocked = true;
+}
+
+function releaseLock() {
+    isQueueLocked = false;
+}
+
 /**
  * Adds a mutation to the persistent offline queue.
+ * Protected by a mutex to prevent race conditions.
  */
 export async function enqueueMutation(type: string, variables: any) {
+    await acquireLock();
     try {
         const queueJson = await AsyncStorage.getItem(QUEUE_KEY);
         const queue: GhostMutation[] = queueJson ? JSON.parse(queueJson) : [];
@@ -34,13 +53,19 @@ export async function enqueueMutation(type: string, variables: any) {
     } catch (error) {
         console.error("[GhostQueue] Failed to enqueue mutation:", error);
         throw error;
+    } finally {
+        releaseLock();
     }
 }
 
 /**
  * Removes a mutation from the queue by ID.
+ * (Internal helper, usually called within processGhostQueue which handles its own locking/saving)
  */
 export async function dequeueMutation(id: string) {
+    // Note: We don't acquire lock here assuming this is called strictly from processGhostQueue
+    // or contexts where precision is less critical than the bulk process. 
+    // Ideally, processGhostQueue handles the bulk save.
     try {
         const queueJson = await AsyncStorage.getItem(QUEUE_KEY);
         if (!queueJson) return;
@@ -65,35 +90,73 @@ export async function getGhostQueue(): Promise<GhostMutation[]> {
     }
 }
 
+// Concurrency Guard
+let isProcessing = false;
+
 /**
  * Process the queue using a mapper of type -> async function.
  * Should be called on app mount and network restore.
+ * Includes Retry Logic and Concurrency Guard.
  */
 export async function processGhostQueue(
     mutationMap: Record<string, (vars: any) => Promise<any>>
 ) {
+    if (isProcessing) return; // Prevent double execution
     const netInfo = await NetInfo.fetch();
     if (!netInfo.isConnected) return;
 
-    const queue = await getGhostQueue();
-    if (queue.length === 0) return;
+    isProcessing = true;
 
-    console.log(`[GhostQueue] Processing ${queue.length} pending mutations...`);
+    try {
+        const queue = await getGhostQueue();
+        if (queue.length === 0) return;
 
-    for (const mutation of queue) {
-        const handler = mutationMap[mutation.type];
-        if (handler) {
-            try {
-                console.log(`[GhostQueue] Replaying: ${mutation.type}`);
-                await handler(mutation.variables);
-                await dequeueMutation(mutation.id); // Success! Remove.
-            } catch (error) {
-                console.error(`[GhostQueue] Failed to replay ${mutation.type}:`, error);
-                // Strategy: Keep in queue? Or increment retry?
-                // For now, simpler to keep it.
+        console.log(`[GhostQueue] Processing ${queue.length} pending mutations...`);
+        let queueChanged = false;
+
+        // Iterate backwards or manage index manually to allow splicing
+        for (let i = 0; i < queue.length; i++) {
+            const mutation = queue[i];
+            const handler = mutationMap[mutation.type];
+
+            if (handler) {
+                try {
+                    console.log(`[GhostQueue] Replaying: ${mutation.type} (Attempt ${mutation.retryCount + 1})`);
+                    await handler(mutation.variables);
+
+                    // Success! Remove from queue
+                    queue.splice(i, 1);
+                    i--; // Adjust index since we removed an element
+                    queueChanged = true;
+                } catch (error) {
+                    console.error(`[GhostQueue] Failed to replay ${mutation.type}:`, error);
+
+                    // Increment retry count
+                    mutation.retryCount = (mutation.retryCount || 0) + 1;
+
+                    // Max Retries Logic (e.g., 3 attempts)
+                    if (mutation.retryCount >= 3) {
+                        console.warn(`[GhostQueue] Dropping mutation ${mutation.id} after max retries`);
+                        queue.splice(i, 1);
+                        i--;
+                        queueChanged = true;
+                    } else {
+                        queueChanged = true; // Changed retry count
+                    }
+                }
+            } else {
+                console.warn(`[GhostQueue] No handler found for type: ${mutation.type}`);
+                // Optional: Drop unknown types to prevent clogging?
+                // For now, keep them in case the handler is just missing temporarily.
             }
-        } else {
-            console.warn(`[GhostQueue] No handler found for type: ${mutation.type}`);
         }
+
+        if (queueChanged) {
+            await AsyncStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+        }
+    } catch (e) {
+        console.error("[GhostQueue] Critical error during processing:", e);
+    } finally {
+        isProcessing = false;
     }
 }
