@@ -1,4 +1,4 @@
--- NEX Networking App - Add Card Theme Column
+-- Nex AI - Add Card Theme Column
 -- Run this after the main schema is set up
 
 -- Add card_theme column to profiles if it doesn't exist

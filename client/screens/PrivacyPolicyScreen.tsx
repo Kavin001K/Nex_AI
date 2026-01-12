@@ -89,7 +89,7 @@ After account deletion:
   },
   {
     title: "7. Children's Privacy",
-    content: `NEX is not intended for users under 18 years of age. We do not knowingly collect information from children. If we learn we have collected personal information from a child, we will delete it promptly.`,
+    content: `Nex AI is not intended for users under 18 years of age. We do not knowingly collect information from children. If we learn we have collected personal information from a child, we will delete it promptly.`,
   },
   {
     title: "8. International Transfers",
@@ -103,10 +103,10 @@ After account deletion:
     title: "10. Contact Us",
     content: `If you have questions about this Privacy Policy or our practices, please contact us at:
 
-Email: privacy@nexnetworking.app
+Email: privacy@nexai.app
 Address: 123 Innovation Street, Tech City, TC 12345
 
-For data protection inquiries in the EU, contact our Data Protection Officer at dpo@nexnetworking.app`,
+For data protection inquiries in the EU, contact our Data Protection Officer at dpo@nexai.app`,
   },
 ];
 
@@ -162,7 +162,7 @@ export default function PrivacyPolicyScreen({
           </ThemedText>
 
           <ThemedText style={styles.introduction}>
-            This Privacy Policy describes how NEX Networking ("we", "our", or
+            This Privacy Policy describes how Nex AI ("we", "our", or
             "us") collects, uses, and shares information about you when you use
             our mobile application and services.
           </ThemedText>
@@ -185,7 +185,7 @@ export default function PrivacyPolicyScreen({
         {/* Footer */}
         <Animated.View entering={FadeInDown.delay(800)} style={styles.footer}>
           <ThemedText style={styles.footerText}>
-            By using NEX, you agree to this Privacy Policy.
+            By using Nex AI, you agree to this Privacy Policy.
           </ThemedText>
         </Animated.View>
       </ScrollView>

@@ -1,5 +1,5 @@
 -- =====================================================
--- NEX NETWORKING APP - COMPLETE DATABASE SCHEMA
+-- NEX AI APP - COMPLETE DATABASE SCHEMA
 -- =====================================================
 -- Version: 1.0.0
 -- Created: 2024-12-12
@@ -741,7 +741,7 @@ BEGIN
     
     -- Welcome notification
     INSERT INTO public.notifications (user_id, title, message, type)
-    VALUES (NEW.id, 'Welcome to NEX! 🎉', 'Complete your profile to start networking.', 'system');
+    VALUES (NEW.id, 'Welcome to Nex AI! 🎉', 'Complete your profile to start networking.', 'system');
     
     RETURN NEW;
 EXCEPTION WHEN OTHERS THEN

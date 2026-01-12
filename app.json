@@ -64,10 +64,7 @@
     "extra": {
       "supabaseUrl": "https://inzpachglqnwqcwlemeg.supabase.co",
       "supabaseAnonKey": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImluenBhY2hnbHFud3Fjd2xlbWVnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU1NTA4MjgsImV4cCI6MjA4MTEyNjgyOH0.YXImtGXSIkVLiw_sIe8KB1JOCZ_3_YuUwZxz7wlwfBY",
-      "stripePublishableKey": "sb_publishable_F0tk8u1p_17Vc5Q3u8JGZQ_eU0nXLS6",
-      "eas": {
-        "projectId": "5b8bb7b6-6931-491a-9a5e-98ee5872de93"
-      }
+      "stripePublishableKey": "sb_publishable_F0tk8u1p_17Vc5Q3u8JGZQ_eU0nXLS6"
     },
     "owner": "ace-groups"
   }

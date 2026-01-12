@@ -164,7 +164,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const flipCard = () => {
@@ -219,7 +219,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
   const handleShare = async () => {
     triggerHaptic();
     try {
-      const profileLink = `https://nex.app/profile/${user?.id}`;
+      const profileLink = `https://nexai.app/profile/${user?.id}`;
 
       // Create a rich share message with card info
       const shareMessage = [
@@ -233,7 +233,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
         "",
         "━━━━━━━━━━━━━━━━━━━━━",
         "",
-        "📱 Connect with me on NEX:",
+        "📱 Connect with me on Nex AI:",
         profileLink,
         "",
         "🔗 Scan the QR code in my profile to instantly connect!",
@@ -355,7 +355,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
             <ThemedText
               style={[styles.brandText, { color: selectedTheme.accent }]}
             >
-              NEX
+              Nex AI
             </ThemedText>
           </View>
         </View>
@@ -478,7 +478,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
             <ThemedText
               style={[styles.brandText, { color: selectedTheme.accent }]}
             >
-              NEX
+              Nex AI
             </ThemedText>
           </View>
         </View>
@@ -493,7 +493,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
           >
             <QRCode
               value={JSON.stringify({
-                type: "nex_connect",
+                type: "nexai_connect",
                 version: "1.0",
                 userId: user?.id || "demo",
                 name: profile?.full_name || "Unknown",
@@ -560,7 +560,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                   style={[
                     styles.themePreview,
                     selectedTheme.id === theme.id &&
-                      styles.themePreviewSelected,
+                    styles.themePreviewSelected,
                   ]}
                 >
                   <View
@@ -597,7 +597,7 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
                     styles.fontOptionText,
                     { fontSize: font.nameSize * 0.6 },
                     selectedFont.id === font.id &&
-                      styles.fontOptionTextSelected,
+                    styles.fontOptionTextSelected,
                   ]}
                 >
                   Aa

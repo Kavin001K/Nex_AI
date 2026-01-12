@@ -203,15 +203,15 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         parsed = JSON.parse(data);
       } catch {
         // Not JSON - check if it's a NEX deep link URL
-        if (data.startsWith("nex://connect/")) {
-          const userId = data.replace("nex://connect/", "");
+        if (data.startsWith("nexai://connect/")) {
+          const userId = data.replace("nexai://connect/", "");
           if (userId && userId.length > 10) {
-            parsed = { type: "nex_connect", userId };
+            parsed = { type: "nexai_connect", userId };
           }
         }
       }
 
-      if (parsed && parsed.type === "nex_connect" && parsed.userId) {
+      if (parsed && parsed.type === "nexai_connect" && parsed.userId) {
         // NEX Connect QR
         setScanResult({
           type: parsed.type,
@@ -237,7 +237,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
       } else if (parsed && parsed.userId) {
         // Generic NEX QR with userId
         setScanResult({
-          type: "nex_connect",
+          type: "nexai_connect",
           userId: parsed.userId,
           name: parsed.name || "Unknown",
         });
@@ -246,7 +246,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         // Unknown QR format
         Alert.alert(
           "Invalid QR Code",
-          "This QR code is not a NEX networking card. Make sure you're scanning a NEX user's QR code.",
+          "This QR code is not a Nex AI networking card. Make sure you're scanning a Nex AI user's QR code.",
           [{ text: "Try Again", onPress: () => setHasScanned(false) }],
         );
       }

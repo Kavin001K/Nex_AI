@@ -37,7 +37,7 @@ const SLIDES = [
     title: "Build Your Network",
     subtitle: "Connect with professionals and expand your circle",
     description:
-      "NEX helps you create meaningful professional connections with just a scan.",
+      "Nex AI helps you create meaningful professional connections with just a scan.",
     gradient: ["#6366f1", "#8b5cf6"],
   },
   {
