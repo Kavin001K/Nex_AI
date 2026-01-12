@@ -48,7 +48,7 @@ export function LottieLoader({
   return (
     <View style={styles.container}>
       <LottieView
-        source={require("@/assets/animations/loading.json")}
+        source={require("../../assets/animations/loading.json")}
         autoPlay
         loop
         style={{ width: dim, height: dim }}

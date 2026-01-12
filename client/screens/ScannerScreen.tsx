@@ -58,7 +58,7 @@ const CORNER_THICKNESS = 4;
 // --- PARTICLE SYSTEM ---
 const NUM_PARTICLES = 25;
 
-const Particle = ({ active }: { active: boolean }) => {
+const Particle = React.memo(({ active }: { active: boolean }) => {
   // Random position within the scan box (PERCENTAGE 0-100)
   const randomX = useMemo(() => Math.random() * 100, []);
   const randomY = useMemo(() => Math.random() * 100, []);
@@ -104,7 +104,7 @@ const Particle = ({ active }: { active: boolean }) => {
       ]}
     />
   );
-};
+});
 
 interface ScannerScreenProps {
   navigation: NativeStackNavigationProp<any>;
@@ -164,7 +164,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     shadowOpacity: interpolate(cornerGlow.value, [0.8, 1], [0.3, 0.8]),
   }));
 
-  const triggerHaptic = async (
+  const triggerHaptic = useCallback(async (
     type: "success" | "error" | "light" = "light",
   ) => {
     if (Platform.OS === "web") return;
@@ -179,7 +179,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
     } catch { }
-  };
+  }, []);
 
   const handleBarCodeScanned = async ({
     type,

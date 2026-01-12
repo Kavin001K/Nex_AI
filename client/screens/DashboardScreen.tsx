@@ -4,21 +4,17 @@ import {
   View,
   Dimensions,
   Pressable,
-  Image as RNImage,
   ScrollView,
-  Platform,
   RefreshControl,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { BlurView } from "expo-blur";
 import { Image } from "expo-image";
 import Animated, {
-  FadeIn,
   FadeInDown,
   FadeInRight,
   useSharedValue,
   useAnimatedStyle,
-  withSpring,
   withRepeat,
   withTiming,
   interpolate,
@@ -32,7 +28,6 @@ import {
   Calendar,
   Plus,
   Crown,
-  ChevronRight,
   Users,
   Eye,
 } from "lucide-react-native";
@@ -42,10 +37,70 @@ import { useQuery } from "@tanstack/react-query";
 import { ThemedText } from "@/components/ThemedText";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
+import { DashboardSkeleton } from "@/components/DashboardSkeleton";
 
 const { width } = Dimensions.get("window");
 
-const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+const QuickAction = React.memo(({
+  icon: Icon,
+  label,
+  onPress,
+  color,
+  delay,
+}: {
+  icon: any;
+  label: string;
+  onPress: () => void;
+  color: string;
+  delay: number;
+}) => (
+  <Animated.View entering={FadeInDown.delay(delay).springify()}>
+    <Pressable
+      onPress={() => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.actionButton,
+        pressed && { transform: [{ scale: 0.95 }] },
+      ]}
+    >
+      <BlurView intensity={20} tint="dark" style={styles.actionBlur}>
+        <View style={[styles.actionIconContainer, { borderColor: color }]}>
+          <Icon size={24} color={color} />
+        </View>
+        <ThemedText style={styles.actionLabel}>{label}</ThemedText>
+      </BlurView>
+    </Pressable>
+  </Animated.View>
+));
+
+const ConnectionCard = React.memo(({ conn, index, onPress }: { conn: any, index: number, onPress: (id: string) => void }) => (
+  <Animated.View
+    key={conn.id}
+    entering={FadeInRight.delay(index * 100).springify()}
+  >
+    <Pressable
+      style={styles.connectionCard}
+      onPress={() => onPress(conn.id)}
+    >
+      <BlurView intensity={20} tint="dark" style={styles.connectionBlur}>
+        <Image
+          source={{ uri: conn.avatar_url || "https://github.com/shadcn.png" }}
+          style={styles.connectionAvatar}
+          contentFit="cover"
+          transition={200}
+        />
+        <ThemedText style={styles.connName} numberOfLines={1}>
+          {conn.full_name}
+        </ThemedText>
+        <ThemedText style={styles.connRole} numberOfLines={1}>
+          {conn.vibe || "Professional"}
+        </ThemedText>
+      </BlurView>
+    </Pressable>
+  </Animated.View>
+));
 
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
@@ -71,7 +126,7 @@ export default function DashboardScreen() {
   }));
 
   // Fetch Profile & Stats
-  const { data: profile, refetch: refetchProfile, isRefetching } = useQuery({
+  const { data: profile, refetch: refetchProfile, isRefetching, isLoading: isProfileLoading } = useQuery({
     queryKey: ["profile-dashboard", user?.id],
     queryFn: async () => {
       if (!user) return null;
@@ -94,7 +149,7 @@ export default function DashboardScreen() {
   });
 
   // Fetch Recent Connections
-  const { data: connections = [] } = useQuery({
+  const { data: connections = [], isLoading: isConnectionsLoading } = useQuery({
     queryKey: ["recent-connections", user?.id],
     queryFn: async () => {
       if (!user) return [];
@@ -115,44 +170,18 @@ export default function DashboardScreen() {
     enabled: !!user,
   });
 
-  const onRefresh = () => {
+  const onRefresh = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     refetchProfile();
-  };
+  }, [refetchProfile]);
 
-  const QuickAction = ({
-    icon: Icon,
-    label,
-    onPress,
-    color,
-    delay,
-  }: {
-    icon: any;
-    label: string;
-    onPress: () => void;
-    color: string;
-    delay: number;
-  }) => (
-    <Animated.View entering={FadeInDown.delay(delay).springify()}>
-      <Pressable
-        onPress={() => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          onPress();
-        }}
-        style={({ pressed }) => [
-          styles.actionButton,
-          pressed && { transform: [{ scale: 0.95 }] },
-        ]}
-      >
-        <BlurView intensity={20} tint="dark" style={styles.actionBlur}>
-          <View style={[styles.actionIconContainer, { borderColor: color }]}>
-            <Icon size={24} color={color} />
-          </View>
-          <ThemedText style={styles.actionLabel}>{label}</ThemedText>
-        </BlurView>
-      </Pressable>
-    </Animated.View>
-  );
+  const handleConnectionPress = useCallback((id: string) => {
+    navigation.navigate("ConnectionDetail", { id });
+  }, [navigation]);
+
+  if (isProfileLoading && !isRefetching) {
+    return <DashboardSkeleton />;
+  }
 
   return (
     <View style={styles.container}>
@@ -219,6 +248,7 @@ export default function DashboardScreen() {
                     source={{ uri: profile?.avatar_url || "https://github.com/shadcn.png" }}
                     style={styles.avatar}
                     contentFit="cover"
+                    transition={200}
                   />
                 </View>
                 <View style={styles.cardInfo}>
@@ -325,31 +355,17 @@ export default function DashboardScreen() {
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.connectionsScroll}
+          decelerationRate="fast"
+          snapToInterval={122} // card width (110) + gap (12)
         >
           {connections.length > 0 ? (
             connections.map((conn: any, index: number) => (
-              <Animated.View
+              <ConnectionCard
                 key={conn.id}
-                entering={FadeInRight.delay(index * 100).springify()}
-              >
-                <Pressable
-                  style={styles.connectionCard}
-                  onPress={() => navigation.navigate("ConnectionDetail", { id: conn.id })}
-                >
-                  <BlurView intensity={20} tint="dark" style={styles.connectionBlur}>
-                    <Image
-                      source={{ uri: conn.avatar_url || "https://github.com/shadcn.png" }}
-                      style={styles.connectionAvatar}
-                    />
-                    <ThemedText style={styles.connName} numberOfLines={1}>
-                      {conn.full_name}
-                    </ThemedText>
-                    <ThemedText style={styles.connRole} numberOfLines={1}>
-                      {conn.vibe || "Professional"}
-                    </ThemedText>
-                  </BlurView>
-                </Pressable>
-              </Animated.View>
+                conn={conn}
+                index={index}
+                onPress={handleConnectionPress}
+              />
             ))
           ) : (
             <View style={styles.emptyConnections}>

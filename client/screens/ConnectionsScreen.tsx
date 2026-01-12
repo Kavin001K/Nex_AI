@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
 import {
   StyleSheet,
   View,
   TextInput,
   ScrollView,
   Pressable,
-  Image,
   Dimensions,
   Platform,
 } from "react-native";
@@ -13,6 +12,7 @@ import { FlashList } from "@shopify/flash-list";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
+import { Image } from "expo-image";
 import * as Haptics from "expo-haptics";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -21,11 +21,8 @@ import {
   MessageSquare,
   UserPlus,
   ArrowLeft,
-  Filter,
   Star,
-  ArrowUpDown,
   X,
-  Check
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -35,31 +32,76 @@ import { useAuth } from "@/hooks/useAuth";
 
 const { width } = Dimensions.get("window");
 
-interface ConnectionsScreenProps {
-  navigation: NativeStackNavigationProp<any>;
-}
+const ConnectionCard = React.memo(({ item, navigation, onToggleFavorite }: { item: any, navigation: any, onToggleFavorite: (id: string, current: boolean) => void }) => (
+  <Pressable
+    style={styles.card}
+    onPress={() => navigation.navigate('ConnectionDetail', { id: item.userId })}
+    accessible={true}
+    accessibilityLabel={`View profile of ${item.name}`}
+    accessibilityRole="button"
+  >
+    <View style={styles.cardHeader}>
+      <View style={styles.avatarContainer}>
+        {item.avatar ? (
+          <Image
+            source={{ uri: item.avatar }}
+            style={styles.avatar}
+            contentFit="cover"
+            transition={200}
+          />
+        ) : (
+          <View style={[styles.avatar, styles.placeholderAvatar]}>
+            <ThemedText style={{ fontSize: 18, color: '#FFF' }}>{item.name[0]}</ThemedText>
+          </View>
+        )}
+        {item.strength > 70 && <View style={styles.onlineBadge} />}
+      </View>
+      <Pressable
+        onPress={() => onToggleFavorite(item.id, item.isFavorite)}
+        style={{ padding: 4 }}
+        accessibilityLabel={item.isFavorite ? "Remove from favorites" : "Add to favorites"}
+        accessibilityRole="button"
+      >
+        {item.isFavorite ? <Star size={16} color="#fbbf24" fill="#fbbf24" /> : <MoreVertical size={16} color="#52525b" />}
+      </Pressable>
+    </View>
 
-export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps) {
+    <View style={styles.cardInfo}>
+      <ThemedText style={styles.name} numberOfLines={1}>{item.name}</ThemedText>
+      <ThemedText style={styles.role} numberOfLines={1}>{item.role || "Member"}</ThemedText>
+      {item.company && <ThemedText style={styles.company} numberOfLines={1}>{item.company}</ThemedText>}
+    </View>
+
+    <Pressable
+      style={styles.chatBtn}
+      onPress={() => navigation.navigate('ChatRoom', { chatId: null, userId: item.userId })}
+      accessibilityLabel={`Chat with ${item.name}`}
+      accessibilityRole="button"
+    >
+      <MessageSquare size={16} color="#6366f1" />
+    </Pressable>
+  </Pressable>
+));
+
+export default function ConnectionsScreen({ navigation }: { navigation: NativeStackNavigationProp<any> }) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<'all' | 'favorites'>('all');
 
-  // --- 1. FETCH ACCEPTED CONNECTIONS ---
-  const { data: connections = [], isLoading } = useQuery({
+  // Fetch accepted connections
+  const { data: connections = [] } = useQuery({
     queryKey: ['connections', user?.id],
     queryFn: async () => {
       if (!user) return [];
       const { data, error } = await supabase
         .from('connections')
         .select(`
-                  id, relationship_strength, is_favorite, created_at, status,
-                  profile:connected_user_id (id, full_name, avatar_url, job_title, company_name)
-              `)
+          id, relationship_strength, is_favorite, created_at, status,
+          profile:connected_user_id (id, full_name, avatar_url, job_title, company_name)
+        `)
         .eq('user_id', user.id)
-        // If your DB uses status, uncomment next line. For now, assume all in table are connections unless marked otherwise.
-        // .eq('status', 'accepted') 
         .order('created_at', { ascending: false });
 
       if (error) console.error("Error fetching connections:", error);
@@ -74,24 +116,22 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
         isFavorite: item.is_favorite,
         strength: item.relationship_strength,
         status: item.status
-      })).filter((c: any) => c.status !== 'pending'); // Client-side filter if needed
+      })).filter((c: any) => c.status !== 'pending');
     },
     enabled: !!user
   });
 
-  // --- 2. FETCH PENDING REQUESTS ---
-  // Assuming requests are rows where connected_user_id = ME and status = 'pending'
+  // Fetch connection requests
   const { data: connectionRequests = [], refetch: refetchRequests } = useQuery({
     queryKey: ['connection-requests', user?.id],
     queryFn: async () => {
       if (!user) return [];
-      // Queries connections where I am the TARGET
       const { data } = await supabase
         .from('connections')
         .select(`
-                  id, created_at,
-                  profile:user_id (id, full_name, avatar_url)
-              `)
+          id, created_at,
+          profile:user_id (id, full_name, avatar_url)
+        `)
         .eq('connected_user_id', user.id)
         .eq('status', 'pending');
 
@@ -105,12 +145,11 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
     enabled: !!user
   });
 
-  // --- 3. FETCH SUGGESTIONS (Real logic) ---
+  // Fetch suggestions
   const { data: suggestions = [] } = useQuery({
     queryKey: ['suggestions', user?.id],
     queryFn: async () => {
       if (!user) return [];
-      // Simple logic: profiles excluding me and my existing connections
       const connectedIds = connections.map((c: any) => c.userId);
       const { data } = await supabase
         .from('profiles')
@@ -124,27 +163,25 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
     enabled: !!user && connections.length >= 0
   });
 
-  // --- ACTIONS ---
-  const handleRequest = async (id: string, action: 'accept' | 'ignore') => {
+  const handleRequest = useCallback(async (id: string, action: 'accept' | 'ignore') => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (action === 'accept') {
       await supabase.from('connections').update({ status: 'accepted' }).eq('id', id);
-      // Sync flip side if needed (depending on DB logic)
     } else {
       await supabase.from('connections').delete().eq('id', id);
     }
     refetchRequests();
     queryClient.invalidateQueries({ queryKey: ['connections'] });
-  };
+  }, [refetchRequests, queryClient]);
 
-  const toggleFavorite = async (connId: string, currentStatus: boolean) => {
+  const toggleFavorite = useCallback(async (connId: string, currentStatus: boolean) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     queryClient.setQueryData(['connections', user?.id], (old: any[]) =>
-      old.map(c => c.id === connId ? { ...c, isFavorite: !currentStatus } : c)
+      old?.map(c => c.id === connId ? { ...c, isFavorite: !currentStatus } : c)
     );
     await supabase.from('connections').update({ is_favorite: !currentStatus }).eq('id', connId);
     queryClient.invalidateQueries({ queryKey: ['connections'] });
-  };
+  }, [user?.id, queryClient]);
 
   const filteredConnections = useMemo(() => {
     return connections.filter((c: any) => {
@@ -153,52 +190,6 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
       return matchesSearch && matchesFilter;
     });
   }, [connections, searchQuery, activeFilter]);
-
-  const renderConnectionCard = ({ item }: { item: any }) => (
-    <Pressable
-      style={styles.card}
-      onPress={() => navigation.navigate('ConnectionDetail', { id: item.userId })}
-      accessible={true}
-      accessibilityLabel={`View profile of ${item.name}`}
-      accessibilityRole="button"
-    >
-      <View style={styles.cardHeader}>
-        <View style={styles.avatarContainer}>
-          {item.avatar ? (
-            <Image source={{ uri: item.avatar }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.placeholderAvatar]}>
-              <ThemedText style={{ fontSize: 18, color: '#FFF' }}>{item.name[0]}</ThemedText>
-            </View>
-          )}
-          {item.strength > 70 && <View style={styles.onlineBadge} />}
-        </View>
-        <Pressable
-          onPress={() => toggleFavorite(item.id, item.isFavorite)}
-          style={{ padding: 4 }}
-          accessibilityLabel={item.isFavorite ? "Remove from favorites" : "Add to favorites"}
-          accessibilityRole="button"
-        >
-          {item.isFavorite ? <Star size={16} color="#fbbf24" fill="#fbbf24" /> : <MoreVertical size={16} color="#52525b" />}
-        </Pressable>
-      </View>
-
-      <View style={styles.cardInfo}>
-        <ThemedText style={styles.name} numberOfLines={1}>{item.name}</ThemedText>
-        <ThemedText style={styles.role} numberOfLines={1}>{item.role || "Member"}</ThemedText>
-        {item.company && <ThemedText style={styles.company} numberOfLines={1}>{item.company}</ThemedText>}
-      </View>
-
-      <Pressable
-        style={styles.chatBtn}
-        onPress={() => navigation.navigate('ChatRoom', { chatId: null, userId: item.userId })}
-        accessibilityLabel={`Chat with ${item.name}`}
-        accessibilityRole="button"
-      >
-        <MessageSquare size={16} color="#6366f1" />
-      </Pressable>
-    </Pressable>
-  );
 
   return (
     <View style={styles.container}>
@@ -231,13 +222,18 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
       <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
         {/* Connection Requests */}
         {connectionRequests.length > 0 && (
-          <View style={styles.section} accessible={false}>
-            <ThemedText style={styles.sectionTitle} accessibilityRole="header">Connection Requests ({connectionRequests.length})</ThemedText>
+          <View style={styles.section}>
+            <ThemedText style={styles.sectionTitle}>Connection Requests ({connectionRequests.length})</ThemedText>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
               {connectionRequests.map((req: any) => (
                 <View key={req.id} style={styles.requestCard}>
                   <View style={styles.reqInfo}>
-                    <Image source={{ uri: req.avatar || "https://github.com/shadcn.png" }} style={styles.reqAvatar} />
+                    <Image
+                      source={{ uri: req.avatar || "https://github.com/shadcn.png" }}
+                      style={styles.reqAvatar}
+                      contentFit="cover"
+                      transition={200}
+                    />
                     <ThemedText style={styles.reqName} numberOfLines={1}>{req.name}</ThemedText>
                   </View>
                   <View style={styles.reqActions}>
@@ -265,20 +261,16 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
         )}
 
         {/* Filters */}
-        <View style={styles.filterRow} accessible={false}>
+        <View style={styles.filterRow}>
           <Pressable
             style={[styles.filterChip, activeFilter === 'all' && styles.activeChip]}
             onPress={() => setActiveFilter('all')}
-            accessibilityLabel="Show all connections"
-            accessibilityState={{ selected: activeFilter === 'all' }}
           >
             <ThemedText style={[styles.chipText, activeFilter === 'all' && { color: '#FFF' }]}>All</ThemedText>
           </Pressable>
           <Pressable
             style={[styles.filterChip, activeFilter === 'favorites' && styles.activeChip]}
             onPress={() => setActiveFilter('favorites')}
-            accessibilityLabel="Show favorites only"
-            accessibilityState={{ selected: activeFilter === 'favorites' }}
           >
             <Star size={12} color={activeFilter === 'favorites' ? "#FFF" : "#a1a1aa"} style={{ marginRight: 4 }} />
             <ThemedText style={[styles.chipText, activeFilter === 'favorites' && { color: '#FFF' }]}>Favorites</ThemedText>
@@ -289,29 +281,33 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
         <View style={styles.gridContainer}>
           <FlashList
             data={filteredConnections}
-            renderItem={renderConnectionCard}
+            renderItem={({ item }) => (
+              <ConnectionCard
+                item={item}
+                navigation={navigation}
+                onToggleFavorite={toggleFavorite}
+              />
+            )}
             estimatedItemSize={180}
             numColumns={2}
             scrollEnabled={false}
           />
         </View>
 
-        {/* People You May Know */}
+        {/* Suggestions */}
         <View style={styles.section}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 12 }}>
-            <ThemedText style={styles.sectionTitle}>People You May Know</ThemedText>
-          </View>
+          <ThemedText style={styles.sectionTitle}>People You May Know</ThemedText>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
             {suggestions.map((p: any) => (
               <View key={p.id} style={styles.suggestionCard}>
-                <Image source={{ uri: p.avatar_url || "https://github.com/shadcn.png" }} style={styles.suggAvatar} />
+                <Image
+                  source={{ uri: p.avatar_url || "https://github.com/shadcn.png" }}
+                  style={styles.suggAvatar}
+                  contentFit="cover"
+                  transition={200}
+                />
                 <ThemedText style={styles.suggName} numberOfLines={1}>{p.full_name || "User"}</ThemedText>
-                <Pressable
-                  style={styles.connectBtn}
-                  // Implement connect logic here in future
-                  accessibilityLabel={`Connect with ${p.full_name}`}
-                  accessibilityRole="button"
-                >
+                <Pressable style={styles.connectBtn}>
                   <UserPlus size={16} color="#FFF" />
                 </Pressable>
               </View>
@@ -349,7 +345,6 @@ const styles = StyleSheet.create({
   section: { marginBottom: 24 },
   sectionTitle: { fontSize: 16, fontWeight: '700', color: '#FFF', marginLeft: 16, marginBottom: 12 },
 
-  // Connection Requests
   requestCard: {
     backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 16,
@@ -367,7 +362,6 @@ const styles = StyleSheet.create({
   ignoreBtn: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#ef4444' },
   reqBtnText: { color: '#FFF', fontSize: 12, fontWeight: '600' },
 
-  // Filters
   filterRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 16 },
   filterChip: {
     flexDirection: 'row',
@@ -382,7 +376,6 @@ const styles = StyleSheet.create({
   activeChip: { backgroundColor: '#6366f1', borderColor: '#6366f1' },
   chipText: { color: '#a1a1aa', fontSize: 13, fontWeight: '500' },
 
-  // Grid
   gridContainer: { minHeight: 200, paddingHorizontal: 12 },
   card: {
     backgroundColor: '#101017',
@@ -392,9 +385,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#1f1f2e',
     alignItems: 'center',
-    minHeight: 180
+    minHeight: 180,
+    width: (width / 2) - 24
   },
-  cardHeader: { flexDirection: 'row', w: '100%', justifyContent: 'space-between', width: '100%', alignItems: 'flex-start' },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', alignItems: 'flex-start' },
   avatarContainer: { position: 'relative', alignSelf: 'center' },
   avatar: { width: 64, height: 64, borderRadius: 32 },
   placeholderAvatar: { backgroundColor: '#3f3f46', alignItems: 'center', justifyContent: 'center' },
@@ -414,7 +408,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center'
   },
 
-  // Suggestions
   suggestionCard: {
     width: 100,
     height: 140,
@@ -427,5 +420,4 @@ const styles = StyleSheet.create({
   suggAvatar: { width: 48, height: 48, borderRadius: 24, marginBottom: 8 },
   suggName: { color: '#e4e4e7', fontSize: 12, fontWeight: '600', marginBottom: 8 },
   connectBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#22c55e', alignItems: 'center', justifyContent: 'center' }
-
 });
