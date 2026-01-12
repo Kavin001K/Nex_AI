@@ -21,6 +21,7 @@ import { pushNotificationService } from "@/lib/pushNotifications";
 import { AuthProvider } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { OfflineBanner } from "@/components/OfflineBanner";
+import { RealtimeManager } from "@/components/RealtimeManager";
 
 function AppContent() {
   const navigationRef = useNavigationContainerRef();
@@ -40,6 +41,7 @@ function AppContent() {
 
   return (
     <>
+      <RealtimeManager />
       {/* Global Offline Banner - appears at top */}
       <View style={{ paddingTop: insets.top, backgroundColor: "#050505" }}>
         <OfflineBanner />

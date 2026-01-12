@@ -41,6 +41,8 @@ import {
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import Svg, { Path } from "react-native-svg";
+import NetInfo from "@react-native-community/netinfo";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { ThemedText } from "@/components/ThemedText";
 import ConnectionSuccessModal from "@/components/ConnectionSuccessModal";
@@ -176,7 +178,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
-    } catch {}
+    } catch { }
   };
 
   const handleBarCodeScanned = async ({
@@ -266,6 +268,38 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     }
 
     setIsConnecting(true);
+
+    // OFFLINE CHECK
+    const netInfo = await NetInfo.fetch();
+    if (!netInfo.isConnected) {
+      try {
+        const pendingStr = await AsyncStorage.getItem("pending_connections");
+        const pending = pendingStr ? JSON.parse(pendingStr) : [];
+
+        // Check if already in pending
+        if (!pending.find((p: any) => p.userId === targetUserId)) {
+          pending.push({ userId: targetUserId, timestamp: Date.now() });
+          await AsyncStorage.setItem("pending_connections", JSON.stringify(pending));
+        }
+
+        triggerHaptic("success");
+        setConnectionStatus("success");
+        Alert.alert("Saved Offline ⚡", "Connection saved locally. We'll sync it automatically when you're back online.", [
+          {
+            text: "OK", onPress: () => {
+              setHasScanned(false);
+              setScanResult(null);
+              setConnectionStatus(null);
+            }
+          }
+        ]);
+      } catch (e) {
+        Alert.alert("Error", "Could not save offline connection.");
+      } finally {
+        setIsConnecting(false);
+      }
+      return;
+    }
 
     try {
       // Check if already connected

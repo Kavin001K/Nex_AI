@@ -74,13 +74,15 @@ export const queryClient = new QueryClient({
       // Time in milliseconds that unused data remains in memory/storage (24 hours)
       gcTime: 1000 * 60 * 60 * 24,
       // Time in milliseconds that data is considered "fresh" (5 minutes)
-      // This prevents immediate refetching on every screen focus
       staleTime: 1000 * 60 * 5,
+      // Offline First Mode: Always return cache data even if offline
+      networkMode: 'offlineFirst',
       refetchOnWindowFocus: false,
       refetchOnReconnect: true,
       retry: 2,
     },
     mutations: {
+      networkMode: 'offlineFirst',
       retry: false,
     },
   },

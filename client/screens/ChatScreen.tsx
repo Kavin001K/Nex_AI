@@ -6,6 +6,7 @@ import {
   TextInput,
   Alert,
   Platform,
+  Dimensions,
 } from "react-native";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
@@ -15,25 +16,29 @@ import Animated, {
   FadeInDown,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
 } from "react-native-reanimated";
-import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
+import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import * as Haptics from "expo-haptics";
 import {
   Search,
   Plus,
   Trash2,
-  Archive,
-  Volume2,
   VolumeX,
-  X,
+  Users,
+  MessageSquare,
   Pin,
+  Check,
+  CheckCheck,
 } from "lucide-react-native";
-import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack"; // Added import
 
 import { ThemedText } from "@/components/ThemedText";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
+
+const { width } = Dimensions.get("window");
 
 // Types
 interface Chat {
@@ -57,16 +62,22 @@ interface Chat {
 
 // Component: Skeleton Loader
 const ChatListSkeleton = () => (
-  <View style={{ padding: 20 }}>
-    {[1, 2, 3, 4, 5].map((key) => (
+  <View style={{ paddingHorizontal: 16 }}>
+    {[1, 2, 3, 4, 5, 6].map((key) => (
       <View key={key} style={styles.skeletonRow}>
-        <Skeleton width={52} height={52} borderRadius={26} />
-        <View style={{ flex: 1, marginLeft: 16 }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
-            <Skeleton width={120} height={16} borderRadius={4} />
+        <Skeleton width={56} height={56} borderRadius={28} />
+        <View style={{ flex: 1, marginLeft: 16, justifyContent: "center" }}>
+          <View
+            style={{
+              flexDirection: "row",
+              justifyContent: "space-between",
+              marginBottom: 8,
+            }}
+          >
+            <Skeleton width={140} height={16} borderRadius={4} />
             <Skeleton width={40} height={12} borderRadius={4} />
           </View>
-          <Skeleton width="80%" height={14} borderRadius={4} />
+          <Skeleton width="60%" height={14} borderRadius={4} />
         </View>
       </View>
     ))}
@@ -74,144 +85,183 @@ const ChatListSkeleton = () => (
 );
 
 // Component: Chat Item
-const ChatItem = memo(({
-  item,
-  user,
-  onPress,
-  onAction
-}: {
-  item: Chat;
-  user: any;
-  onPress: () => void;
-  onAction: (action: string, chat: Chat) => void;
-}) => {
-  const unreadCount = item.user1_id === user?.id ? item.user1_unread_count : item.user2_unread_count;
-  const isUnread = unreadCount > 0;
+const ChatItem = memo(
+  ({
+    item,
+    user,
+    onPress,
+    onAction,
+  }: {
+    item: Chat;
+    user: any;
+    onPress: () => void;
+    onAction: (action: string, chat: Chat) => void;
+  }) => {
+    const unreadCount =
+      item.user1_id === user?.id
+        ? item.user1_unread_count
+        : item.user2_unread_count;
+    const isUnread = unreadCount > 0;
 
-  const renderRightActions = (_progress: any, drag: any) => {
-    return (
-      <View style={styles.swipeActions}>
-        <Pressable
-          style={[styles.actionBtn, { backgroundColor: "#fbbf24" }]}
-          onPress={() => onAction("mute", item)}
-        >
-          {item.is_muted ? <Volume2 size={20} color="#000" /> : <VolumeX size={20} color="#000" />}
-        </Pressable>
-        <Pressable
-          style={[styles.actionBtn, { backgroundColor: "#ef4444" }]}
-          onPress={() => onAction("delete", item)}
-        >
-          <Trash2 size={20} color="#FFF" />
-        </Pressable>
-      </View>
-    );
-  };
-
-  const renderLeftActions = (_progress: any, drag: any) => {
-    return (
-      <View style={styles.swipeActionsLeft}>
-        <Pressable
-          style={[styles.actionBtn, { backgroundColor: "#6366f1" }]}
-          onPress={() => onAction("archive", item)}
-        >
-          <Archive size={20} color="#FFF" />
-        </Pressable>
-      </View>
-    );
-  };
-
-  return (
-    <Swipeable
-      renderRightActions={renderRightActions}
-      renderLeftActions={renderLeftActions}
-      friction={2}
-      overshootRight={false}
-      rightThreshold={40}
-    >
-      <Pressable
-        onPress={onPress}
-        style={({ pressed }) => [styles.chatRow, pressed && styles.chatRowPressed]}
-      >
-        <View style={styles.avatarContainer}>
-          <Image
-            source={item.other_user.avatar_url || "https://github.com/shadcn.png"}
-            style={styles.avatar}
-            contentFit="cover"
-            transition={500}
-            cachePolicy="memory-disk"
-          />
-          {item.other_user.is_online && <View style={styles.onlineDot} />}
+    const renderRightActions = (_progress: any, drag: any) => {
+      return (
+        <View style={styles.swipeActions}>
+          <Pressable
+            style={[styles.actionBtn, styles.muteBtn]}
+            onPress={() => onAction("mute", item)}
+          >
+            <VolumeX size={22} color="#FFF" />
+          </Pressable>
+          <Pressable
+            style={[styles.actionBtn, styles.deleteBtn]}
+            onPress={() => onAction("delete", item)}
+          >
+            <Trash2 size={22} color="#FFF" />
+          </Pressable>
         </View>
+      );
+    };
 
-        <View style={styles.chatContent}>
-          <View style={styles.chatHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              {item.is_pinned && <Pin size={12} color="#6366f1" style={{ marginRight: 4 }} />}
-              <ThemedText style={[styles.name, isUnread && styles.nameUnread]}>
-                {item.other_user.full_name}
+    return (
+      <Swipeable
+        renderRightActions={renderRightActions}
+        friction={2}
+        overshootRight={false}
+        rightThreshold={40}
+        containerStyle={styles.swipeContainer}
+      >
+        <Pressable
+          onPress={onPress}
+          style={({ pressed }) => [
+            styles.chatRow,
+            pressed && styles.chatRowPressed,
+          ]}
+        >
+          <View style={styles.avatarContainer}>
+            <Image
+              source={
+                item.other_user.avatar_url || "https://github.com/shadcn.png"
+              }
+              style={styles.avatar}
+              contentFit="cover"
+              cachePolicy="memory-disk"
+            />
+            {item.other_user.is_online && <View style={styles.onlineDot} />}
+          </View>
+
+          <View style={styles.chatContent}>
+            <View style={styles.chatHeader}>
+              <View style={styles.nameRow}>
+                {item.is_pinned && (
+                  <Pin
+                    size={12}
+                    color="#9ca3af"
+                    style={{ marginRight: 4, transform: [{ rotate: "45deg" }] }}
+                  />
+                )}
+                <ThemedText
+                  style={[styles.name, isUnread && styles.nameUnread]}
+                  numberOfLines={1}
+                >
+                  {item.other_user.full_name}
+                </ThemedText>
+              </View>
+              <ThemedText style={[styles.time, isUnread && styles.timeUnread]}>
+                {formatTime(item.last_message_at)}
               </ThemedText>
             </View>
-            <ThemedText style={[styles.time, isUnread && styles.timeUnread]}>
-              {formatTime(item.last_message_at)}
-            </ThemedText>
-          </View>
 
-          <View style={styles.chatFooter}>
-            <ThemedText
-              style={[styles.lastMessage, isUnread && styles.messageUnread]}
-              numberOfLines={1}
-            >
-              {item.other_user.is_typing ? (
-                <ThemedText style={{ color: "#6366f1" }}>Typing...</ThemedText>
+            <View style={styles.chatFooter}>
+              <ThemedText
+                style={[styles.lastMessage, isUnread && styles.messageUnread]}
+                numberOfLines={1}
+              >
+                {item.other_user.is_typing ? (
+                  <ThemedText style={{ color: "#22c55e", fontWeight: "600" }}>
+                    Typing...
+                  </ThemedText>
+                ) : (
+                  item.last_message_text || "No messages yet"
+                )}
+              </ThemedText>
+
+              {unreadCount > 0 ? (
+                <View style={styles.unreadBadge}>
+                  <ThemedText style={styles.unreadText}>
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </ThemedText>
+                </View>
               ) : (
-                item.last_message_text || "No messages yet"
+                // Optional: Show checkmarks for read status if desired
+                <View />
               )}
-            </ThemedText>
-
-            {unreadCount > 0 && (
-              <View style={styles.unreadBadge}>
-                <ThemedText style={styles.unreadText}>{unreadCount}</ThemedText>
-              </View>
-            )}
+            </View>
           </View>
-        </View>
-      </Pressable>
-    </Swipeable>
-  );
-});
+        </Pressable>
+      </Swipeable>
+    );
+  },
+);
 
 const formatTime = (dateStr: string) => {
   if (!dateStr) return "";
   const date = new Date(dateStr);
   const now = new Date();
   if (date.toDateString() === now.toDateString()) {
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    // 12-hour format e.g. 10:30 PM
+    return date
+      .toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
+      .replace(" ", "");
   }
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  // Date e.g. 1 Jan
+  return date.toLocaleDateString([], { month: "short", day: "numeric" });
 };
 
-export default function ChatScreen({ navigation }: { navigation: NativeStackNavigationProp<any> }) {
+export default function ChatScreen({
+  navigation,
+}: {
+  navigation: NativeStackNavigationProp<any>;
+}) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
 
   const [chats, setChats] = useState<Chat[]>([]);
+  const [activeTab, setActiveTab] = useState<"chats" | "groups">("chats");
   const [searchQuery, setSearchQuery] = useState("");
-  const [showSearch, setShowSearch] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Animation for tab indicator
+  const tabIndicatorX = useSharedValue(0);
 
   const fetchChats = async () => {
     if (!user) return;
     try {
-      const { data: c1 } = await supabase.from("chats").select(`*, other_user:user2_id(id, full_name, avatar_url)`).eq("user1_id", user.id).order("last_message_at", { ascending: false });
-      const { data: c2 } = await supabase.from("chats").select(`*, other_user:user1_id(id, full_name, avatar_url)`).eq("user2_id", user.id).order("last_message_at", { ascending: false });
+      const { data: c1 } = await supabase
+        .from("chats")
+        .select(`*, other_user:user2_id(id, full_name, avatar_url)`)
+        .eq("user1_id", user.id)
+        .order("last_message_at", { ascending: false });
+      const { data: c2 } = await supabase
+        .from("chats")
+        .select(`*, other_user:user1_id(id, full_name, avatar_url)`)
+        .eq("user2_id", user.id)
+        .order("last_message_at", { ascending: false });
 
-      const combined = [...(c1 || []), ...(c2 || [])].map(c => ({
-        ...c,
-        other_user: Array.isArray(c.other_user) ? c.other_user[0] : c.other_user,
-        is_pinned: false,
-        is_muted: false
-      })).sort((a, b) => new Date(b.last_message_at).getTime() - new Date(a.last_message_at).getTime());
+      const combined = [...(c1 || []), ...(c2 || [])]
+        .map((c) => ({
+          ...c,
+          other_user: Array.isArray(c.other_user)
+            ? c.other_user[0]
+            : c.other_user,
+          is_pinned: false, // Could fetch from a 'pins' table
+          is_muted: false,
+        }))
+        .sort(
+          (a, b) =>
+            new Date(b.last_message_at).getTime() -
+            new Date(a.last_message_at).getTime(),
+        );
 
       setChats(combined);
     } catch (e) {
@@ -222,171 +272,410 @@ export default function ChatScreen({ navigation }: { navigation: NativeStackNavi
     }
   };
 
-  useFocusEffect(useCallback(() => {
-    fetchChats();
-  }, [user]));
+  useFocusEffect(
+    useCallback(() => {
+      fetchChats();
+    }, [user]),
+  );
 
   useEffect(() => {
     if (!user) return;
-    const ch = supabase.channel('chat-list')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chats', filter: `user1_id=eq.${user.id}` }, fetchChats)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chats', filter: `user2_id=eq.${user.id}` }, fetchChats)
+    const ch = supabase
+      .channel("chat-list")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "chats",
+          filter: `user1_id=eq.${user.id}`,
+        },
+        fetchChats,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "chats",
+          filter: `user2_id=eq.${user.id}`,
+        },
+        fetchChats,
+      )
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return () => {
+      supabase.removeChannel(ch);
+    };
   }, [user]);
 
-  const filteredChats = chats.filter(c =>
-    c.other_user.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    c.last_message_text.toLowerCase().includes(searchQuery.toLowerCase())
+  const filteredChats = chats.filter(
+    (c) =>
+      c.other_user.full_name
+        .toLowerCase()
+        .includes(searchQuery.toLowerCase()) ||
+      c.last_message_text.toLowerCase().includes(searchQuery.toLowerCase()),
   );
 
   const handleAction = (type: string, chat: Chat) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    if (type === 'delete') {
-      Alert.alert("Delete Chat", "Are you sure?", [
-        { text: "Cancel", style: "cancel" },
-        { text: "Delete", style: "destructive", onPress: () => setChats(p => p.filter(c => c.id !== chat.id)) }
-      ]);
+    if (type === "delete") {
+      Alert.alert(
+        "Delete Conversation",
+        "This will remove the chat from your list.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () =>
+              setChats((p) => p.filter((c) => c.id !== chat.id)), // Optimistic delete
+            // Trigger actual API delete here
+          },
+        ],
+      );
+    } else if (type === "mute") {
+      // Toggle mute logic
     }
   };
 
+  const handleTabChange = (tab: "chats" | "groups") => {
+    setActiveTab(tab);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // Animate indicator
+    tabIndicatorX.value = withSpring(tab === "chats" ? 0 : 1, {
+      damping: 15,
+      stiffness: 150,
+    });
+  };
+
+  const tabIndicatorStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: tabIndicatorX.value * ((width - 40) / 2) }],
+  }));
+
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 10 }]}>
-        <ThemedText style={styles.headerTitle}>Messages</ThemedText>
-        <View style={styles.headerActions}>
-          <Pressable onPress={() => setShowSearch(!showSearch)} style={styles.iconBtn}>
-            <Search size={22} color="#FFF" />
-          </Pressable>
-          <Pressable onPress={() => navigation.navigate("Connections")} style={styles.iconBtn}>
+      {/* Header Area */}
+      <View style={[styles.header, { paddingTop: insets.top }]}>
+        <View style={styles.titleContainer}>
+          <ThemedText style={styles.headerTitle}>Messages</ThemedText>
+        </View>
+
+        {/* Search & Add */}
+        <View style={styles.searchRow}>
+          <View style={styles.searchBar}>
+            <Search size={18} color="#6b7280" style={{ marginRight: 8 }} />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search messages"
+              placeholderTextColor="#6b7280"
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+            />
+          </View>
+          <Pressable
+            style={styles.addButton}
+            onPress={() => navigation.navigate("Connections")}
+          >
             <Plus size={24} color="#FFF" />
+          </Pressable>
+        </View>
+
+        {/* Tabs */}
+        <View style={styles.tabsContainer}>
+          <Animated.View style={[styles.tabIndicator, tabIndicatorStyle]} />
+          <Pressable
+            style={styles.tabItem}
+            onPress={() => handleTabChange("chats")}
+          >
+            <ThemedText
+              style={[
+                styles.tabText,
+                activeTab === "chats" && styles.tabTextActive,
+              ]}
+            >
+              Chats
+            </ThemedText>
+          </Pressable>
+          <Pressable
+            style={styles.tabItem}
+            onPress={() => handleTabChange("groups")}
+          >
+            <ThemedText
+              style={[
+                styles.tabText,
+                activeTab === "groups" && styles.tabTextActive,
+              ]}
+            >
+              Groups
+            </ThemedText>
           </Pressable>
         </View>
       </View>
 
-      {showSearch && (
-        <Animated.View entering={FadeInDown.duration(200)} style={styles.searchBar}>
-          <Search size={16} color="#9ca3af" style={{ marginRight: 8 }} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search..."
-            placeholderTextColor="#6b7280"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            autoFocus
+      {/* List */}
+      <View style={styles.content}>
+        {activeTab === "groups" ? (
+          <View style={styles.emptyState}>
+            <Users size={48} color="#333" />
+            <ThemedText style={styles.emptyText}>
+              Group chats coming soon
+            </ThemedText>
+          </View>
+        ) : isLoading && chats.length === 0 ? (
+          <ChatListSkeleton />
+        ) : (
+          <FlashList
+            data={filteredChats}
+            renderItem={({ item }) => (
+              <ChatItem
+                item={item}
+                user={user}
+                onPress={() =>
+                  navigation.navigate("ChatRoom", { chatId: item.id })
+                }
+                onAction={handleAction}
+              />
+            )}
+            estimatedItemSize={76}
+            contentContainerStyle={{ paddingBottom: 100 }}
+            refreshing={isRefreshing}
+            onRefresh={() => {
+              setIsRefreshing(true);
+              fetchChats();
+            }}
+            ListEmptyComponent={() => (
+              <View style={styles.emptyState}>
+                <MessageSquare size={48} color="#333" />
+                <ThemedText style={styles.emptyText}>
+                  No messages yet
+                </ThemedText>
+                <ThemedText style={styles.emptySubText}>
+                  Tap (+) to start a conversation
+                </ThemedText>
+              </View>
+            )}
           />
-          <Pressable onPress={() => { setShowSearch(false); setSearchQuery(""); }}>
-            <X size={16} color="#9ca3af" />
-          </Pressable>
-        </Animated.View>
-      )}
-
-      {isLoading && chats.length === 0 ? (
-        <ChatListSkeleton />
-      ) : (
-        <FlashList
-          data={filteredChats}
-          renderItem={({ item }) => (
-            <ChatItem
-              item={item}
-              user={user}
-              onPress={() => navigation.navigate("ChatRoom", { chatId: item.id })}
-              onAction={handleAction}
-            />
-          )}
-          estimatedItemSize={72}
-          contentContainerStyle={{ paddingBottom: 24 }}
-          refreshing={isRefreshing}
-          onRefresh={() => { setIsRefreshing(true); fetchChats(); }}
-          ListEmptyComponent={() => (
-            <View style={styles.emptyState}>
-              <ThemedText style={styles.emptyText}>No messages yet</ThemedText>
-            </View>
-          )}
-        />
-      )}
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#050505" },
+  container: {
+    flex: 1,
+    backgroundColor: "#000000",
+  },
   header: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
     paddingHorizontal: 20,
-    paddingBottom: 20,
-    backgroundColor: "#050505",
+    backgroundColor: "#000000",
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#111",
+  },
+  titleContainer: {
+    marginBottom: 16,
+    marginTop: 8,
   },
   headerTitle: {
-    fontSize: 28,
-    fontWeight: "700",
+    fontSize: 34,
+    fontWeight: "800",
     color: "#FFF",
     letterSpacing: -0.5,
   },
-  headerActions: { flexDirection: "row", gap: 16 },
-  iconBtn: { padding: 4 },
-  searchBar: {
+  searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#1a1a2e",
-    marginHorizontal: 20,
-    marginBottom: 16,
-    padding: 10,
-    borderRadius: 12,
+    gap: 12,
+    marginBottom: 20,
   },
-  searchInput: { flex: 1, color: "#FFF", fontSize: 16 },
+  searchBar: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "#1c1c1e",
+    height: 48,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+  },
+  searchInput: {
+    flex: 1,
+    color: "#FFF",
+    fontSize: 16,
+    height: "100%",
+  },
+  addButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: "#1c1c1e",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabsContainer: {
+    flexDirection: "row",
+    height: 40,
+    position: "relative",
+    borderBottomWidth: 1,
+    borderBottomColor: "#27272a",
+  },
+  tabIndicator: {
+    position: "absolute",
+    bottom: -1,
+    left: 0,
+    width: "50%",
+    height: 2,
+    backgroundColor: "#6366f1", // Indoor Blue/Purple
+  },
+  tabItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tabText: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#71717a",
+  },
+  tabTextActive: {
+    color: "#FFF",
+  },
+  content: {
+    flex: 1,
+  },
+
+  // List Items
+  swipeContainer: {
+    backgroundColor: "#000",
+  },
   chatRow: {
     flexDirection: "row",
-    paddingVertical: 14,
-    paddingHorizontal: 20,
-    backgroundColor: "#050505",
-    borderBottomWidth: 1,
-    borderBottomColor: "#1e1e2e",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    backgroundColor: "#000",
   },
-  chatRowPressed: { backgroundColor: "#0f0f12" },
-  avatarContainer: { position: "relative", marginRight: 16 },
-  avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: "#1e1e2e" },
+  chatRowPressed: {
+    backgroundColor: "#111",
+  },
+  avatarContainer: {
+    marginRight: 16,
+    position: "relative",
+  },
+  avatar: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: "#27272a",
+  },
   onlineDot: {
     position: "absolute",
-    bottom: 2,
+    bottom: 0,
     right: 2,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
     backgroundColor: "#22c55e",
     borderWidth: 2,
-    borderColor: "#050505",
+    borderColor: "#000",
   },
-  chatContent: { flex: 1, justifyContent: "center" },
-  chatHeader: { flexDirection: "row", justifyContent: "space-between", marginBottom: 4 },
-  name: { fontSize: 16, fontWeight: "600", color: "#e2e8f0" },
-  nameUnread: { color: "#FFF", fontWeight: "700" },
-  time: { fontSize: 12, color: "#64748b" },
-  timeUnread: { color: "#6366f1", fontWeight: "600" },
-  chatFooter: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  lastMessage: { fontSize: 14, color: "#94a3b8", flex: 1, marginRight: 8 },
-  messageUnread: { color: "#FFF", fontWeight: "500" },
-  unreadBadge: {
-    backgroundColor: "#6366f1",
-    borderRadius: 10,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    minWidth: 20,
+  chatContent: {
+    flex: 1,
+    paddingVertical: 4,
+    justifyContent: 'center',
+  },
+  chatHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 6,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+  },
+  name: {
+    fontSize: 17,
+    fontWeight: "600",
+    color: "#e4e4e7",
+  },
+  nameUnread: {
+    color: "#FFF",
+    fontWeight: "700",
+  },
+  time: {
+    fontSize: 12, // Reduced size
+    color: "#71717a",
+  },
+  timeUnread: {
+    color: "#22c55e",
+    fontWeight: "600",
+  },
+  chatFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
     alignItems: "center",
   },
-  unreadText: { fontSize: 10, fontWeight: "700", color: "#FFF" },
-  swipeActions: { flexDirection: "row", alignItems: "center", width: 140 }, // Expanded for 2 buttons
-  swipeActionsLeft: { width: 80, alignItems: "center", justifyContent: "center" },
-  actionBtn: { flex: 1, justifyContent: "center", alignItems: "center", height: "100%" },
-  emptyState: { alignItems: "center", marginTop: 100 },
-  emptyText: { color: "#64748b" },
-  // Skeleton
+  lastMessage: {
+    fontSize: 15,
+    color: "#71717a",
+    flex: 1,
+    marginRight: 12,
+  },
+  messageUnread: {
+    color: "#cfcfcf",
+    fontWeight: "500",
+  },
+  unreadBadge: {
+    backgroundColor: "#22c55e",
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 12,
+    minWidth: 22,
+    alignItems: "center",
+  },
+  unreadText: {
+    fontSize: 11,
+    fontWeight: "bold",
+    color: "#000",
+  },
+  swipeActions: {
+    flexDirection: "row",
+    width: 160,
+    height: "100%",
+  },
+  actionBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  muteBtn: {
+    backgroundColor: "#4b5563", // Gray
+  },
+  deleteBtn: {
+    backgroundColor: "#ef4444", // Red
+  },
+  emptyState: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 60,
+  },
+  emptyText: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#71717a",
+    marginTop: 16,
+  },
+  emptySubText: {
+    fontSize: 14,
+    color: "#52525b",
+    marginTop: 8,
+  },
   skeletonRow: {
-    flexDirection: 'row',
-    paddingVertical: 14,
+    flexDirection: "row",
+    paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#1e1e2e',
+    borderBottomColor: "#111",
   },
 });

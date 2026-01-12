@@ -28,6 +28,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect } from "@react-navigation/native";
+import { useQuery } from "@tanstack/react-query"; // Added useQuery
 import {
   ArrowLeft,
   Calendar,
@@ -75,9 +76,6 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
   const { user } = useAuth();
 
   // State
-  const [tickets, setTickets] = useState<TicketData[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeTab, setActiveTab] = useState<TabType>("active");
   const [selectedTicket, setSelectedTicket] = useState<TicketData | null>(null);
   const [showQRModal, setShowQRModal] = useState(false);
@@ -103,20 +101,14 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
     },
   });
 
-  // Fetch tickets on focus
-  useFocusEffect(
-    useCallback(() => {
-      fetchMyTickets();
-    }, [user]),
-  );
-
   // ============================================
-  // DATA FETCHING
+  // DATA FETCHING (Now using React Query)
   // ============================================
-  const fetchMyTickets = async () => {
-    if (!user) return;
+  const { data: tickets = [], isLoading, refetch, isRefetching } = useQuery({
+    queryKey: ["my-tickets", user?.id],
+    queryFn: async () => {
+      if (!user) return [];
 
-    try {
       // Try RPC first
       const { data, error } = await supabase.rpc("get_my_tickets");
 
@@ -144,48 +136,51 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
                             price,
                             status
                         )
-                    `,
+                    `
           )
           .eq("user_id", user.id)
           .order("created_at", { ascending: false });
 
         if (!fallbackError && fallbackData) {
-          const formattedTickets: TicketData[] = fallbackData.map(
-            (item: any) => ({
-              ticket_id: item.id,
-              entry_pass:
-                item.entry_pass_code ||
-                `NEX-${item.id.slice(0, 8).toUpperCase()}`,
-              status: item.status,
-              payment_status: item.payment_status || "free",
-              registered_at: item.created_at,
-              event: {
-                id: item.events?.id || "",
-                title: item.events?.title || "Unknown Event",
-                cover_image: item.events?.cover_image,
-                start_date: item.events?.start_date,
-                end_date: item.events?.end_date,
-                venue_name: item.events?.venue_name || "",
-                city: item.events?.city || "",
-                event_type: item.events?.event_type || "general",
-                event_status: item.events?.status || "upcoming",
-                is_paid: item.events?.is_paid || false,
-                price: item.events?.price || 0,
-              },
-            }),
-          );
-          setTickets(formattedTickets);
+          return fallbackData.map((item: any) => ({
+            ticket_id: item.id,
+            entry_pass:
+              item.entry_pass_code ||
+              `NEX-${item.id.slice(0, 8).toUpperCase()}`,
+            status: item.status,
+            payment_status: item.payment_status || "free",
+            registered_at: item.created_at,
+            event: {
+              id: item.events?.id || "",
+              title: item.events?.title || "Unknown Event",
+              cover_image: item.events?.cover_image,
+              start_date: item.events?.start_date,
+              end_date: item.events?.end_date,
+              venue_name: item.events?.venue_name || "",
+              city: item.events?.city || "",
+              event_type: item.events?.event_type || "general",
+              event_status: item.events?.status || "upcoming",
+              is_paid: item.events?.is_paid || false,
+              price: item.events?.price || 0,
+            },
+          }));
         }
+        return [];
       } else if (data?.success) {
-        setTickets(data.tickets || []);
+        return data.tickets || [];
       }
-    } catch (e) {
-      console.log("Error fetching tickets:", e);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  };
+      return [];
+    },
+    enabled: !!user,
+  });
+
+  // Refresh caching on focus
+  useFocusEffect(
+    useCallback(() => {
+      // Optional: refetch() if you want to force check, but default staleTime handles it.
+      // We can just rely on the cache.
+    }, [])
+  );
 
   // ============================================
   // COMPUTED VALUES
@@ -245,13 +240,12 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
-    } catch {}
+    } catch { }
   };
 
   const onRefresh = () => {
-    setIsRefreshing(true);
     triggerHaptic("light");
-    fetchMyTickets();
+    refetch();
   };
 
   const formatDate = (dateStr: string): string => {
@@ -627,7 +621,7 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
-            refreshing={isRefreshing}
+            refreshing={isRefetching}
             onRefresh={onRefresh}
             tintColor="#6366f1"
             colors={["#6366f1"]}
@@ -636,14 +630,14 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
       >
         {displayedTickets.length > 0
           ? displayedTickets.map((ticket, index) => (
-              <TicketCard
-                key={ticket.ticket_id}
-                ticket={ticket}
-                index={index}
-                onPress={openTicketQR}
-                isPast={activeTab === "past"}
-              />
-            ))
+            <TicketCard
+              key={ticket.ticket_id}
+              ticket={ticket}
+              index={index}
+              onPress={openTicketQR}
+              isPast={activeTab === "past"}
+            />
+          ))
           : !isLoading && renderEmptyState()}
 
         {/* Bottom Spacing */}

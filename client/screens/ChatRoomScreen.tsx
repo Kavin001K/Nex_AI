@@ -11,12 +11,10 @@ import {
 } from "react-native";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
-import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";
 import * as Haptics from "expo-haptics";
 import * as ImagePicker from "expo-image-picker";
-import * as DocumentPicker from "expo-document-picker";
 import Animated, {
-  FadeIn,
   FadeInDown,
   Layout,
   useAnimatedStyle,
@@ -24,18 +22,19 @@ import Animated, {
   withSpring,
   runOnJS,
 } from "react-native-reanimated";
-import { GestureDetector, Gesture, GestureHandlerRootView } from "react-native-gesture-handler";
+import { GestureDetector, Gesture } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ArrowLeft,
   Send,
-  MoreVertical,
+  MoreHorizontal, // Changed from MoreVertical to Horizontal (Screenshot shows dots)
   Paperclip,
   FileText,
   Check,
   CheckCheck,
   Reply,
   X,
+  mic, // Maybe later
 } from "lucide-react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 
@@ -44,7 +43,6 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
 
-// Types
 type ChatRoomScreenProps = NativeStackScreenProps<RootStackParamList, "ChatRoom">;
 
 interface Message {
@@ -57,7 +55,7 @@ interface Message {
   file_name?: string;
   is_read: boolean;
   created_at: string;
-  reply_to_id?: string; // For reply functionality
+  reply_to_id?: string;
   _sending?: boolean;
   _sent?: boolean;
 }
@@ -69,7 +67,7 @@ interface OtherUser {
 }
 
 // -----------------------------------------------------------------------------
-// Component: Message Item (Memoized)
+// Message Item
 // -----------------------------------------------------------------------------
 const MessageItem = memo(({
   item,
@@ -84,19 +82,15 @@ const MessageItem = memo(({
 }) => {
   const isOwn = item.sender_id === user?.id;
   const translateX = useSharedValue(0);
-  const replyThreshold = 50;
 
-  // Swipe-to-reply gesture
+  // Swipe Gesture
   const panGesture = Gesture.Pan()
-    .activeOffsetX([-10, 10]) // Don't interfere with vertical scroll
-    .onUpdate((event) => {
-      // Only allow right swipe for reply
-      if (event.translationX > 0) {
-        translateX.value = event.translationX * 0.5; // Resistance
-      }
+    .activeOffsetX([-10, 10])
+    .onUpdate((e) => {
+      if (e.translationX > 0) translateX.value = e.translationX * 0.4;
     })
-    .onEnd((event) => {
-      if (translateX.value > replyThreshold) {
+    .onEnd(() => {
+      if (translateX.value > 50) {
         runOnJS(Haptics.impactAsync)(Haptics.ImpactFeedbackStyle.Medium);
         runOnJS(onReply)(item);
       }
@@ -107,91 +101,59 @@ const MessageItem = memo(({
     transform: [{ translateX: translateX.value }],
   }));
 
-  const replyIconStyle = useAnimatedStyle(() => ({
-    opacity: translateX.value > 20 ? 1 : 0,
-    transform: [
-      { scale: Math.min(translateX.value / replyThreshold, 1.2) },
-      { translateX: -40 + translateX.value }, // Follow the swipe partially
-    ],
-  }));
-
   const formatTime = (dateStr: string) => {
-    return new Date(dateStr).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return new Date(dateStr).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   };
 
   return (
     <Animated.View
       entering={FadeInDown.duration(200)}
       layout={Layout.springify()}
-      style={styles.messageRow}
+      style={[
+        styles.messageRow,
+        isOwn ? styles.rowOwn : styles.rowOther
+      ]}
     >
-      {/* Hidden Reply Icon */}
-      <Animated.View style={[styles.replyIconContainer, replyIconStyle]}>
-        <Reply size={20} color="#6366f1" />
-      </Animated.View>
-
       <GestureDetector gesture={panGesture}>
-        <Animated.View style={[
-          styles.messageContainer,
-          isOwn ? styles.messageContainerOwn : styles.messageContainerOther,
-          animatedStyle
-        ]}>
+        <Animated.View style={[styles.swipeContainer, animatedStyle]}>
+          {/* Avatar for Other User (Optional? Screenshot doesn't show it per message, just header. But usually nice to have or can be hidden) 
+               Screenshot NO avatar next to bubble.
+           */}
+
           <View style={[
             styles.bubble,
             isOwn ? styles.bubbleOwn : styles.bubbleOther,
-            item.message_type === "image" && styles.bubbleImage
+            item.message_type === 'image' && { padding: 4 }
           ]}>
-
-            {/* Image Message */}
+            {/* Image */}
             {item.message_type === "image" && item.media_url && (
               <Pressable onPress={() => onPressImage(item.media_url!)}>
                 <Image
                   source={{ uri: item.media_url }}
-                  style={styles.messageImage}
+                  style={styles.mediaImage}
                   contentFit="cover"
-                  transition={500}
                 />
               </Pressable>
             )}
 
-            {/* File Message */}
-            {item.message_type === "file" && (
-              <Pressable
-                style={styles.fileContainer}
-                onPress={() => item.media_url && Linking.openURL(item.media_url)}
-              >
-                <View style={styles.fileIconBox}>
-                  <FileText size={20} color={isOwn ? "#FFF" : "#6366f1"} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <ThemedText style={[styles.fileName, isOwn && styles.textOwn]} numberOfLines={1}>
-                    {item.file_name || "Attachment"}
-                  </ThemedText>
-                  <ThemedText style={[styles.fileTap, isOwn && styles.textOwnDim]}>
-                    Tap to view
-                  </ThemedText>
-                </View>
-              </Pressable>
-            )}
-
-            {/* Text Message */}
+            {/* Text */}
             {item.message_type === "text" && (
-              <ThemedText style={[styles.messageText, isOwn ? styles.textOwn : styles.textOther]}>
+              <ThemedText style={[styles.msgText, isOwn ? styles.msgTextOwn : styles.msgTextOther]}>
                 {item.content}
               </ThemedText>
             )}
 
-            {/* Footer: Time & Status */}
-            <View style={styles.bubbleFooter}>
-              <ThemedText style={[styles.timeText, isOwn ? styles.textOwnDim : styles.textOtherDim]}>
+            {/* Metadata: Time + Check */}
+            <View style={styles.metaRow}>
+              <ThemedText style={[styles.timeText, isOwn ? styles.timeOwn : styles.timeOther]}>
                 {formatTime(item.created_at)}
               </ThemedText>
               {isOwn && (
-                <View style={styles.statusContainer}>
+                <View style={{ marginLeft: 4 }}>
                   {item._sending ? (
-                    <ActivityIndicator size="small" color="#94a3b8" />
+                    <ActivityIndicator size={10} color="#e0e7ff" />
                   ) : (
-                    item._sent && <CheckCheck size={14} color="#94a3b8" />
+                    <CheckCheck size={14} color="#e0e7ff" />
                   )}
                 </View>
               )}
@@ -204,46 +166,36 @@ const MessageItem = memo(({
 });
 
 // -----------------------------------------------------------------------------
-// Screen Component
+// Screen
 // -----------------------------------------------------------------------------
 export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProps) {
   const { chatId } = route.params;
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
 
-  // Refs
   const listRef = useRef<FlashList<Message>>(null);
-  const inputRef = useRef<TextInput>(null);
-
-  // State
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState("");
   const [otherUser, setOtherUser] = useState<OtherUser | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-  const [isPreviewVisible, setIsPreviewVisible] = useState(false);
 
-  // Haptics helper
-  const triggerHaptic = (style = Haptics.ImpactFeedbackStyle.Light) => {
-    if (Platform.OS !== "web") Haptics.impactAsync(style);
-  };
-
-  // 1. Initial Load & Subscriptions
+  // Initial Fetch & Subscribe
   useEffect(() => {
     if (!user || !chatId) return;
 
-    // Fetch Chat Details
-    const fetchDetails = async () => {
+    // Get Chat Partner
+    const fetchMeta = async () => {
       const { data: chat } = await supabase.from("chats").select("user1_id, user2_id").eq("id", chatId).single();
       if (chat) {
-        const otherId = chat.user1_id === user.id ? chat.user2_id : chat.user1_id;
-        const { data: profile } = await supabase.from("profiles").select("id, full_name, avatar_url").eq("id", otherId).single();
+        const partnerId = chat.user1_id === user.id ? chat.user2_id : chat.user1_id;
+        const { data: profile } = await supabase.from("profiles").select("id, full_name, avatar_url").eq("id", partnerId).single();
         if (profile) setOtherUser(profile);
       }
     };
-    fetchDetails();
+    fetchMeta();
 
     // Load Messages
-    const loadMessages = async () => {
+    const loadMsgs = async () => {
       const { data } = await supabase
         .from("messages")
         .select("*")
@@ -253,121 +205,80 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
 
       if (data) {
         setMessages(data.map(m => ({ ...m, _sent: true })));
-        setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 100);
+        setTimeout(() => listRef.current?.scrollToEnd({ animated: false }), 200);
       }
     };
-    loadMessages();
+    loadMsgs();
 
-    // Mark as Read
-    const markRead = async () => {
-      await supabase.from("messages").update({ is_read: true }).eq("chat_id", chatId).neq("sender_id", user.id).eq("is_read", false);
-    };
-    markRead();
-
-    // Realtime Subscription
-    const channel = supabase.channel(`room-${chatId}`)
+    // Subscribe
+    const ch = supabase.channel(`room-${chatId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
         const msg = payload.new as Message;
         if (msg.sender_id !== user.id) {
-          setMessages(prev => {
-            if (prev.some(m => m.id === msg.id)) return prev;
-            return [...prev, { ...msg, _sent: true }];
-          });
-          triggerHaptic(Haptics.ImpactFeedbackStyle.Medium);
-          setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
-          markRead();
+          setMessages(p => [...p, { ...msg, _sent: true }]);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } else {
-          // Resolve optimistic send
-          setMessages(prev => prev.map(m =>
-            (m._sending && m.content === msg.content) ? { ...msg, _sent: true, _sending: false } : m
-          ));
+          // Optimistic update confirmation
+          setMessages(p => p.map(m => (m._sending && m.content === msg.content) ? { ...msg, _sent: true, _sending: false } : m));
         }
+        setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
       })
       .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+    return () => { supabase.removeChannel(ch); };
   }, [chatId, user]);
 
-  // 2. Send Handler
   const handleSend = async () => {
     if (!newMessage.trim() || !user) return;
-
     const text = newMessage.trim();
     setNewMessage("");
-    setReplyTo(null);
-    triggerHaptic();
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-    const tempId = `temp-${Date.now()}`;
-    const optimisticMsg: Message = {
-      id: tempId,
-      chat_id: chatId,
-      sender_id: user.id,
-      content: text,
-      message_type: "text",
-      is_read: false,
-      created_at: new Date().toISOString(),
-      reply_to_id: replyTo?.id,
-      _sending: true,
-      _sent: false,
+    const tempId = `tmp-${Date.now()}`;
+    const optimistic: Message = {
+      id: tempId, chat_id: chatId, sender_id: user.id, content: text,
+      message_type: 'text', is_read: false, created_at: new Date().toISOString(),
+      _sending: true, reply_to_id: replyTo?.id
     };
 
-    setMessages(prev => [...prev, optimisticMsg]);
+    setMessages(p => [...p, optimistic]);
     setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
 
-    const { error } = await supabase.from("messages").insert({
-      chat_id: chatId,
-      sender_id: user.id,
-      content: text,
-      message_type: "text",
-      reply_to_id: replyTo?.id
+    await supabase.from("messages").insert({
+      chat_id: chatId, sender_id: user.id, content: text,
+      message_type: 'text', reply_to_id: replyTo?.id
     });
 
-    if (error) {
-      Alert.alert("Failed to send");
-      setMessages(prev => prev.filter(m => m.id !== tempId));
-    } else {
-      // Update Last Message
-      await supabase.from("chats").update({
-        last_message_text: text,
-        last_message_at: new Date().toISOString(),
-        last_message_sender_id: user.id
-      }).eq("id", chatId);
-    }
+    await supabase.from("chats").update({
+      last_message_text: text, last_message_at: new Date().toISOString()
+    }).eq("id", chatId);
   };
 
-  // 3. Attachments
-  const handlePickImage = async () => {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], quality: 0.7 });
-    if (!result.canceled && result.assets[0]) {
-      // Implement upload logic similar to before, kept brief for minimal code
-      // Logic: upload -> get url -> insert message
-      triggerHaptic();
-    }
+  const handleAttach = async () => {
+    // Placeholder for attachment
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   };
 
-  // 4. Render
   return (
     <View style={styles.container}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top }]}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.iconBtn}>
+        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
           <ArrowLeft size={24} color="#FFF" />
         </Pressable>
-        <View style={styles.headerInfo}>
+        <View style={styles.headerProfile}>
           <Image
-            source={otherUser?.avatar_url || "https://github.com/shadcn.png"}
-            style={styles.avatar}
-            contentFit="cover"
-            transition={500}
+            source={{ uri: otherUser?.avatar_url || "https://github.com/shadcn.png" }}
+            style={styles.headerAvatar}
           />
-          <ThemedText style={styles.headerTitle}>{otherUser?.full_name || "Chat"}</ThemedText>
+          <ThemedText style={styles.headerName}>{otherUser?.full_name || "Chat"}</ThemedText>
         </View>
-        <Pressable style={styles.iconBtn}>
-          <MoreVertical size={24} color="#FFF" />
+        <Pressable style={styles.backBtn}>
+          <MoreHorizontal size={24} color="#FFF" />
         </Pressable>
       </View>
 
-      {/* Message List */}
+      {/* List */}
       <FlashList
         ref={listRef}
         data={messages}
@@ -379,52 +290,32 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
             onPressImage={() => { }}
           />
         )}
-        estimatedItemSize={80}
-        contentContainerStyle={{ padding: 16, paddingBottom: 24 }}
-        keyboardDismissMode="interactive"
+        estimatedItemSize={60}
+        contentContainerStyle={styles.listContent}
       />
 
-      {/* Input Area */}
+      {/* Input */}
       <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={Platform.select({ ios: 0, android: 10 })}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
+        style={styles.keyboardContainer}
       >
-        {/* Reply Preview */}
-        {replyTo && (
-          <Animated.View entering={FadeInDown} style={styles.replyPreview}>
-            <View style={styles.replyBar} />
-            <View style={{ flex: 1 }}>
-              <ThemedText style={styles.replyLabel}>Replying to {replyTo.sender_id === user?.id ? "Yourself" : otherUser?.full_name}</ThemedText>
-              <ThemedText numberOfLines={1} style={styles.replyContent}>{replyTo.content}</ThemedText>
-            </View>
-            <Pressable onPress={() => setReplyTo(null)}>
-              <X size={20} color="#94a3b8" />
-            </Pressable>
-          </Animated.View>
-        )}
-
-        <View style={[styles.inputContainer, { paddingBottom: insets.bottom || 10 }]}>
-          <Pressable onPress={handlePickImage} style={styles.attachBtn}>
-            <Paperclip size={22} color="#94a3b8" />
+        <View style={[styles.inputBar, { paddingBottom: insets.bottom || 20 }]}>
+          <Pressable onPress={handleAttach} style={styles.attachBtn}>
+            <Paperclip size={24} color="#94a3b8" style={{ transform: [{ rotate: '45deg' }] }} />
           </Pressable>
 
           <TextInput
-            ref={inputRef}
-            style={styles.input}
+            style={styles.textInput}
             placeholder="Type a message..."
             placeholderTextColor="#64748b"
             value={newMessage}
             onChangeText={setNewMessage}
             multiline
-            maxLength={1000}
           />
 
-          <Pressable
-            onPress={handleSend}
-            style={[styles.sendBtn, !newMessage.trim() && styles.sendBtnDisabled]}
-            disabled={!newMessage.trim()}
-          >
-            <Send size={20} color="#FFF" />
+          <Pressable onPress={handleSend} disabled={!newMessage.trim()} style={styles.sendBtn}>
+            <Send size={20} color={newMessage.trim() ? "#818cf8" : "#475569"} fill={newMessage.trim() ? "#818cf8" : "transparent"} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -435,195 +326,122 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#050505",
+    backgroundColor: "#050510", // Dark BG
   },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
     paddingBottom: 16,
+    backgroundColor: '#050510',
     borderBottomWidth: 1,
-    borderBottomColor: "#1e1e2e",
-    backgroundColor: "#050505",
+    borderBottomColor: '#1e1e2e'
   },
-  iconBtn: {
+  backBtn: {
     padding: 8,
+    backgroundColor: '#1e1e2e',
+    borderRadius: 20
   },
-  headerInfo: {
+  headerProfile: {
     flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    marginLeft: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 16
   },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "#1e1e2e",
+  headerAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    marginRight: 10
   },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#FFF",
-    marginLeft: 12,
+  headerName: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: "#FFF"
   },
-  // Messages
+
+  // List
+  listContent: {
+    padding: 16,
+    paddingBottom: 24
+  },
   messageRow: {
-    marginBottom: 12,
+    marginBottom: 16,
+    width: '100%',
+  },
+  rowOwn: { alignItems: 'flex-end' },
+  rowOther: { alignItems: 'flex-start' },
+  swipeContainer: { flexDirection: 'row', alignItems: 'flex-end' },
+
+  bubble: {
+    maxWidth: '75%',
+    padding: 12,
     position: 'relative',
   },
-  messageContainer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-  },
-  messageContainerOwn: {
-    justifyContent: "flex-end",
-  },
-  messageContainerOther: {
-    justifyContent: "flex-start",
-  },
-  bubble: {
-    maxWidth: "80%",
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderRadius: 20,
-  },
   bubbleOwn: {
-    backgroundColor: "#6366f1", // User preferred
+    backgroundColor: '#6366f1',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderBottomLeftRadius: 18,
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
-    backgroundColor: "#1a1a2e", // Deep Blue Grey
+    backgroundColor: '#1e1e2e',
+    borderTopLeftRadius: 18,
+    borderTopRightRadius: 18,
+    borderBottomRightRadius: 18,
     borderBottomLeftRadius: 4,
   },
-  messageText: {
-    fontSize: 16,
-    lineHeight: 24,
+
+  msgText: { fontSize: 16, lineHeight: 22 },
+  msgTextOwn: { color: '#FFF' },
+  msgTextOther: { color: '#e2e8f0' },
+
+  metaRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    marginTop: 4
   },
-  textOwn: {
-    color: "#FFF",
+  timeText: { fontSize: 10 },
+  timeOwn: { color: '#e0e7ff' },
+  timeOther: { color: '#94a3b8' },
+
+  mediaImage: {
+    width: 200,
+    height: 260,
+    borderRadius: 14
   },
-  textOther: {
-    color: "#e2e8f0",
-  },
-  textOwnDim: {
-    color: "rgba(255,255,255,0.7)",
-  },
-  textOtherDim: {
-    color: "#94a3b8",
-  },
-  bubbleFooter: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    marginTop: 4,
-    gap: 4,
-  },
-  timeText: {
-    fontSize: 11,
-  },
-  statusContainer: {
-    width: 14,
-    height: 14,
-  },
-  // Attachments
-  bubbleImage: {
-    padding: 0,
-    overflow: "hidden",
-  },
-  messageImage: {
-    width: 220,
-    height: 160,
-  },
-  fileContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  fileIconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    backgroundColor: "rgba(0,0,0,0.1)",
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  fileName: {
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  fileTap: {
-    fontSize: 12,
-  },
-  // Swipe Reply
-  replyIconContainer: {
-    position: "absolute",
-    left: 0,
-    height: "100%",
-    justifyContent: "center",
-    alignItems: "center",
-    zIndex: -1,
-  },
+
   // Input
-  inputContainer: {
-    flexDirection: "row",
-    alignItems: "flex-end",
+  keyboardContainer: {
+    backgroundColor: '#050510'
+  },
+  inputBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
     paddingTop: 12,
-    backgroundColor: "#050505",
+    backgroundColor: '#050510',
     borderTopWidth: 1,
-    borderTopColor: "#1e1e2e",
-  },
-  input: {
-    flex: 1,
-    minHeight: 40,
-    maxHeight: 120,
-    backgroundColor: "#1e1e2e",
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 10,
-    color: "#FFF",
-    marginHorizontal: 12,
-    fontSize: 16,
+    borderTopColor: '#1e1e2e'
   },
   attachBtn: {
-    padding: 10,
-    marginBottom: 4,
+    padding: 8
+  },
+  textInput: {
+    flex: 1,
+    backgroundColor: '#1e1e2e',
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    color: '#FFF',
+    marginHorizontal: 10,
+    fontSize: 16,
+    maxHeight: 100
   },
   sendBtn: {
-    padding: 10,
-    backgroundColor: "#6366f1",
-    borderRadius: 20,
-    marginBottom: 4,
-  },
-  sendBtnDisabled: {
-    backgroundColor: "#2e2e42",
-    opacity: 0.5,
-  },
-  replyPreview: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 12,
-    backgroundColor: "#1a1a2e",
-    borderBottomWidth: 1,
-    borderBottomColor: "#2e2e42",
-  },
-  replyBar: {
-    width: 4,
-    height: "100%",
-    backgroundColor: "#6366f1",
-    marginRight: 12,
-    borderRadius: 2,
-  },
-  replyLabel: {
-    fontSize: 12,
-    color: "#6366f1",
-    fontWeight: "600",
-    marginBottom: 2,
-  },
-  replyContent: {
-    fontSize: 14,
-    color: "#94a3b8",
-  },
+    padding: 8
+  }
 });

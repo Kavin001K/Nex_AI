@@ -8,7 +8,6 @@ import {
   Platform,
   Switch,
   Alert,
-  Alert,
 } from "react-native";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";

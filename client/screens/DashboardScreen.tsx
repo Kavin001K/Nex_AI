@@ -1,419 +1,363 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import {
   StyleSheet,
   View,
-  TextInput,
-  Pressable,
-  ActivityIndicator,
   Dimensions,
+  Pressable,
+  Image as RNImage,
+  ScrollView,
   Platform,
-  Alert,
-  KeyboardAvoidingView,
+  RefreshControl,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
-import * as Haptics from "expo-haptics";
+import { BlurView } from "expo-blur";
+import { Image } from "expo-image";
 import Animated, {
+  FadeIn,
+  FadeInDown,
+  FadeInRight,
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  withTiming,
   withRepeat,
-  withSequence,
-  runOnJS,
-  FadeIn,
-  FadeOut,
+  withTiming,
+  interpolate,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useNavigation } from "@react-navigation/native";
+import { useNavigation, useFocusEffect } from "@react-navigation/native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { WebView } from "react-native-webview";
-import NetInfo from "@react-native-community/netinfo";
-import { Sparkles, LogOut, User, Maximize2 } from "lucide-react-native";
+import {
+  Bell,
+  QrCode,
+  Calendar,
+  Plus,
+  Crown,
+  ChevronRight,
+  Users,
+  Eye,
+} from "lucide-react-native";
+import * as Haptics from "expo-haptics";
+import { useQuery } from "@tanstack/react-query";
 
 import { ThemedText } from "@/components/ThemedText";
 import { useAuth } from "@/hooks/useAuth";
-import { supabase, Profile } from "@/lib/supabase";
-import { RootStackParamList } from "@/navigation/RootStackNavigator";
-import {
-  Colors,
-  Spacing,
-  BorderRadius,
-  Gradients,
-  Shadows,
-  AnimationConfig,
-  Fonts,
-} from "@/constants/theme";
+import { supabase } from "@/lib/supabase";
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const { width } = Dimensions.get("window");
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
-const LOADING_MESSAGES = [
-  "Analyzing semantic request...",
-  "Constructing DOM hierarchy...",
-  "Applying CSS styling vectors...",
-  "Finalizing render...",
-];
-
-type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
-
 export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation<NavigationProp>();
-  const { user, signOut } = useAuth();
+  const navigation = useNavigation<NativeStackNavigationProp<any>>();
+  const { user } = useAuth();
 
-  const [vibe, setVibe] = useState("");
-  const [htmlContent, setHtmlContent] = useState<string | null>(null);
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [loadingMessageIndex, setLoadingMessageIndex] = useState(0);
-  const [isOnline, setIsOnline] = useState(true);
-  const [showFlash, setShowFlash] = useState(false);
+  // Animation Values
+  const glowOpacity = useSharedValue(0.5);
 
-  const inputRef = useRef<TextInput>(null);
-  const loadingIntervalRef = useRef<ReturnType<typeof setInterval> | null>(
-    null,
+  useFocusEffect(
+    useCallback(() => {
+      glowOpacity.value = withRepeat(
+        withTiming(1, { duration: 2000 }),
+        -1,
+        true
+      );
+    }, [])
   );
 
-  const buttonScale = useSharedValue(1);
-  const buttonOpacity = useSharedValue(1);
-  const gridOpacity = useSharedValue(1);
-  const flashOpacity = useSharedValue(0);
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: glowOpacity.value,
+    shadowOpacity: interpolate(glowOpacity.value, [0.5, 1], [0.3, 0.8]),
+  }));
 
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsOnline(state.isConnected ?? true);
-    });
+  // Fetch Profile & Stats
+  const { data: profile, refetch: refetchProfile, isRefetching } = useQuery({
+    queryKey: ["profile-dashboard", user?.id],
+    queryFn: async () => {
+      if (!user) return null;
 
-    return () => unsubscribe();
-  }, []);
-
-  useEffect(() => {
-    if (!user?.id) return;
-
-    const channel = supabase
-      .channel(`public:profiles:${user.id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "UPDATE",
-          schema: "public",
-          table: "profiles",
-          filter: `id=eq.${user.id}`,
-        },
-        (payload) => {
-          const newData = payload.new as Profile;
-          if (newData.website_html) {
-            handleHtmlReceived(newData.website_html);
-          }
-        },
-      )
-      .subscribe();
-
-    supabase
-      .from("profiles")
-      .select("website_html")
-      .eq("id", user.id)
-      .single()
-      .then(({ data }) => {
-        if (data?.website_html) {
-          setHtmlContent(data.website_html);
-        }
-      });
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [user?.id]);
-
-  const handleHtmlReceived = useCallback((html: string) => {
-    if (loadingIntervalRef.current) {
-      clearInterval(loadingIntervalRef.current);
-      loadingIntervalRef.current = null;
-    }
-
-    setShowFlash(true);
-    flashOpacity.value = withSequence(
-      withTiming(1, { duration: 50 }),
-      withTiming(0, { duration: 150 }),
-    );
-
-    setTimeout(() => {
-      setHtmlContent(html);
-      setIsGenerating(false);
-      setShowFlash(false);
-      triggerHaptic("success");
-    }, 100);
-  }, []);
-
-  const triggerHaptic = async (
-    type: "success" | "error" | "light" | "heavy",
-  ) => {
-    if (Platform.OS === "web") return;
-    try {
-      switch (type) {
-        case "success":
-          await Haptics.notificationAsync(
-            Haptics.NotificationFeedbackType.Success,
-          );
-          break;
-        case "error":
-          await Haptics.notificationAsync(
-            Haptics.NotificationFeedbackType.Error,
-          );
-          break;
-        case "light":
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          break;
-        case "heavy":
-          await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
-          break;
-      }
-    } catch (e) {}
-  };
-
-  const handleGenerate = async () => {
-    if (!vibe.trim() || !user?.id || !isOnline) return;
-
-    triggerHaptic("heavy");
-    setIsGenerating(true);
-    setLoadingMessageIndex(0);
-    buttonOpacity.value = withRepeat(
-      withTiming(0.8, { duration: 500 }),
-      -1,
-      true,
-    );
-
-    loadingIntervalRef.current = setInterval(() => {
-      setLoadingMessageIndex((prev) => (prev + 1) % LOADING_MESSAGES.length);
-    }, 1500);
-
-    try {
-      const { error } = await supabase
+      const { data } = await supabase
         .from("profiles")
-        .update({ vibe: vibe.trim() })
-        .eq("id", user.id);
+        .select("*")
+        .eq("id", user.id)
+        .single();
 
-      if (error) {
-        throw error;
-      }
+      // Real Stats
+      const { count } = await supabase
+        .from("connections")
+        .select("*", { count: "exact", head: true })
+        .eq("user_id", user.id);
 
-      setTimeout(() => {
-        if (isGenerating) {
-          if (loadingIntervalRef.current) {
-            clearInterval(loadingIntervalRef.current);
-            loadingIntervalRef.current = null;
-          }
-          setIsGenerating(false);
-          buttonOpacity.value = withTiming(1, { duration: 200 });
-          triggerHaptic("error");
-          Alert.alert("Neural Link Unstable", "Please retry your request.");
-        }
-      }, 30000);
-    } catch (e) {
-      if (loadingIntervalRef.current) {
-        clearInterval(loadingIntervalRef.current);
-        loadingIntervalRef.current = null;
-      }
-      setIsGenerating(false);
-      buttonOpacity.value = withTiming(1, { duration: 200 });
-      triggerHaptic("error");
-      Alert.alert("Error", "Failed to send request. Please try again.");
-    }
+      return { ...data, connectionsCount: count || 0, viewsCount: 120 };
+    },
+    enabled: !!user,
+  });
+
+  // Fetch Recent Connections
+  const { data: connections = [] } = useQuery({
+    queryKey: ["recent-connections", user?.id],
+    queryFn: async () => {
+      if (!user) return [];
+      const { data } = await supabase
+        .from("connections")
+        .select(`
+          id,
+          connected_user:profiles!connected_user_id (
+            id, full_name, avatar_url, vibe
+          )
+        `)
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false })
+        .limit(5);
+
+      return data?.map((c: any) => c.connected_user) || [];
+    },
+    enabled: !!user,
+  });
+
+  const onRefresh = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    refetchProfile();
   };
 
-  const handleSignOut = () => {
-    Alert.alert(
-      "Sign Out",
-      "Are you sure you want to terminate this session?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Sign Out",
-          style: "destructive",
-          onPress: () => {
-            triggerHaptic("light");
-            signOut();
-          },
-        },
-      ],
-    );
-  };
-
-  const handleFullscreen = () => {
-    if (htmlContent) {
-      triggerHaptic("light");
-      navigation.navigate("FullscreenWebView", { html: htmlContent });
-    }
-  };
-
-  const handlePressIn = () => {
-    if (!isOnline) return;
-    buttonScale.value = withSpring(0.96, AnimationConfig.springFast);
-    triggerHaptic("light");
-  };
-
-  const handlePressOut = () => {
-    buttonScale.value = withSpring(1, AnimationConfig.springFast);
-  };
-
-  const buttonAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: buttonScale.value }],
-    opacity: buttonOpacity.value,
-  }));
-
-  const flashStyle = useAnimatedStyle(() => ({
-    opacity: flashOpacity.value,
-  }));
+  const QuickAction = ({
+    icon: Icon,
+    label,
+    onPress,
+    color,
+    delay,
+  }: {
+    icon: any;
+    label: string;
+    onPress: () => void;
+    color: string;
+    delay: number;
+  }) => (
+    <Animated.View entering={FadeInDown.delay(delay).springify()}>
+      <Pressable
+        onPress={() => {
+          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+          onPress();
+        }}
+        style={({ pressed }) => [
+          styles.actionButton,
+          pressed && { transform: [{ scale: 0.95 }] },
+        ]}
+      >
+        <BlurView intensity={20} tint="dark" style={styles.actionBlur}>
+          <View style={[styles.actionIconContainer, { borderColor: color }]}>
+            <Icon size={24} color={color} />
+          </View>
+          <ThemedText style={styles.actionLabel}>{label}</ThemedText>
+        </BlurView>
+      </Pressable>
+    </Animated.View>
+  );
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <View style={styles.header}>
-        <Pressable style={styles.avatarButton}>
-          <View style={styles.avatar}>
-            <User size={20} color={Colors.dark.textSecondary} />
-          </View>
-        </Pressable>
+    <View style={styles.container}>
+      {/* Background Gradient */}
+      <LinearGradient
+        colors={["#020205", "#0a0a1a", "#051015"]}
+        style={StyleSheet.absoluteFill}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+      />
 
-        <View style={styles.statusContainer}>
-          <View
-            style={[
-              styles.statusDot,
-              {
-                backgroundColor: isOnline
-                  ? Colors.dark.success
-                  : Colors.dark.error,
-              },
-            ]}
+      <ScrollView
+        contentContainerStyle={[
+          styles.scrollContent,
+          { paddingTop: insets.top + 20, paddingBottom: 100 },
+        ]}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={onRefresh}
+            tintColor="#22c55e"
           />
-          <ThemedText type="small" style={styles.statusText}>
-            {isOnline ? "SYSTEM ONLINE" : "OFFLINE"}
-          </ThemedText>
-        </View>
-
-        <Pressable style={styles.signOutButton} onPress={handleSignOut}>
-          <LogOut size={22} color={Colors.dark.textSecondary} />
-        </Pressable>
-      </View>
-
-      <KeyboardAvoidingView
-        style={styles.content}
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        keyboardVerticalOffset={insets.top + 60}
+        }
       >
-        <View style={styles.commandConsole}>
-          <TextInput
-            ref={inputRef}
-            style={styles.vibeInput}
-            placeholder="Describe the digital construct you wish to manifest..."
-            placeholderTextColor={Colors.dark.textPlaceholder}
-            value={vibe}
-            onChangeText={setVibe}
-            multiline
-            editable={!isGenerating}
-            textAlignVertical="top"
+        {/* Header */}
+        <View style={styles.header}>
+          <View>
+            <ThemedText style={styles.greeting}>Good evening,</ThemedText>
+            <View style={styles.nameContainer}>
+              <ThemedText style={styles.name}>
+                {profile?.full_name?.split(" ")[0].toUpperCase() || "USER"}
+              </ThemedText>
+              <View style={styles.onlineDot} />
+            </View>
+          </View>
+          <Pressable
+            style={styles.notifButton}
+            onPress={() => navigation.navigate("Notifications")}
+          >
+            <BlurView intensity={30} tint="dark" style={styles.notifBlur}>
+              <Bell size={20} color="#FFF" />
+              <View style={styles.notifBadge} />
+            </BlurView>
+          </Pressable>
+        </View>
+
+        {/* Main Card */}
+        <Animated.View
+          entering={FadeInDown.springify()}
+          style={styles.mainCardContainer}
+        >
+          <BlurView intensity={40} tint="dark" style={styles.mainCard}>
+            <LinearGradient
+              colors={["rgba(255,255,255,0.05)", "rgba(255,255,255,0.01)"]}
+              style={styles.cardGradient}
+            >
+              <View style={styles.cardHeader}>
+                <View style={[styles.avatarContainer]}>
+                  <Animated.View
+                    style={[styles.avatarGlow, glowStyle]}
+                  />
+                  <Image
+                    source={{ uri: profile?.avatar_url || "https://github.com/shadcn.png" }}
+                    style={styles.avatar}
+                    contentFit="cover"
+                  />
+                </View>
+                <View style={styles.cardInfo}>
+                  <ThemedText style={styles.cardName} numberOfLines={1}>
+                    {profile?.full_name || "Nexus User"}
+                  </ThemedText>
+                  <ThemedText style={styles.cardRole}>
+                    {profile?.vibe || "Digital Nomad"}
+                  </ThemedText>
+                  <View style={styles.companyRow}>
+                    <Crown size={12} color="#22c55e" />
+                    <ThemedText style={styles.companyText}>
+                      Nex Pro Member
+                    </ThemedText>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.statsRow}>
+                <View style={styles.statItem}>
+                  <Users size={16} color="#94a3b8" />
+                  <View>
+                    <ThemedText style={styles.statValue}>
+                      {profile?.connectionsCount || 4}
+                    </ThemedText>
+                    <ThemedText style={styles.statLabel}>Connections</ThemedText>
+                  </View>
+                </View>
+                <View style={styles.statDivider} />
+                <View style={styles.statItem}>
+                  <Eye size={16} color="#94a3b8" />
+                  <View>
+                    <ThemedText style={styles.statValue}>
+                      {profile?.viewsCount || 120}
+                    </ThemedText>
+                    <ThemedText style={styles.statLabel}>Profile Views</ThemedText>
+                  </View>
+                </View>
+              </View>
+
+              <Pressable
+                style={styles.viewCardBtn}
+                onPress={() => navigation.navigate("MyCard")}
+              >
+                <LinearGradient
+                  colors={["#22c55e", "#16a34a"]}
+                  style={styles.viewCardGradient}
+                  start={{ x: 0, y: 0 }}
+                  end={{ x: 1, y: 0 }}
+                >
+                  <ThemedText style={styles.viewCardText}>
+                    View My Card
+                  </ThemedText>
+                </LinearGradient>
+              </Pressable>
+            </LinearGradient>
+          </BlurView>
+        </Animated.View>
+
+        {/* Quick Actions */}
+        <View style={styles.sectionHeader}>
+          <ThemedText style={styles.sectionTitle}>Quick Actions</ThemedText>
+        </View>
+        <View style={styles.actionsGrid}>
+          <QuickAction
+            icon={Crown}
+            label="My Event"
+            color="#f59e0b"
+            delay={100}
+            onPress={() => navigation.navigate("MyTickets")}
+          />
+          <QuickAction
+            icon={QrCode}
+            label="My Card"
+            color="#22d3ee"
+            delay={200}
+            onPress={() => navigation.navigate("MyCard")}
+          />
+          <QuickAction
+            icon={Plus}
+            label="Create Post"
+            color="#22c55e"
+            delay={300}
+            onPress={() => { }} // TODO: Add create post
+          />
+          <QuickAction
+            icon={Calendar}
+            label="Events"
+            color="#f472b6"
+            delay={400}
+            onPress={() => navigation.navigate("Events")}
           />
         </View>
 
-        <AnimatedPressable
-          onPress={handleGenerate}
-          onPressIn={handlePressIn}
-          onPressOut={handlePressOut}
-          disabled={isGenerating || !isOnline || !vibe.trim()}
-          style={[
-            styles.generateButtonWrapper,
-            buttonAnimatedStyle,
-            (!isOnline || !vibe.trim()) && styles.buttonDisabled,
-          ]}
-        >
-          <LinearGradient
-            colors={Gradients.generateButton}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.generateButton}
-          >
-            {isGenerating ? (
-              <View style={styles.generatingContent}>
-                <ActivityIndicator color={Colors.dark.text} size="small" />
-                <ThemedText type="button" style={styles.buttonText}>
-                  TRANSMITTING...
-                </ThemedText>
-              </View>
-            ) : (
-              <View style={styles.buttonContent}>
-                <Sparkles size={20} color={Colors.dark.text} />
-                <ThemedText type="button" style={styles.buttonText}>
-                  {isOnline ? "GENERATE" : "RECONNECTING..."}
-                </ThemedText>
-              </View>
-            )}
-          </LinearGradient>
-        </AnimatedPressable>
+        {/* Recent Connections */}
+        <View style={[styles.sectionHeader, { marginTop: 32 }]}>
+          <ThemedText style={styles.sectionTitle}>Recent Connections</ThemedText>
+          <Pressable onPress={() => navigation.navigate("Connections")}>
+            <ThemedText style={styles.seeAllText}>See All</ThemedText>
+          </Pressable>
+        </View>
 
-        <View style={styles.viewport}>
-          {htmlContent && !isGenerating ? (
-            <View style={styles.webviewContainer}>
-              <WebView
-                source={{ html: htmlContent }}
-                style={styles.webview}
-                javaScriptEnabled
-                scalesPageToFit
-                originWhitelist={["*"]}
-                // Security hardening
-                allowFileAccess={false}
-                allowFileAccessFromFileURLs={false}
-                allowUniversalAccessFromFileURLs={false}
-                mixedContentMode="never"
-                domStorageEnabled={false}
-                thirdPartyCookiesEnabled={false}
-                cacheEnabled={false}
-              />
-              <Pressable
-                style={[
-                  styles.fullscreenButton,
-                  { bottom: insets.bottom + Spacing.lg },
-                ]}
-                onPress={handleFullscreen}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.connectionsScroll}
+        >
+          {connections.length > 0 ? (
+            connections.map((conn: any, index: number) => (
+              <Animated.View
+                key={conn.id}
+                entering={FadeInRight.delay(index * 100).springify()}
               >
-                <Maximize2 size={20} color={Colors.dark.text} />
-              </Pressable>
-            </View>
+                <Pressable
+                  style={styles.connectionCard}
+                  onPress={() => navigation.navigate("ConnectionDetail", { id: conn.id })}
+                >
+                  <BlurView intensity={20} tint="dark" style={styles.connectionBlur}>
+                    <Image
+                      source={{ uri: conn.avatar_url || "https://github.com/shadcn.png" }}
+                      style={styles.connectionAvatar}
+                    />
+                    <ThemedText style={styles.connName} numberOfLines={1}>
+                      {conn.full_name}
+                    </ThemedText>
+                    <ThemedText style={styles.connRole} numberOfLines={1}>
+                      {conn.vibe || "Professional"}
+                    </ThemedText>
+                  </BlurView>
+                </Pressable>
+              </Animated.View>
+            ))
           ) : (
-            <View style={styles.emptyViewport}>
-              <View style={styles.gridPattern}>
-                {[...Array(12)].map((_, i) => (
-                  <View
-                    key={`h-${i}`}
-                    style={[
-                      styles.gridLine,
-                      styles.gridLineHorizontal,
-                      { top: `${(i + 1) * 8}%` },
-                    ]}
-                  />
-                ))}
-                {[...Array(8)].map((_, i) => (
-                  <View
-                    key={`v-${i}`}
-                    style={[
-                      styles.gridLine,
-                      styles.gridLineVertical,
-                      { left: `${(i + 1) * 12.5}%` },
-                    ]}
-                  />
-                ))}
-              </View>
-              <ThemedText type="small" style={styles.emptyText}>
-                {isGenerating
-                  ? LOADING_MESSAGES[loadingMessageIndex]
-                  : "Waiting for input coordinates..."}
-              </ThemedText>
+            <View style={styles.emptyConnections}>
+              <ThemedText style={styles.emptyText}>No recent connections</ThemedText>
             </View>
           )}
-
-          {showFlash ? (
-            <Animated.View style={[styles.flash, flashStyle]} />
-          ) : null}
-        </View>
-      </KeyboardAvoidingView>
+        </ScrollView>
+      </ScrollView>
     </View>
   );
 }
@@ -421,147 +365,265 @@ export default function DashboardScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: Colors.dark.backgroundRoot,
+    backgroundColor: "#020205",
+  },
+  scrollContent: {
+    paddingHorizontal: 20,
   },
   header: {
     flexDirection: "row",
-    alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: Spacing.xl,
-    paddingVertical: Spacing.md,
+    alignItems: "flex-start",
+    marginBottom: 24,
   },
-  avatarButton: {
-    padding: Spacing.xs,
+  greeting: {
+    fontSize: 16,
+    color: "#94a3b8",
+    marginBottom: 4,
   },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: Colors.dark.backgroundSecondary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  statusContainer: {
+  nameContainer: {
     flexDirection: "row",
     alignItems: "center",
   },
-  statusDot: {
+  name: {
+    fontSize: 24,
+    fontWeight: "800",
+    color: "#FFF",
+    letterSpacing: 0.5,
+  },
+  onlineDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    marginRight: Spacing.sm,
+    backgroundColor: "#22c55e",
+    marginLeft: 8,
+    shadowColor: "#22c55e",
+    shadowOpacity: 0.8,
+    shadowRadius: 8,
   },
-  statusText: {
-    color: Colors.dark.textSecondary,
-    letterSpacing: 1,
-  },
-  signOutButton: {
-    padding: Spacing.sm,
-  },
-  content: {
-    flex: 1,
-  },
-  commandConsole: {
-    height: SCREEN_HEIGHT * 0.2,
-    marginHorizontal: Spacing.xl,
-    marginTop: Spacing.md,
-    backgroundColor: Colors.dark.backgroundSecondary,
-    borderRadius: BorderRadius.lg,
-    padding: Spacing.lg,
-  },
-  vibeInput: {
-    flex: 1,
-    color: Colors.dark.text,
-    fontSize: 14,
-    fontFamily: Fonts?.mono,
-  },
-  generateButtonWrapper: {
-    marginHorizontal: Spacing.xl,
-    marginTop: -Spacing.lg,
-    zIndex: 10,
-    borderRadius: BorderRadius.md,
+  notifButton: {
+    borderRadius: 20,
     overflow: "hidden",
-    ...Shadows.button,
   },
-  generateButton: {
-    height: Spacing.buttonHeight,
-    borderRadius: BorderRadius.md,
+  notifBlur: {
+    padding: 12,
+    backgroundColor: "rgba(255,255,255,0.05)",
+  },
+  notifBadge: {
+    position: "absolute",
+    top: 10,
+    right: 12,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#ef4444",
+  },
+
+  // Main Card
+  mainCardContainer: {
+    borderRadius: 24,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    shadowColor: "#22c55e",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.15,
+    shadowRadius: 20,
+    marginBottom: 32,
+  },
+  mainCard: {
+    backgroundColor: "rgba(255,255,255,0.03)",
+  },
+  cardGradient: {
+    padding: 24,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginBottom: 24,
+  },
+  avatarContainer: {
+    marginRight: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  buttonDisabled: {
-    opacity: 0.5,
+  avatar: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.2)",
   },
-  buttonContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.sm,
+  avatarGlow: {
+    position: "absolute",
+    width: 76,
+    height: 76,
+    borderRadius: 38,
+    borderWidth: 2,
+    borderColor: "#22c55e",
   },
-  generatingContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: Spacing.sm,
-  },
-  buttonText: {
-    color: Colors.dark.text,
-  },
-  viewport: {
+  cardInfo: {
     flex: 1,
-    marginTop: Spacing["2xl"],
-    marginHorizontal: Spacing.xl,
-    backgroundColor: Colors.dark.backgroundDefault,
-    borderTopLeftRadius: BorderRadius.lg,
-    borderTopRightRadius: BorderRadius.lg,
+  },
+  cardName: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFF",
+    marginBottom: 4,
+  },
+  cardRole: {
+    fontSize: 14,
+    color: "#94a3b8",
+    marginBottom: 8,
+  },
+  companyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  companyText: {
+    fontSize: 12,
+    color: "#cbd5e1",
+    fontWeight: "500",
+  },
+  statsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(0,0,0,0.3)",
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 20,
+  },
+  statItem: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    justifyContent: "center",
+  },
+  statDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    marginHorizontal: 8,
+  },
+  statValue: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#FFF",
+  },
+  statLabel: {
+    fontSize: 11,
+    color: "#94a3b8",
+  },
+  viewCardBtn: {
+    borderRadius: 12,
     overflow: "hidden",
   },
-  webviewContainer: {
-    flex: 1,
+  viewCardGradient: {
+    paddingVertical: 14,
+    alignItems: "center",
   },
-  webview: {
-    flex: 1,
-    backgroundColor: "transparent",
+  viewCardText: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#000",
   },
-  fullscreenButton: {
-    position: "absolute",
-    right: Spacing.lg,
+
+  // Actions
+  sectionHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 16,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#FFF",
+  },
+  seeAllText: {
+    fontSize: 14,
+    color: "#6366f1",
+    fontWeight: "600",
+  },
+  actionsGrid: {
+    flexDirection: "row",
+    gap: 12,
+    justifyContent: "space-between",
+  },
+  actionButton: {
+    width: (width - 40 - 36) / 4,
+    aspectRatio: 1,
+    borderRadius: 20,
+    overflow: "hidden",
+  },
+  actionBlur: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.05)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  actionIconContainer: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: "rgba(0,0,0,0.3)",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    marginBottom: 8,
+  },
+  actionLabel: {
+    fontSize: 11,
+    color: "#cbd5e1",
+    fontWeight: "500",
+  },
+
+  // Connections
+  connectionsScroll: {
+    paddingRight: 20,
+    gap: 12,
+  },
+  connectionCard: {
+    width: 110,
+    height: 140,
+    borderRadius: 20,
+    overflow: "hidden",
+  },
+  connectionBlur: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 12,
+    backgroundColor: "rgba(255,255,255,0.05)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
+  },
+  connectionAvatar: {
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: Colors.dark.backgroundSecondary,
-    alignItems: "center",
-    justifyContent: "center",
-    ...Shadows.button,
+    marginBottom: 12,
   },
-  emptyViewport: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: Spacing["2xl"],
+  connName: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#FFF",
+    marginBottom: 4,
+    textAlign: "center",
   },
-  gridPattern: {
-    ...StyleSheet.absoluteFillObject,
+  connRole: {
+    fontSize: 11,
+    color: "#94a3b8",
+    textAlign: "center",
   },
-  gridLine: {
-    position: "absolute",
-    backgroundColor: Colors.dark.backgroundSecondary,
-  },
-  gridLineHorizontal: {
-    left: 0,
-    right: 0,
-    height: 1,
-  },
-  gridLineVertical: {
-    top: 0,
-    bottom: 0,
-    width: 1,
+  emptyConnections: {
+    padding: 20,
   },
   emptyText: {
-    color: Colors.dark.textPlaceholder,
-    textAlign: "center",
-    fontFamily: Fonts?.mono,
-  },
-  flash: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "#FFFFFF",
-  },
+    color: "#64748b",
+  }
 });

@@ -93,7 +93,7 @@ export default function OnboardingScreen({
   const completeOnboarding = async () => {
     try {
       await AsyncStorage.setItem("@nex_onboarding_complete", "true");
-    } catch {}
+    } catch { }
     navigation.replace("Auth");
   };
 
@@ -101,7 +101,7 @@ export default function OnboardingScreen({
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const onViewableItemsChanged = useRef(({ viewableItems }: any) => {
@@ -297,6 +297,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 32,
+    lineHeight: 40,
     fontWeight: "800",
     color: "#FFFFFF",
     textAlign: "center",
@@ -304,6 +305,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 18,
+    lineHeight: 24,
     fontWeight: "500",
     color: "#6366f1",
     textAlign: "center",

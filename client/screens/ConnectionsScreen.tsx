@@ -1,45 +1,31 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   StyleSheet,
   View,
+  TextInput,
+  ScrollView,
   Pressable,
+  Image,
   Dimensions,
   Platform,
-  Image,
-  RefreshControl,
-  TextInput,
 } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { LinearGradient } from "expo-linear-gradient";
-import { BlurView } from "expo-blur";
-import * as Haptics from "expo-haptics";
-import Animated, {
-  FadeIn,
-  FadeInDown,
-  FadeInUp,
-  SlideInRight,
-  useSharedValue,
-  useAnimatedStyle,
-  withSpring,
-  withTiming,
-  interpolate,
-  Layout,
-} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { useFocusEffect } from "@react-navigation/native";
+import { BlurView } from "expo-blur";
+import { LinearGradient } from "expo-linear-gradient";
+import * as Haptics from "expo-haptics";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
-  Users,
-  Star,
-  MessageSquare,
-  Heart,
   Search,
-  Grid3X3,
-  List,
-  X,
+  MoreVertical,
+  MessageSquare,
   UserPlus,
+  ArrowLeft,
   Filter,
-  SortAsc,
+  Star,
+  ArrowUpDown,
+  X,
+  Check
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -48,962 +34,398 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
 const { width } = Dimensions.get("window");
-const CARD_WIDTH = (width - 48) / 2;
 
 interface ConnectionsScreenProps {
   navigation: NativeStackNavigationProp<any>;
 }
 
-interface Connection {
-  id: string;
-  connected_user_id: string;
-  relationship_strength: number;
-  is_favorite: boolean;
-  last_interaction_at: string;
-  created_at: string;
-  notes: string;
-  profile: {
-    id: string;
-    full_name: string;
-    headline: string;
-    avatar_url: string | null;
-    job_title: string;
-    company_name: string;
-    professional_category: string;
-  };
-}
-
-type ViewMode = "grid" | "list";
-type FilterType = "all" | "favorites" | "recent";
-type SortType = "name" | "recent" | "strength";
-
-export default function ConnectionsScreen({
-  navigation,
-}: ConnectionsScreenProps) {
+export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [connections, setConnections] = useState<Connection[]>([]);
-  const [filteredConnections, setFilteredConnections] = useState<Connection[]>(
-    [],
-  );
-  const [isLoading, setIsLoading] = useState(true);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [filter, setFilter] = useState<FilterType>("all");
-  const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<SortType>("recent");
-  const [showSearch, setShowSearch] = useState(false);
+  const [activeFilter, setActiveFilter] = useState<'all' | 'favorites'>('all');
 
-  // Animation values
-  const searchBarHeight = useSharedValue(0);
-
-  useFocusEffect(
-    useCallback(() => {
-      fetchConnections();
-    }, [user]),
-  );
-
-  useEffect(() => {
-    filterAndSortConnections();
-  }, [connections, filter, searchQuery, sortBy]);
-
-  useEffect(() => {
-    searchBarHeight.value = withSpring(showSearch ? 56 : 0, {
-      damping: 15,
-      stiffness: 100,
-    });
-  }, [showSearch]);
-
-  const fetchConnections = async () => {
-    if (!user) return;
-
-    try {
+  // --- 1. FETCH ACCEPTED CONNECTIONS ---
+  const { data: connections = [], isLoading } = useQuery({
+    queryKey: ['connections', user?.id],
+    queryFn: async () => {
+      if (!user) return [];
       const { data, error } = await supabase
-        .from("connections")
-        .select(
-          `
-                    id,
-                    connected_user_id,
-                    relationship_strength,
-                    is_favorite,
-                    last_interaction_at,
-                    created_at,
-                    notes,
-                    profile:connected_user_id (
-                        id,
-                        full_name,
-                        headline,
-                        avatar_url,
-                        job_title,
-                        company_name,
-                        professional_category
-                    )
-                `,
-        )
-        .eq("user_id", user.id)
-        .order("last_interaction_at", { ascending: false });
+        .from('connections')
+        .select(`
+                  id, relationship_strength, is_favorite, created_at, status,
+                  profile:connected_user_id (id, full_name, avatar_url, job_title, company_name)
+              `)
+        .eq('user_id', user.id)
+        // If your DB uses status, uncomment next line. For now, assume all in table are connections unless marked otherwise.
+        // .eq('status', 'accepted') 
+        .order('created_at', { ascending: false });
 
-      if (error) throw error;
+      if (error) console.error("Error fetching connections:", error);
 
-      const mappedConnections: Connection[] = (data || []).map((item) => {
-        const profileData = Array.isArray(item.profile)
-          ? item.profile[0]
-          : item.profile;
-        return {
-          id: item.id,
-          connected_user_id: item.connected_user_id,
-          relationship_strength: item.relationship_strength,
-          is_favorite: item.is_favorite,
-          last_interaction_at: item.last_interaction_at,
-          created_at: item.created_at,
-          notes: item.notes,
-          profile: profileData || {
-            id: item.connected_user_id,
-            full_name: "Unknown",
-            headline: "",
-            avatar_url: null,
-            job_title: "",
-            company_name: "",
-            professional_category: "",
-          },
-        };
-      });
+      return (data || []).map((item: any) => ({
+        id: item.id,
+        userId: item.profile?.id,
+        name: item.profile?.full_name || 'Nex User',
+        role: item.profile?.job_title,
+        company: item.profile?.company_name,
+        avatar: item.profile?.avatar_url,
+        isFavorite: item.is_favorite,
+        strength: item.relationship_strength,
+        status: item.status
+      })).filter((c: any) => c.status !== 'pending'); // Client-side filter if needed
+    },
+    enabled: !!user
+  });
 
-      setConnections(mappedConnections);
-    } catch (e) {
-      console.log("Error fetching connections:", e);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+  // --- 2. FETCH PENDING REQUESTS ---
+  // Assuming requests are rows where connected_user_id = ME and status = 'pending'
+  const { data: connectionRequests = [], refetch: refetchRequests } = useQuery({
+    queryKey: ['connection-requests', user?.id],
+    queryFn: async () => {
+      if (!user) return [];
+      // Queries connections where I am the TARGET
+      const { data } = await supabase
+        .from('connections')
+        .select(`
+                  id, created_at,
+                  profile:user_id (id, full_name, avatar_url)
+              `)
+        .eq('connected_user_id', user.id)
+        .eq('status', 'pending');
+
+      return (data || []).map((item: any) => ({
+        id: item.id,
+        name: item.profile?.full_name || 'Nex User',
+        avatar: item.profile?.avatar_url,
+        requesterId: item.profile?.id
+      }));
+    },
+    enabled: !!user
+  });
+
+  // --- 3. FETCH SUGGESTIONS (Real logic) ---
+  const { data: suggestions = [] } = useQuery({
+    queryKey: ['suggestions', user?.id],
+    queryFn: async () => {
+      if (!user) return [];
+      // Simple logic: profiles excluding me and my existing connections
+      const connectedIds = connections.map((c: any) => c.userId);
+      const { data } = await supabase
+        .from('profiles')
+        .select('id, full_name, avatar_url, job_title')
+        .neq('id', user.id)
+        .not('id', 'in', `(${connectedIds.length ? connectedIds.join(',') : '00000000-0000-0000-0000-000000000000'})`)
+        .limit(5);
+
+      return data || [];
+    },
+    enabled: !!user && connections.length >= 0
+  });
+
+  // --- ACTIONS ---
+  const handleRequest = async (id: string, action: 'accept' | 'ignore') => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    if (action === 'accept') {
+      await supabase.from('connections').update({ status: 'accepted' }).eq('id', id);
+      // Sync flip side if needed (depending on DB logic)
+    } else {
+      await supabase.from('connections').delete().eq('id', id);
     }
+    refetchRequests();
+    queryClient.invalidateQueries({ queryKey: ['connections'] });
   };
 
-  const filterAndSortConnections = () => {
-    let filtered = [...connections];
-
-    // Apply filter
-    if (filter === "favorites") {
-      filtered = filtered.filter((c) => c.is_favorite);
-    } else if (filter === "recent") {
-      const oneWeekAgo = new Date();
-      oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
-      filtered = filtered.filter((c) => new Date(c.created_at) > oneWeekAgo);
-    }
-
-    // Apply search
-    if (searchQuery.trim()) {
-      const query = searchQuery.toLowerCase();
-      filtered = filtered.filter(
-        (c) =>
-          c.profile?.full_name?.toLowerCase().includes(query) ||
-          c.profile?.headline?.toLowerCase().includes(query) ||
-          c.profile?.company_name?.toLowerCase().includes(query) ||
-          c.profile?.job_title?.toLowerCase().includes(query),
-      );
-    }
-
-    // Apply sort
-    filtered.sort((a, b) => {
-      switch (sortBy) {
-        case "name":
-          return (a.profile?.full_name || "").localeCompare(
-            b.profile?.full_name || "",
-          );
-        case "strength":
-          return (
-            (b.relationship_strength || 0) - (a.relationship_strength || 0)
-          );
-        case "recent":
-        default:
-          return (
-            new Date(b.last_interaction_at || b.created_at).getTime() -
-            new Date(a.last_interaction_at || a.created_at).getTime()
-          );
-      }
-    });
-
-    setFilteredConnections(filtered);
-  };
-
-  const triggerHaptic = async () => {
-    if (Platform.OS === "web") return;
-    try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
-  };
-
-  const toggleFavorite = async (connection: Connection) => {
-    triggerHaptic();
-    const newValue = !connection.is_favorite;
-
-    setConnections((prev) =>
-      prev.map((c) =>
-        c.id === connection.id ? { ...c, is_favorite: newValue } : c,
-      ),
+  const toggleFavorite = async (connId: string, currentStatus: boolean) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    queryClient.setQueryData(['connections', user?.id], (old: any[]) =>
+      old.map(c => c.id === connId ? { ...c, isFavorite: !currentStatus } : c)
     );
-
-    await supabase
-      .from("connections")
-      .update({ is_favorite: newValue })
-      .eq("id", connection.id);
+    await supabase.from('connections').update({ is_favorite: !currentStatus }).eq('id', connId);
+    queryClient.invalidateQueries({ queryKey: ['connections'] });
   };
 
-  const onRefresh = () => {
-    setIsRefreshing(true);
-    fetchConnections();
-  };
+  const filteredConnections = useMemo(() => {
+    return connections.filter((c: any) => {
+      const matchesSearch = c.name.toLowerCase().includes(searchQuery.toLowerCase());
+      const matchesFilter = activeFilter === 'all' || (activeFilter === 'favorites' && c.isFavorite);
+      return matchesSearch && matchesFilter;
+    });
+  }, [connections, searchQuery, activeFilter]);
 
-  const getStrengthColor = (strength: number) => {
-    if (strength >= 75) return "#22c55e";
-    if (strength >= 50) return "#6366f1";
-    if (strength >= 25) return "#f59e0b";
-    return "#757575";
-  };
-
-  const openChat = async (connection: Connection) => {
-    triggerHaptic();
-    if (!user) return;
-
-    try {
-      const { data: existingChat } = await supabase
-        .from("chats")
-        .select("id")
-        .or(
-          `and(user1_id.eq.${user.id},user2_id.eq.${connection.connected_user_id}),and(user1_id.eq.${connection.connected_user_id},user2_id.eq.${user.id})`,
-        )
-        .single();
-
-      if (existingChat) {
-        navigation.navigate("ChatRoom", { chatId: existingChat.id });
-        return;
-      }
-
-      const { data: newChat, error } = await supabase
-        .from("chats")
-        .insert({
-          user1_id: user.id,
-          user2_id: connection.connected_user_id,
-        })
-        .select("id")
-        .single();
-
-      if (error) throw error;
-      if (newChat) {
-        navigation.navigate("ChatRoom", { chatId: newChat.id });
-      }
-    } catch (e) {
-      console.log("Error opening chat:", e);
-    }
-  };
-
-  const searchBarStyle = useAnimatedStyle(() => ({
-    height: searchBarHeight.value,
-    opacity: interpolate(searchBarHeight.value, [0, 56], [0, 1]),
-    overflow: "hidden",
-  }));
-
-  // Grid Card Component
-  const GridCard = ({ item, index }: { item: Connection; index: number }) => (
-    <Animated.View
-      entering={FadeInUp.delay(Math.min(index * 50, 200)).springify()}
-      style={styles.gridCard}
+  const renderConnectionCard = ({ item }: { item: any }) => (
+    <Pressable
+      style={styles.card}
+      onPress={() => navigation.navigate('ConnectionDetail', { id: item.userId })}
+      accessible={true}
+      accessibilityLabel={`View profile of ${item.name}`}
+      accessibilityRole="button"
     >
-      <Pressable
-        style={styles.gridCardPressable}
-        onPress={() => {
-          triggerHaptic();
-          navigation.navigate("ConnectionDetail", {
-            id: item.connected_user_id,
-          });
-        }}
-      >
-        <LinearGradient
-          colors={["#1a1a2e", "#16213e"]}
-          style={styles.gridCardGradient}
-        >
-          {/* Favorite Badge */}
-          <Pressable
-            onPress={(e) => {
-              e.stopPropagation();
-              toggleFavorite(item);
-            }}
-            style={styles.favoriteButton}
-          >
-            <Heart
-              size={16}
-              color={item.is_favorite ? "#ef4444" : "#6b7280"}
-              fill={item.is_favorite ? "#ef4444" : "transparent"}
-            />
-          </Pressable>
-
-          {/* Avatar */}
-          <View style={styles.gridAvatarContainer}>
-            {item.profile?.avatar_url ? (
-              <Image
-                source={{ uri: item.profile.avatar_url }}
-                style={styles.gridAvatar}
-              />
-            ) : (
-              <LinearGradient
-                colors={["#6366f1", "#a855f7"]}
-                style={styles.gridAvatarPlaceholder}
-              >
-                <ThemedText style={styles.gridAvatarText}>
-                  {item.profile?.full_name?.charAt(0) || "?"}
-                </ThemedText>
-              </LinearGradient>
-            )}
-            {/* Strength indicator ring */}
-            <View
-              style={[
-                styles.strengthRing,
-                {
-                  borderColor: getStrengthColor(
-                    item.relationship_strength || 50,
-                  ),
-                },
-              ]}
-            />
-          </View>
-
-          {/* Info */}
-          <ThemedText style={styles.gridName} numberOfLines={1}>
-            {item.profile?.full_name || "Unknown"}
-          </ThemedText>
-          <ThemedText style={styles.gridHeadline} numberOfLines={2}>
-            {item.profile?.headline || item.profile?.job_title || "No headline"}
-          </ThemedText>
-
-          {/* Quick Actions */}
-          <View style={styles.gridActions}>
-            <Pressable
-              style={styles.gridActionButton}
-              onPress={(e) => {
-                e.stopPropagation();
-                openChat(item);
-              }}
-            >
-              <MessageSquare size={16} color="#6366f1" />
-            </Pressable>
-          </View>
-        </LinearGradient>
-      </Pressable>
-    </Animated.View>
-  );
-
-  // List Card Component
-  const ListCard = ({ item, index }: { item: Connection; index: number }) => (
-    <Animated.View
-      entering={SlideInRight.delay(Math.min(index * 40, 200)).springify()}
-    >
-      <Pressable
-        style={styles.listCard}
-        onPress={() => {
-          triggerHaptic();
-          navigation.navigate("ConnectionDetail", {
-            id: item.connected_user_id,
-          });
-        }}
-      >
-        <BlurView intensity={20} tint="dark" style={styles.listCardContent}>
-          {/* Avatar */}
-          {item.profile?.avatar_url ? (
-            <Image
-              source={{ uri: item.profile.avatar_url }}
-              style={styles.listAvatar}
-            />
+      <View style={styles.cardHeader}>
+        <View style={styles.avatarContainer}>
+          {item.avatar ? (
+            <Image source={{ uri: item.avatar }} style={styles.avatar} />
           ) : (
-            <LinearGradient
-              colors={["#6366f1", "#a855f7"]}
-              style={styles.listAvatarPlaceholder}
-            >
-              <ThemedText style={styles.listAvatarText}>
-                {item.profile?.full_name?.charAt(0) || "?"}
-              </ThemedText>
-            </LinearGradient>
-          )}
-
-          {/* Info */}
-          <View style={styles.listInfoContainer}>
-            <View style={styles.listNameRow}>
-              <ThemedText style={styles.listName} numberOfLines={1}>
-                {item.profile?.full_name || "Unknown"}
-              </ThemedText>
-              {item.is_favorite && (
-                <Heart size={14} color="#ef4444" fill="#ef4444" />
-              )}
+            <View style={[styles.avatar, styles.placeholderAvatar]}>
+              <ThemedText style={{ fontSize: 18, color: '#FFF' }}>{item.name[0]}</ThemedText>
             </View>
-            <ThemedText style={styles.listHeadline} numberOfLines={1}>
-              {item.profile?.headline ||
-                item.profile?.job_title ||
-                "No headline"}
-            </ThemedText>
-            {item.profile?.company_name && (
-              <ThemedText style={styles.listCompany} numberOfLines={1}>
-                {item.profile.company_name}
-              </ThemedText>
-            )}
-          </View>
-
-          {/* Actions */}
-          <View style={styles.listActions}>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                toggleFavorite(item);
-              }}
-              style={styles.listActionButton}
-            >
-              <Heart
-                size={18}
-                color={item.is_favorite ? "#ef4444" : "#6b7280"}
-                fill={item.is_favorite ? "#ef4444" : "transparent"}
-              />
-            </Pressable>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation();
-                openChat(item);
-              }}
-              style={styles.listActionButton}
-            >
-              <MessageSquare size={18} color="#6366f1" />
-            </Pressable>
-          </View>
-        </BlurView>
-      </Pressable>
-    </Animated.View>
-  );
-
-  const renderEmpty = () => (
-    <Animated.View entering={FadeIn.delay(200)} style={styles.emptyContainer}>
-      <LinearGradient
-        colors={["rgba(99, 102, 241, 0.1)", "rgba(168, 85, 247, 0.05)"]}
-        style={styles.emptyIconBg}
-      >
-        <Users size={48} color="#6366f1" />
-      </LinearGradient>
-      <ThemedText style={styles.emptyTitle}>
-        {filter === "favorites"
-          ? "No Favorites Yet"
-          : searchQuery
-            ? "No Results Found"
-            : "No Connections Yet"}
-      </ThemedText>
-      <ThemedText style={styles.emptyText}>
-        {filter === "favorites"
-          ? "Tap the heart on connections you want to keep close"
-          : searchQuery
-            ? "Try a different search term"
-            : "Scan QR codes to build your network"}
-      </ThemedText>
-      {filter === "all" && !searchQuery && (
+          )}
+          {item.strength > 70 && <View style={styles.onlineBadge} />}
+        </View>
         <Pressable
-          onPress={() => navigation.navigate("Scanner")}
-          style={styles.emptyButton}
+          onPress={() => toggleFavorite(item.id, item.isFavorite)}
+          style={{ padding: 4 }}
+          accessibilityLabel={item.isFavorite ? "Remove from favorites" : "Add to favorites"}
+          accessibilityRole="button"
         >
-          <LinearGradient
-            colors={["#6366f1", "#a855f7"]}
-            style={styles.emptyButtonGradient}
-          >
-            <UserPlus size={18} color="#FFFFFF" />
-            <ThemedText style={styles.emptyButtonText}>
-              Add Connection
-            </ThemedText>
-          </LinearGradient>
+          {item.isFavorite ? <Star size={16} color="#fbbf24" fill="#fbbf24" /> : <MoreVertical size={16} color="#52525b" />}
         </Pressable>
-      )}
-    </Animated.View>
+      </View>
+
+      <View style={styles.cardInfo}>
+        <ThemedText style={styles.name} numberOfLines={1}>{item.name}</ThemedText>
+        <ThemedText style={styles.role} numberOfLines={1}>{item.role || "Member"}</ThemedText>
+        {item.company && <ThemedText style={styles.company} numberOfLines={1}>{item.company}</ThemedText>}
+      </View>
+
+      <Pressable
+        style={styles.chatBtn}
+        onPress={() => navigation.navigate('ChatRoom', { chatId: null, userId: item.userId })}
+        accessibilityLabel={`Chat with ${item.name}`}
+        accessibilityRole="button"
+      >
+        <MessageSquare size={16} color="#6366f1" />
+      </Pressable>
+    </Pressable>
   );
 
   return (
     <View style={styles.container}>
-      <LinearGradient
-        colors={["#0a0a1a", "#050510", "#020208"]}
-        style={StyleSheet.absoluteFill}
-      />
+      <LinearGradient colors={["#050510", "#0a0a1a"]} style={StyleSheet.absoluteFill} />
 
       {/* Header */}
-      <Animated.View
-        entering={FadeIn}
-        style={[styles.header, { paddingTop: insets.top + 8 }]}
-      >
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.backButton}
-        >
-          <ArrowLeft size={22} color="#FFFFFF" />
+      <View style={[styles.header, { paddingTop: insets.top }]}>
+        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn} accessibilityLabel="Go back" accessibilityRole="button">
+          <ArrowLeft size={24} color="#FFF" />
         </Pressable>
-
-        <ThemedText style={styles.headerTitle}>My Network</ThemedText>
-
-        <View style={styles.headerActions}>
-          <Pressable
-            onPress={() => {
-              triggerHaptic();
-              setShowSearch(!showSearch);
-              if (showSearch) setSearchQuery("");
-            }}
-            style={styles.headerActionButton}
-          >
-            {showSearch ? (
-              <X size={20} color="#FFFFFF" />
-            ) : (
-              <Search size={20} color="#FFFFFF" />
-            )}
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              triggerHaptic();
-              setViewMode(viewMode === "grid" ? "list" : "grid");
-            }}
-            style={styles.headerActionButton}
-          >
-            {viewMode === "grid" ? (
-              <List size={20} color="#FFFFFF" />
-            ) : (
-              <Grid3X3 size={20} color="#FFFFFF" />
-            )}
-          </Pressable>
-        </View>
-      </Animated.View>
-
-      {/* Search Bar */}
-      <Animated.View style={[styles.searchBarContainer, searchBarStyle]}>
-        <View style={styles.searchInputWrapper}>
-          <Search size={18} color="#6b7280" />
+        <View style={styles.searchBar}>
+          <Search size={18} color="#71717a" />
           <TextInput
-            style={styles.searchInput}
             placeholder="Search connections..."
-            placeholderTextColor="#6b7280"
+            placeholderTextColor="#71717a"
+            style={styles.searchInput}
             value={searchQuery}
             onChangeText={setSearchQuery}
-            autoFocus={showSearch}
+            accessible={true}
+            accessibilityLabel="Search connections"
           />
           {searchQuery.length > 0 && (
-            <Pressable onPress={() => setSearchQuery("")}>
-              <X size={18} color="#6b7280" />
+            <Pressable onPress={() => setSearchQuery("")} accessibilityLabel="Clear search">
+              <X size={16} color="#71717a" />
             </Pressable>
           )}
         </View>
-      </Animated.View>
+      </View>
 
-      {/* Filter Tabs */}
-      <Animated.View
-        entering={FadeInDown.delay(100)}
-        style={styles.filterContainer}
-      >
-        <View style={styles.filterTabs}>
-          {(["all", "favorites", "recent"] as FilterType[]).map((f) => (
-            <Pressable
-              key={f}
-              onPress={() => {
-                triggerHaptic();
-                setFilter(f);
-              }}
-              style={[styles.filterTab, filter === f && styles.filterTabActive]}
-            >
-              {f === "favorites" && (
-                <Star size={14} color={filter === f ? "#FFFFFF" : "#6b7280"} />
-              )}
-              {f === "all" && (
-                <Users size={14} color={filter === f ? "#FFFFFF" : "#6b7280"} />
-              )}
-              {f === "recent" && (
-                <SortAsc
-                  size={14}
-                  color={filter === f ? "#FFFFFF" : "#6b7280"}
-                />
-              )}
-              <ThemedText
-                style={[
-                  styles.filterTabText,
-                  filter === f && styles.filterTabTextActive,
-                ]}
-              >
-                {f.charAt(0).toUpperCase() + f.slice(1)}
-              </ThemedText>
-            </Pressable>
-          ))}
+      <ScrollView contentContainerStyle={{ paddingBottom: 100 }} showsVerticalScrollIndicator={false}>
+        {/* Connection Requests */}
+        {connectionRequests.length > 0 && (
+          <View style={styles.section} accessible={false}>
+            <ThemedText style={styles.sectionTitle} accessibilityRole="header">Connection Requests ({connectionRequests.length})</ThemedText>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
+              {connectionRequests.map((req: any) => (
+                <View key={req.id} style={styles.requestCard}>
+                  <View style={styles.reqInfo}>
+                    <Image source={{ uri: req.avatar || "https://github.com/shadcn.png" }} style={styles.reqAvatar} />
+                    <ThemedText style={styles.reqName} numberOfLines={1}>{req.name}</ThemedText>
+                  </View>
+                  <View style={styles.reqActions}>
+                    <Pressable
+                      style={[styles.reqBtn, styles.acceptBtn]}
+                      onPress={() => handleRequest(req.id, 'accept')}
+                      accessibilityLabel="Accept request"
+                      accessibilityRole="button"
+                    >
+                      <ThemedText style={styles.reqBtnText}>Accept</ThemedText>
+                    </Pressable>
+                    <Pressable
+                      style={[styles.reqBtn, styles.ignoreBtn]}
+                      onPress={() => handleRequest(req.id, 'ignore')}
+                      accessibilityLabel="Ignore request"
+                      accessibilityRole="button"
+                    >
+                      <ThemedText style={[styles.reqBtnText, { color: '#ef4444' }]}>Ignore</ThemedText>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* Filters */}
+        <View style={styles.filterRow} accessible={false}>
+          <Pressable
+            style={[styles.filterChip, activeFilter === 'all' && styles.activeChip]}
+            onPress={() => setActiveFilter('all')}
+            accessibilityLabel="Show all connections"
+            accessibilityState={{ selected: activeFilter === 'all' }}
+          >
+            <ThemedText style={[styles.chipText, activeFilter === 'all' && { color: '#FFF' }]}>All</ThemedText>
+          </Pressable>
+          <Pressable
+            style={[styles.filterChip, activeFilter === 'favorites' && styles.activeChip]}
+            onPress={() => setActiveFilter('favorites')}
+            accessibilityLabel="Show favorites only"
+            accessibilityState={{ selected: activeFilter === 'favorites' }}
+          >
+            <Star size={12} color={activeFilter === 'favorites' ? "#FFF" : "#a1a1aa"} style={{ marginRight: 4 }} />
+            <ThemedText style={[styles.chipText, activeFilter === 'favorites' && { color: '#FFF' }]}>Favorites</ThemedText>
+          </Pressable>
         </View>
 
-        {/* Connection Count */}
-        <View style={styles.countBadge}>
-          <ThemedText style={styles.countText}>
-            {filteredConnections.length}
-          </ThemedText>
+        {/* Grid */}
+        <View style={styles.gridContainer}>
+          <FlashList
+            data={filteredConnections}
+            renderItem={renderConnectionCard}
+            estimatedItemSize={180}
+            numColumns={2}
+            scrollEnabled={false}
+          />
         </View>
-      </Animated.View>
 
-      {/* Connections List */}
-      {viewMode === "grid" ? (
-        <FlashList
-          data={filteredConnections}
-          renderItem={({ item, index }) => (
-            <GridCard item={item} index={index} />
-          )}
-          keyExtractor={(item) => item.id}
-          numColumns={2}
-          contentContainerStyle={styles.gridContent}
-          ListEmptyComponent={renderEmpty}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={onRefresh}
-              tintColor="#6366f1"
-            />
-          }
-        />
-      ) : (
-        <FlashList
-          data={filteredConnections}
-          renderItem={({ item, index }) => (
-            <ListCard item={item} index={index} />
-          )}
-          keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.listContent}
-          ListEmptyComponent={renderEmpty}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={isRefreshing}
-              onRefresh={onRefresh}
-              tintColor="#6366f1"
-            />
-          }
-        />
-      )}
+        {/* People You May Know */}
+        <View style={styles.section}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, marginBottom: 12 }}>
+            <ThemedText style={styles.sectionTitle}>People You May Know</ThemedText>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 16 }}>
+            {suggestions.map((p: any) => (
+              <View key={p.id} style={styles.suggestionCard}>
+                <Image source={{ uri: p.avatar_url || "https://github.com/shadcn.png" }} style={styles.suggAvatar} />
+                <ThemedText style={styles.suggName} numberOfLines={1}>{p.full_name || "User"}</ThemedText>
+                <Pressable
+                  style={styles.connectBtn}
+                  // Implement connect logic here in future
+                  accessibilityLabel={`Connect with ${p.full_name}`}
+                  accessibilityRole="button"
+                >
+                  <UserPlus size={16} color="#FFF" />
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </ScrollView>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#050505",
-  },
+  container: { flex: 1, backgroundColor: "#050510" },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  headerActions: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  headerActionButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  // Search Bar
-  searchBarContainer: {
-    paddingHorizontal: 16,
-    marginBottom: 8,
-  },
-  searchInputWrapper: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    gap: 12,
-    height: 48,
-  },
-  searchInput: {
-    flex: 1,
-    color: "#FFFFFF",
-    fontSize: 15,
-  },
-
-  // Filter Tabs
-  filterContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
     paddingHorizontal: 16,
     marginBottom: 16,
+    marginTop: 8
   },
-  filterTabs: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  filterTab: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    backgroundColor: "rgba(255, 255, 255, 0.05)",
-    gap: 6,
-  },
-  filterTabActive: {
-    backgroundColor: "#6366f1",
-  },
-  filterTabText: {
-    fontSize: 13,
-    color: "#6b7280",
-    fontWeight: "600",
-  },
-  filterTabTextActive: {
-    color: "#FFFFFF",
-  },
-  countBadge: {
-    backgroundColor: "rgba(99, 102, 241, 0.15)",
+  backBtn: { marginRight: 12 },
+  searchBar: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#18181b',
     paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#27272a'
   },
-  countText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#6366f1",
-  },
+  searchInput: { flex: 1, color: '#FFF', marginLeft: 8, fontSize: 16 },
 
-  // Grid View
-  gridContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 100,
-  },
-  gridCard: {
-    width: CARD_WIDTH,
-    margin: 4,
-  },
-  gridCardPressable: {
-    borderRadius: 20,
-    overflow: "hidden",
-  },
-  gridCardGradient: {
-    padding: 16,
-    alignItems: "center",
-    minHeight: 180,
-  },
-  favoriteButton: {
-    position: "absolute",
-    top: 12,
-    right: 12,
-    width: 32,
-    height: 32,
+  section: { marginBottom: 24 },
+  sectionTitle: { fontSize: 16, fontWeight: '700', color: '#FFF', marginLeft: 16, marginBottom: 12 },
+
+  // Connection Requests
+  requestCard: {
+    backgroundColor: 'rgba(255,255,255,0.05)',
     borderRadius: 16,
-    backgroundColor: "rgba(0, 0, 0, 0.3)",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 1,
+    padding: 12,
+    width: 160,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)'
   },
-  gridAvatarContainer: {
-    position: "relative",
-    marginBottom: 12,
+  reqInfo: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  reqAvatar: { width: 36, height: 36, borderRadius: 18, marginRight: 8 },
+  reqName: { color: '#FFF', fontWeight: '600', fontSize: 14, flex: 1 },
+  reqActions: { flexDirection: 'row', gap: 8 },
+  reqBtn: { flex: 1, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  acceptBtn: { backgroundColor: '#6366f1' },
+  ignoreBtn: { backgroundColor: 'transparent', borderWidth: 1, borderColor: '#ef4444' },
+  reqBtnText: { color: '#FFF', fontSize: 12, fontWeight: '600' },
+
+  // Filters
+  filterRow: { flexDirection: 'row', paddingHorizontal: 16, gap: 8, marginBottom: 16 },
+  filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    borderRadius: 20,
+    backgroundColor: '#18181b',
+    borderWidth: 1,
+    borderColor: '#27272a'
   },
-  gridAvatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+  activeChip: { backgroundColor: '#6366f1', borderColor: '#6366f1' },
+  chipText: { color: '#a1a1aa', fontSize: 13, fontWeight: '500' },
+
+  // Grid
+  gridContainer: { minHeight: 200, paddingHorizontal: 12 },
+  card: {
+    backgroundColor: '#101017',
+    borderRadius: 20,
+    padding: 16,
+    margin: 6,
+    borderWidth: 1,
+    borderColor: '#1f1f2e',
+    alignItems: 'center',
+    minHeight: 180
   },
-  gridAvatarPlaceholder: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  gridAvatarText: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  strengthRing: {
-    position: "absolute",
-    top: -3,
-    left: -3,
-    width: 70,
-    height: 70,
-    borderRadius: 35,
-    borderWidth: 3,
-  },
-  gridName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    textAlign: "center",
-    marginBottom: 4,
-  },
-  gridHeadline: {
-    fontSize: 12,
-    color: "#9ca3af",
-    textAlign: "center",
-    lineHeight: 16,
-  },
-  gridActions: {
-    marginTop: 12,
-  },
-  gridActionButton: {
+  cardHeader: { flexDirection: 'row', w: '100%', justifyContent: 'space-between', width: '100%', alignItems: 'flex-start' },
+  avatarContainer: { position: 'relative', alignSelf: 'center' },
+  avatar: { width: 64, height: 64, borderRadius: 32 },
+  placeholderAvatar: { backgroundColor: '#3f3f46', alignItems: 'center', justifyContent: 'center' },
+  onlineBadge: { position: 'absolute', bottom: 2, right: 2, width: 12, height: 12, borderRadius: 6, backgroundColor: '#22c55e', borderWidth: 2, borderColor: '#101017' },
+
+  cardInfo: { alignItems: 'center', marginTop: 12, marginBottom: 16 },
+  name: { color: '#FFF', fontSize: 16, fontWeight: '700', marginBottom: 4 },
+  role: { color: '#a1a1aa', fontSize: 12, marginBottom: 2 },
+  company: { color: '#71717a', fontSize: 11 },
+
+  chatBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: "rgba(99, 102, 241, 0.15)",
-    alignItems: "center",
-    justifyContent: "center",
+    backgroundColor: 'rgba(99,102,241,0.1)',
+    alignItems: 'center',
+    justifyContent: 'center'
   },
 
-  // List View
-  listContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 100,
-  },
-  listCard: {
-    marginBottom: 4,
-    borderRadius: 16,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.05)",
-  },
-  listCardContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
-    backgroundColor: "rgba(26, 26, 46, 0.8)",
-  },
-  listAvatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 2,
-    borderColor: "#6366f1",
-  },
-  listAvatarPlaceholder: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  listAvatarText: {
-    fontSize: 20,
-    fontWeight: "700",
-    color: "#FFFFFF",
-  },
-  listInfoContainer: {
-    flex: 1,
-    marginLeft: 14,
-  },
-  listNameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  listName: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  listHeadline: {
-    fontSize: 13,
-    color: "#d1d5db",
-    marginTop: 2,
-  },
-  listCompany: {
-    fontSize: 12,
-    color: "#6b7280",
-    marginTop: 2,
-  },
-  listStrengthContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginTop: 8,
-    gap: 8,
-  },
-  listStrengthBar: {
-    flex: 1,
-    height: 4,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
-    borderRadius: 2,
-    overflow: "hidden",
-  },
-  listStrengthFill: {
-    height: "100%",
-    borderRadius: 2,
-  },
-  listStrengthText: {
-    fontSize: 11,
-    color: "#6b7280",
-    fontWeight: "600",
-  },
-  listActions: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  listActionButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-
-  // Empty State
-  emptyContainer: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 32,
-    paddingTop: 80,
-  },
-  emptyIconBg: {
+  // Suggestions
+  suggestionCard: {
     width: 100,
-    height: 100,
-    borderRadius: 50,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 24,
-  },
-  emptyTitle: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    marginBottom: 8,
-  },
-  emptyText: {
-    fontSize: 15,
-    color: "#6b7280",
-    textAlign: "center",
-    lineHeight: 22,
-  },
-  emptyButton: {
-    marginTop: 24,
+    height: 140,
     borderRadius: 16,
-    overflow: "hidden",
+    backgroundColor: '#18181b',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8
   },
-  emptyButtonGradient: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 14,
-    paddingHorizontal: 24,
-  },
-  emptyButtonText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
+  suggAvatar: { width: 48, height: 48, borderRadius: 24, marginBottom: 8 },
+  suggName: { color: '#e4e4e7', fontSize: 12, fontWeight: '600', marginBottom: 8 },
+  connectBtn: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#22c55e', alignItems: 'center', justifyContent: 'center' }
+
 });
