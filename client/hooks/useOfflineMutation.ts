@@ -23,7 +23,7 @@ export function useOfflineMutation<
 >(
     mutationFn: (variables: TVariables) => Promise<TData>,
     options: OfflineMutationOptions<TData, TError, TVariables, TContext>
-): UseMutationResult<TData | { queued: true }, TError, TVariables, TContext> {
+): UseMutationResult<TData | { queued: boolean }, TError, TVariables, TContext> {
     const queryClient = useQueryClient();
 
     return useMutation({
@@ -43,8 +43,8 @@ export function useOfflineMutation<
                     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                 }
 
-                // Return a "Queued" object
-                return { queued: true };
+                // Return a "Queued" object that satisfies TData roughly or handled in onSuccess
+                return { queued: true } as any;
             }
 
             // 3. If Online, execute normally

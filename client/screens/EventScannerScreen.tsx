@@ -155,7 +155,7 @@ export default function EventScannerScreen({
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       }
-    } catch { }
+    } catch {}
   };
 
   const pulseStyle = useAnimatedStyle(() => ({
@@ -534,7 +534,7 @@ export default function EventScannerScreen({
             <View style={styles.celebrationContainer}>
               <LottieView
                 ref={lottieRef}
-                source={require("../../assets/animations/celebration.json")}
+                source={require("@/assets/animations/celebration.json")}
                 style={styles.celebrationLottie}
                 autoPlay
                 loop={false}
@@ -550,15 +550,15 @@ export default function EventScannerScreen({
               colors={
                 scanResult?.success
                   ? [
-                    "rgba(34, 197, 94, 0.25)",
-                    "rgba(34, 197, 94, 0.05)",
-                    "#1a1a2e",
-                  ]
+                      "rgba(34, 197, 94, 0.25)",
+                      "rgba(34, 197, 94, 0.05)",
+                      "#1a1a2e",
+                    ]
                   : [
-                    "rgba(239, 68, 68, 0.25)",
-                    "rgba(239, 68, 68, 0.05)",
-                    "#1a1a2e",
-                  ]
+                      "rgba(239, 68, 68, 0.25)",
+                      "rgba(239, 68, 68, 0.05)",
+                      "#1a1a2e",
+                    ]
               }
               style={styles.resultGradient}
             >

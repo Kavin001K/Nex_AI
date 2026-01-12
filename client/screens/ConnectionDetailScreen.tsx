@@ -273,7 +273,7 @@ export default function ConnectionDetailScreen({
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
-    } catch { }
+    } catch {}
   };
 
   const toggleFavorite = async () => {
@@ -440,10 +440,10 @@ export default function ConnectionDetailScreen({
     setShowMenu(false);
     try {
       await Share.share({
-        message: `Connect with ${profile?.full_name} on Nex AI!\n\n${profile?.headline || ""}`,
+        message: `Connect with ${profile?.full_name} on NEX Networking!\n\n${profile?.headline || ""}`,
         title: `${profile?.full_name}'s Profile`,
       });
-    } catch { }
+    } catch {}
   };
 
   const openLink = async (url: string | null, type: string) => {
@@ -952,51 +952,51 @@ export default function ConnectionDetailScreen({
           profile.github_url ||
           profile.website_url ||
           profile.twitter_url) && (
-            <Animated.View
-              entering={FadeInDown.delay(450)}
-              style={styles.section}
-            >
-              <ThemedText style={styles.sectionTitle}>Links</ThemedText>
-              <View style={styles.linksGrid}>
-                {profile.linkedin_url && (
-                  <Pressable
-                    style={styles.linkButton}
-                    onPress={() => openLink(profile.linkedin_url, "LinkedIn")}
-                  >
-                    <Linkedin size={22} color="#0A66C2" />
-                    <ThemedText style={styles.linkText}>LinkedIn</ThemedText>
-                  </Pressable>
-                )}
-                {profile.github_url && (
-                  <Pressable
-                    style={styles.linkButton}
-                    onPress={() => openLink(profile.github_url, "GitHub")}
-                  >
-                    <Github size={22} color="#FFFFFF" />
-                    <ThemedText style={styles.linkText}>GitHub</ThemedText>
-                  </Pressable>
-                )}
-                {profile.website_url && (
-                  <Pressable
-                    style={styles.linkButton}
-                    onPress={() => openLink(profile.website_url, "Website")}
-                  >
-                    <Globe size={22} color="#6366f1" />
-                    <ThemedText style={styles.linkText}>Website</ThemedText>
-                  </Pressable>
-                )}
-                {profile.twitter_url && (
-                  <Pressable
-                    style={styles.linkButton}
-                    onPress={() => openLink(profile.twitter_url, "Twitter")}
-                  >
-                    <Twitter size={22} color="#1DA1F2" />
-                    <ThemedText style={styles.linkText}>Twitter</ThemedText>
-                  </Pressable>
-                )}
-              </View>
-            </Animated.View>
-          )}
+          <Animated.View
+            entering={FadeInDown.delay(450)}
+            style={styles.section}
+          >
+            <ThemedText style={styles.sectionTitle}>Links</ThemedText>
+            <View style={styles.linksGrid}>
+              {profile.linkedin_url && (
+                <Pressable
+                  style={styles.linkButton}
+                  onPress={() => openLink(profile.linkedin_url, "LinkedIn")}
+                >
+                  <Linkedin size={22} color="#0A66C2" />
+                  <ThemedText style={styles.linkText}>LinkedIn</ThemedText>
+                </Pressable>
+              )}
+              {profile.github_url && (
+                <Pressable
+                  style={styles.linkButton}
+                  onPress={() => openLink(profile.github_url, "GitHub")}
+                >
+                  <Github size={22} color="#FFFFFF" />
+                  <ThemedText style={styles.linkText}>GitHub</ThemedText>
+                </Pressable>
+              )}
+              {profile.website_url && (
+                <Pressable
+                  style={styles.linkButton}
+                  onPress={() => openLink(profile.website_url, "Website")}
+                >
+                  <Globe size={22} color="#6366f1" />
+                  <ThemedText style={styles.linkText}>Website</ThemedText>
+                </Pressable>
+              )}
+              {profile.twitter_url && (
+                <Pressable
+                  style={styles.linkButton}
+                  onPress={() => openLink(profile.twitter_url, "Twitter")}
+                >
+                  <Twitter size={22} color="#1DA1F2" />
+                  <ThemedText style={styles.linkText}>Twitter</ThemedText>
+                </Pressable>
+              )}
+            </View>
+          </Animated.View>
+        )}
 
         {/* Contact Section - Only for connected users */}
         {isConnected && (profile.email || profile.phone) && (

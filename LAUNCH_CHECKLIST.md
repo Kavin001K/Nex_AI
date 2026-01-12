@@ -1,4 +1,4 @@
-# Nex AI - $100M Launch Checklist
+# NEX Networking App - $100M Launch Checklist
 ## Complete Feature & Bug Audit for 1-Month Launch
 
 **Created:** December 13, 2024  

@@ -58,7 +58,7 @@ const CORNER_THICKNESS = 4;
 // --- PARTICLE SYSTEM ---
 const NUM_PARTICLES = 25;
 
-const Particle = React.memo(({ active }: { active: boolean }) => {
+const Particle = ({ active }: { active: boolean }) => {
   // Random position within the scan box (PERCENTAGE 0-100)
   const randomX = useMemo(() => Math.random() * 100, []);
   const randomY = useMemo(() => Math.random() * 100, []);
@@ -104,7 +104,7 @@ const Particle = React.memo(({ active }: { active: boolean }) => {
       ]}
     />
   );
-});
+};
 
 interface ScannerScreenProps {
   navigation: NativeStackNavigationProp<any>;
@@ -164,7 +164,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
     shadowOpacity: interpolate(cornerGlow.value, [0.8, 1], [0.3, 0.8]),
   }));
 
-  const triggerHaptic = useCallback(async (
+  const triggerHaptic = async (
     type: "success" | "error" | "light" = "light",
   ) => {
     if (Platform.OS === "web") return;
@@ -179,7 +179,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
     } catch { }
-  }, []);
+  };
 
   const handleBarCodeScanned = async ({
     type,
@@ -203,15 +203,15 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         parsed = JSON.parse(data);
       } catch {
         // Not JSON - check if it's a NEX deep link URL
-        if (data.startsWith("nexai://connect/")) {
-          const userId = data.replace("nexai://connect/", "");
+        if (data.startsWith("nex://connect/")) {
+          const userId = data.replace("nex://connect/", "");
           if (userId && userId.length > 10) {
-            parsed = { type: "nexai_connect", userId };
+            parsed = { type: "nex_connect", userId };
           }
         }
       }
 
-      if (parsed && parsed.type === "nexai_connect" && parsed.userId) {
+      if (parsed && parsed.type === "nex_connect" && parsed.userId) {
         // NEX Connect QR
         setScanResult({
           type: parsed.type,
@@ -237,7 +237,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
       } else if (parsed && parsed.userId) {
         // Generic NEX QR with userId
         setScanResult({
-          type: "nexai_connect",
+          type: "nex_connect",
           userId: parsed.userId,
           name: parsed.name || "Unknown",
         });
@@ -246,7 +246,7 @@ export default function ScannerScreen({ navigation }: ScannerScreenProps) {
         // Unknown QR format
         Alert.alert(
           "Invalid QR Code",
-          "This QR code is not a Nex AI networking card. Make sure you're scanning a Nex AI user's QR code.",
+          "This QR code is not a NEX networking card. Make sure you're scanning a NEX user's QR code.",
           [{ text: "Try Again", onPress: () => setHasScanned(false) }],
         );
       }

@@ -242,7 +242,7 @@ export default function NetworkingDashboard({
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch { }
+    } catch {}
   };
 
   const handleQuickAction = (actionId: string) => {
@@ -301,7 +301,7 @@ export default function NetworkingDashboard({
             <ThemedText
               style={[styles.brandText, { color: currentTheme.accent }]}
             >
-              Nex AI
+              NEX
             </ThemedText>
           </View>
           <Pressable

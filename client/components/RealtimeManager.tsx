@@ -58,6 +58,7 @@ export function RealtimeManager() {
                 "postgres_changes",
                 { event: "*", schema: "public", table: "event_registrations", filter: `user_id=eq.${user.id}` },
                 () => {
+                    console.log("[Realtime] Event registration changed");
                     queryClient.invalidateQueries({ queryKey: ["my-tickets"] });
                     queryClient.invalidateQueries({ queryKey: ["my-profile"] }); // Updates Event Count
                     triggerNotificationHaptic();
@@ -69,6 +70,7 @@ export function RealtimeManager() {
                 "postgres_changes",
                 { event: "INSERT", schema: "public", table: "notifications", filter: `user_id=eq.${user.id}` },
                 () => {
+                    console.log("[Realtime] New notification");
                     queryClient.invalidateQueries({ queryKey: ["notifications"] });
                     queryClient.invalidateQueries({ queryKey: ["unread-count"] });
                     triggerNotificationHaptic();

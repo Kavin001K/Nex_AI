@@ -28,7 +28,7 @@
         <category android:name="android.intent.category.DEFAULT"/>
         <category android:name="android.intent.category.BROWSABLE"/>
         <data android:scheme="nexaibuilder"/>
-        <data android:scheme="exp+nex-ai"/>
+        <data android:scheme="exp+nex-networking"/>
       </intent-filter>
     </activity>
   </application>

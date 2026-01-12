@@ -136,7 +136,7 @@ export default function HelpCenterScreen({
   const handleContact = async (type: "email" | "chat") => {
     if (type === "email") {
       await Linking.openURL(
-        "mailto:support@nexai.app?subject=Help%20Request",
+        "mailto:support@nexnetworking.app?subject=Help%20Request",
       );
     } else {
       Alert.alert("Coming Soon", "Live chat support is coming soon!");

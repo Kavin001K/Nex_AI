@@ -1,4 +1,4 @@
-# NFC Setup Guide for Nex AI
+# NFC Setup Guide for NEX Networking
 
 ## Why NFC Shows "Not Working"
 
@@ -64,7 +64,7 @@ Add the following to your `app.json`:
   "expo": {
     "ios": {
       "infoPlist": {
-        "NFCReaderUsageDescription": "Nex AI uses NFC to instantly share your digital business card by tapping phones together."
+        "NFCReaderUsageDescription": "NEX uses NFC to instantly share your digital business card by tapping phones together."
       },
       "entitlements": {
         "com.apple.developer.nfc.readersession.formats": ["NDEF", "TAG"]
@@ -101,7 +101,7 @@ After the build completes:
 
 ### Reading (iOS 11+)
 - ✅ Read NDEF tags
-- ✅ Read Nex AI contact data
+- ✅ Read NEX contact data
 - ✅ Works with iPhone 7 and later
 
 ### Writing (iOS 13+)
@@ -112,7 +112,7 @@ After the build completes:
 ### Background Scanning (iOS 12+)
 - ⚠️ Only on iPhone XS/XR and later
 - ⚠️ Only for NDEF URLs
-- ❌ Not implemented for Nex AI contacts
+- ❌ Not implemented for NEX contacts
 
 ---
 
@@ -157,5 +157,5 @@ QR codes are just as fast and work on all devices!
 ## Support
 
 If you need help setting up NFC, contact:
-- Email: support@nexai.app
+- Email: support@nexnetworking.app
 - Check Help Center in the app

@@ -143,7 +143,7 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
         {/* Cover Image */}
         <View style={styles.coverContainer}>
           <Image
-            source={profile?.banner_url ? { uri: profile.banner_url } : require('../../assets/images/default_banner.png')}
+            source={profile?.banner_url ? { uri: profile.banner_url } : require('@/assets/images/default_banner.png')}
             style={styles.coverImage}
             resizeMode="cover"
           />

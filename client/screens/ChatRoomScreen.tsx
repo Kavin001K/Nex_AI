@@ -27,19 +27,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ArrowLeft,
   Send,
-  MoreHorizontal,
+  MoreHorizontal, // Changed from MoreVertical to Horizontal (Screenshot shows dots)
   Paperclip,
+  FileText,
+  Check,
   CheckCheck,
-  AlertCircle,
+  Reply,
+  X,
+  mic, // Maybe later
 } from "lucide-react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useQueryClient } from "@tanstack/react-query";
 
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { RootStackParamList } from "@/navigation/RootStackNavigator";
-import { useOfflineMutation } from "@/hooks/useOfflineMutation";
 
 type ChatRoomScreenProps = NativeStackScreenProps<RootStackParamList, "ChatRoom">;
 
@@ -56,7 +58,6 @@ interface Message {
   reply_to_id?: string;
   _sending?: boolean;
   _sent?: boolean;
-  _error?: boolean;
 }
 
 interface OtherUser {
@@ -115,11 +116,14 @@ const MessageItem = memo(({
     >
       <GestureDetector gesture={panGesture}>
         <Animated.View style={[styles.swipeContainer, animatedStyle]}>
+          {/* Avatar for Other User (Optional? Screenshot doesn't show it per message, just header. But usually nice to have or can be hidden) 
+               Screenshot NO avatar next to bubble.
+           */}
+
           <View style={[
             styles.bubble,
             isOwn ? styles.bubbleOwn : styles.bubbleOther,
-            item.message_type === 'image' && { padding: 4 },
-            item._error && { backgroundColor: '#ef4444' } // Red for error
+            item.message_type === 'image' && { padding: 4 }
           ]}>
             {/* Image */}
             {item.message_type === "image" && item.media_url && (
@@ -146,9 +150,7 @@ const MessageItem = memo(({
               </ThemedText>
               {isOwn && (
                 <View style={{ marginLeft: 4 }}>
-                  {item._error ? (
-                    <AlertCircle size={14} color="#fecaca" />
-                  ) : item._sending ? (
+                  {item._sending ? (
                     <ActivityIndicator size={10} color="#e0e7ff" />
                   ) : (
                     <CheckCheck size={14} color="#e0e7ff" />
@@ -170,56 +172,12 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
   const { chatId } = route.params;
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const queryClient = useQueryClient();
 
   const listRef = useRef<FlashList<Message>>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState("");
   const [otherUser, setOtherUser] = useState<OtherUser | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
-
-  // --- Offline Mutation for Sending ---
-  const sendMutation = useOfflineMutation(
-    async (variables: { text: string; tempId: string; replyId?: string }) => {
-      const { error } = await supabase.from("messages").insert({
-        chat_id: chatId,
-        sender_id: user?.id,
-        content: variables.text,
-        message_type: 'text',
-        reply_to_id: variables.replyId
-      });
-
-      if (error) throw error;
-
-      // Update Last Message
-      await supabase.from("chats").update({
-        last_message_text: variables.text,
-        last_message_at: new Date().toISOString()
-      }).eq("id", chatId);
-
-      return true;
-    },
-    {
-      ghostType: 'SEND_MESSAGE',
-      onSuccess: (_, variables) => {
-        // Confirm Optimistic Update
-        setMessages(current =>
-          current.map(m =>
-            (m.id === variables.tempId) ? { ...m, _sending: false, _sent: true } : m
-          )
-        );
-      },
-      onError: (err, variables) => {
-        console.error("Send failed:", err);
-        Alert.alert("Failed to send", "Check your connection.");
-        setMessages(current =>
-          current.map(m =>
-            (m.id === variables.tempId) ? { ...m, _sending: false, _error: true } : m
-          )
-        );
-      }
-    }
-  );
 
   // Initial Fetch & Subscribe
   useEffect(() => {
@@ -256,30 +214,13 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
     const ch = supabase.channel(`room-${chatId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `chat_id=eq.${chatId}` }, (payload) => {
         const msg = payload.new as Message;
-
-        setMessages(current => {
-          // If we have an optimistic message with the same content and strict recent timing, reconcile it?
-          // Actually, safer to rely on ID. 
-          // Since we don't know the real ID of the optimistic message yet, we usually use a request ID flow.
-          // For now, simple de-dupe:
-          if (current.some(m => m.id === msg.id)) return current;
-
-          if (msg.sender_id !== user.id) {
-            Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            return [...current, { ...msg, _sent: true }];
-          } else {
-            // It's me. Reconcile optimistic by content matching (Approximation)
-            // Ideally we pass a client_generated_id to DB.
-            const optimisticMatch = current.findIndex(m => m._sending && m.content === msg.content);
-            if (optimisticMatch !== -1) {
-              const next = [...current];
-              next[optimisticMatch] = { ...msg, _sent: true, _sending: false };
-              return next;
-            }
-            return [...current, { ...msg, _sent: true }];
-          }
-        });
-
+        if (msg.sender_id !== user.id) {
+          setMessages(p => [...p, { ...msg, _sent: true }]);
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } else {
+          // Optimistic update confirmation
+          setMessages(p => p.map(m => (m._sending && m.content === msg.content) ? { ...msg, _sent: true, _sending: false } : m));
+        }
         setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
       })
       .subscribe();
@@ -290,37 +231,33 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
   const handleSend = async () => {
     if (!newMessage.trim() || !user) return;
     const text = newMessage.trim();
-    const tempId = `tmp-${Date.now()}`;
-    const replyId = replyTo?.id;
-
     setNewMessage("");
-    setReplyTo(null);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 
-    // Optimistic UI
+    const tempId = `tmp-${Date.now()}`;
     const optimistic: Message = {
       id: tempId, chat_id: chatId, sender_id: user.id, content: text,
       message_type: 'text', is_read: false, created_at: new Date().toISOString(),
-      _sending: true, reply_to_id: replyId
+      _sending: true, reply_to_id: replyTo?.id
     };
 
     setMessages(p => [...p, optimistic]);
     setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 50);
 
-    // Fire Mutation
-    sendMutation.mutate({ text, tempId, replyId });
+    await supabase.from("messages").insert({
+      chat_id: chatId, sender_id: user.id, content: text,
+      message_type: 'text', reply_to_id: replyTo?.id
+    });
+
+    await supabase.from("chats").update({
+      last_message_text: text, last_message_at: new Date().toISOString()
+    }).eq("id", chatId);
   };
 
-  const renderItem = useCallback(({ item }: { item: Message }) => (
-    <MessageItem
-      item={item}
-      user={user}
-      onReply={setReplyTo}
-      onPressImage={() => { }}
-    />
-  ), [user]);
-
-  const keyExtractor = useCallback((item: Message) => item.id, []);
+  const handleAttach = async () => {
+    // Placeholder for attachment
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+  };
 
   return (
     <View style={styles.container}>
@@ -345,11 +282,16 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
       <FlashList
         ref={listRef}
         data={messages}
-        renderItem={renderItem}
-        keyExtractor={keyExtractor}
+        renderItem={({ item }) => (
+          <MessageItem
+            item={item}
+            user={user}
+            onReply={setReplyTo}
+            onPressImage={() => { }}
+          />
+        )}
         estimatedItemSize={60}
         contentContainerStyle={styles.listContent}
-        keyboardDismissMode="on-drag"
       />
 
       {/* Input */}
@@ -359,7 +301,7 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
         style={styles.keyboardContainer}
       >
         <View style={[styles.inputBar, { paddingBottom: insets.bottom || 20 }]}>
-          <Pressable onPress={() => { }} style={styles.attachBtn}>
+          <Pressable onPress={handleAttach} style={styles.attachBtn}>
             <Paperclip size={24} color="#94a3b8" style={{ transform: [{ rotate: '45deg' }] }} />
           </Pressable>
 
