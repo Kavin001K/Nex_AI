@@ -186,6 +186,13 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
   const [otherUser, setOtherUser] = useState<OtherUser | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
   const [isMenuVisible, setIsMenuVisible] = useState(false);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setIsKeyboardVisible(true));
+    const hideSub = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setIsKeyboardVisible(false));
+    return () => { showSub.remove(); hideSub.remove(); };
+  }, []);
 
   // Initial Fetch & Subscribe
   useEffect(() => {
@@ -336,7 +343,7 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 65 : 0}
       >
         <FlashList
           ref={listRef}
@@ -356,7 +363,7 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
         />
 
         {/* Input Container */}
-        <View style={[styles.inputContainer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+        <View style={[styles.inputContainer, { paddingBottom: isKeyboardVisible ? 10 : Math.max(insets.bottom, 10) }]}>
           <View style={styles.inputBar}>
             <Pressable onPress={() => { }} style={styles.iconBtn}>
               <Smile size={24} color="#94a3b8" />
