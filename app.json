@@ -10,7 +10,7 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.kavin.nexai.new",
+      "bundleIdentifier": "com.nexai.app",
       "icon": {
         "light": "./assets/images/ios-light.png",
         "dark": "./assets/images/ios-dark.png",
@@ -34,7 +34,7 @@
       },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
-      "package": "com.kavin.nexai.new",
+      "package": "com.nexai.app",
       "softwareKeyboardLayoutMode": "resize"
     },
     "web": {
