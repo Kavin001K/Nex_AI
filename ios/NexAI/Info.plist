@@ -28,7 +28,7 @@
         <key>CFBundleURLSchemes</key>
         <array>
           <string>nexai</string>
-          <string>com.nexai.app</string>
+          <string>com.kavin.nexai.new</string>
         </array>
       </dict>
       <dict>
