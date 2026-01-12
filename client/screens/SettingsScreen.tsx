@@ -36,8 +36,6 @@ import {
   Users,
   CreditCard,
   Star,
-  Database,
-  RotateCcw,
   Crown,
   Target,
   ClipboardList,
@@ -50,27 +48,12 @@ import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
-import { addSampleConnections } from "@/lib/sampleData";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const { width } = Dimensions.get("window");
+import { useSettings } from "@/context/SettingsContext";
 
 interface SettingsScreenProps {
   navigation: NativeStackNavigationProp<any>;
-}
-
-interface Settings {
-  theme: string;
-  push_notifications: boolean;
-  email_notifications: boolean;
-  message_notifications: boolean;
-  event_notifications: boolean;
-  connection_notifications: boolean;
-  profile_visibility: string;
-  show_online_status: boolean;
-  show_last_active: boolean;
-  haptic_feedback: boolean;
-  sound_effects: boolean;
 }
 
 interface Profile {
@@ -84,20 +67,14 @@ interface Profile {
 export default function SettingsScreen({ navigation }: SettingsScreenProps) {
   const insets = useSafeAreaInsets();
   const { user, signOut } = useAuth();
+  const {
+    settings,
+    updateNotificationSetting,
+    updatePrivacySetting,
+    updatePreferenceSetting
+  } = useSettings();
+
   const [profile, setProfile] = useState<Profile | null>(null);
-  const [settings, setSettings] = useState<Settings>({
-    theme: "dark",
-    push_notifications: true,
-    email_notifications: true,
-    message_notifications: true,
-    event_notifications: true,
-    connection_notifications: true,
-    profile_visibility: "public",
-    show_online_status: true,
-    show_last_active: true,
-    haptic_feedback: true,
-    sound_effects: true,
-  });
   const [staffRoles, setStaffRoles] = useState<any[]>([]);
   const [pendingInvites, setPendingInvites] = useState(0);
   const [cancelledEvents, setCancelledEvents] = useState<any[]>([]);
@@ -105,7 +82,6 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
 
   useEffect(() => {
     fetchProfile();
-    fetchSettings();
     fetchStaffRoles();
     fetchPendingInvites();
     fetchCancelledEvents();
@@ -119,32 +95,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       .eq("id", user.id)
       .single();
     if (data) {
-      console.log("Settings - Profile loaded, avatar_url:", data.avatar_url);
       setProfile(data);
-    }
-  };
-
-  const fetchSettings = async () => {
-    if (!user) return;
-    const { data } = await supabase
-      .from("user_settings")
-      .select("*")
-      .eq("user_id", user.id)
-      .single();
-    if (data) {
-      setSettings({
-        theme: data.theme || "dark",
-        push_notifications: data.push_notifications ?? true,
-        email_notifications: data.email_notifications ?? true,
-        message_notifications: data.message_notifications ?? true,
-        event_notifications: data.event_notifications ?? true,
-        connection_notifications: data.connection_notifications ?? true,
-        profile_visibility: data.profile_visibility || "public",
-        show_online_status: data.show_online_status ?? true,
-        show_last_active: data.show_last_active ?? true,
-        haptic_feedback: data.haptic_feedback ?? true,
-        sound_effects: data.sound_effects ?? true,
-      });
     }
   };
 
@@ -211,25 +162,14 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
     }
   };
 
-  const triggerHaptic = async () => {
-    if (Platform.OS === "web" || !settings.haptic_feedback) return;
-    try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch { }
-  };
-
-  const updateSetting = async (
-    key: keyof Settings,
-    value: boolean | string,
-  ) => {
-    triggerHaptic();
-    setSettings((prev) => ({ ...prev, [key]: value }));
-
-    if (!user) return;
-    await supabase
-      .from("user_settings")
-      .update({ [key]: value, updated_at: new Date().toISOString() })
-      .eq("user_id", user.id);
+  const triggerHaptic = async (force: boolean = false) => {
+    if (Platform.OS === "web") return;
+    // Only vibrate if strictly enabled, or if forcing (e.g. turning it ON)
+    if (settings.preferences.hapticFeedback || force) {
+      try {
+        await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      } catch { }
+    }
   };
 
   const handleSignOut = () => {
@@ -567,41 +507,46 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Bell size={20} color="#6366f1" />,
               "Push Notifications",
               "Receive push notifications",
-              renderSwitch(settings.push_notifications, (val) =>
-                updateSetting("push_notifications", val),
-              ),
+              renderSwitch(settings.notifications.push, (val) => {
+                triggerHaptic();
+                updateNotificationSetting("push", val);
+              }),
             )}
             {renderSettingItem(
               <Mail size={20} color="#22c55e" />,
               "Email Notifications",
               "Receive email updates",
-              renderSwitch(settings.email_notifications, (val) =>
-                updateSetting("email_notifications", val),
-              ),
+              renderSwitch(settings.notifications.email, (val) => {
+                triggerHaptic();
+                updateNotificationSetting("email", val);
+              }),
             )}
             {renderSettingItem(
               <MessageSquare size={20} color="#a855f7" />,
               "Message Alerts",
               "New message notifications",
-              renderSwitch(settings.message_notifications, (val) =>
-                updateSetting("message_notifications", val),
-              ),
+              renderSwitch(settings.notifications.messages, (val) => {
+                triggerHaptic();
+                updateNotificationSetting("messages", val);
+              }),
             )}
             {renderSettingItem(
               <Users size={20} color="#f59e0b" />,
               "Connection Requests",
               "New connection alerts",
-              renderSwitch(settings.connection_notifications, (val) =>
-                updateSetting("connection_notifications", val),
-              ),
+              renderSwitch(settings.notifications.connections, (val) => {
+                triggerHaptic();
+                updateNotificationSetting("connections", val);
+              }),
             )}
             {renderSettingItem(
               <Calendar size={20} color="#06b6d4" />,
               "Event Reminders",
               "Event notifications",
-              renderSwitch(settings.event_notifications, (val) =>
-                updateSetting("event_notifications", val),
-              ),
+              renderSwitch(settings.notifications.events, (val) => {
+                triggerHaptic();
+                updateNotificationSetting("events", val);
+              }),
             )}
           </View>
         </Animated.View>
@@ -613,33 +558,36 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
             {renderSettingItem(
               <Eye size={20} color="#6366f1" />,
               "Profile Visibility",
-              settings.profile_visibility === "public"
+              settings.privacy.profileVisibility === "public"
                 ? "Public"
                 : "Connections Only",
               undefined,
               () => {
+                triggerHaptic();
                 const newValue =
-                  settings.profile_visibility === "public"
+                  settings.privacy.profileVisibility === "public"
                     ? "connections"
                     : "public";
-                updateSetting("profile_visibility", newValue);
+                updatePrivacySetting("profileVisibility", newValue);
               },
             )}
             {renderSettingItem(
               <Globe size={20} color="#22c55e" />,
               "Online Status",
               "Show when you're active",
-              renderSwitch(settings.show_online_status, (val) =>
-                updateSetting("show_online_status", val),
-              ),
+              renderSwitch(settings.privacy.showOnlineStatus, (val) => {
+                triggerHaptic();
+                updatePrivacySetting("showOnlineStatus", val);
+              }),
             )}
             {renderSettingItem(
               <Smartphone size={20} color="#a855f7" />,
               "Last Active",
               "Show last seen time",
-              renderSwitch(settings.show_last_active, (val) =>
-                updateSetting("show_last_active", val),
-              ),
+              renderSwitch(settings.privacy.showLastActive, (val) => {
+                triggerHaptic();
+                updatePrivacySetting("showLastActive", val);
+              }),
             )}
           </View>
         </Animated.View>
@@ -659,17 +607,21 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
               <Volume2 size={20} color="#22c55e" />,
               "Sound Effects",
               "Play sounds for actions",
-              renderSwitch(settings.sound_effects, (val) =>
-                updateSetting("sound_effects", val),
-              ),
+              renderSwitch(settings.preferences.soundEffects, (val) => {
+                triggerHaptic();
+                updatePreferenceSetting("soundEffects", val);
+              }),
             )}
             {renderSettingItem(
               <Smartphone size={20} color="#a855f7" />,
               "Haptic Feedback",
               "Vibration on touch",
-              renderSwitch(settings.haptic_feedback, (val) =>
-                updateSetting("haptic_feedback", val),
-              ),
+              renderSwitch(settings.preferences.hapticFeedback, (val) => {
+                // If turning ON: force vibration to confirm
+                // If turning OFF: do not vibrate (triggerHaptic normally checks setting)
+                if (val) triggerHaptic(true);
+                updatePreferenceSetting("hapticFeedback", val);
+              }),
             )}
           </View>
         </Animated.View>
@@ -695,67 +647,6 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
           </View>
         </Animated.View>
 
-        {/* Developer Tools */}
-        {__DEV__ && (
-          <Animated.View entering={FadeInDown.delay(550)} style={styles.section}>
-            <ThemedText style={styles.sectionTitle}>Developer Tools</ThemedText>
-            <View style={styles.sectionContent}>
-              {renderSettingItem(
-                <Database size={20} color="#06b6d4" />,
-                "Add Sample Connections",
-                "Add demo users for testing",
-                undefined,
-                async () => {
-                  if (!user) return;
-                  triggerHaptic();
-                  const result = await addSampleConnections(user.id);
-                  if (result.success) {
-                    Alert.alert(
-                      "Success",
-                      `Added ${result.count} sample connections for testing!`,
-                    );
-                  } else {
-                    Alert.alert(
-                      "Error",
-                      result.error || "Failed to add connections",
-                    );
-                  }
-                },
-              )}
-              {renderSettingItem(
-                <RotateCcw size={20} color="#f59e0b" />,
-                "Reset App State",
-                "Clear onboarding & tour flags (for testing)",
-                undefined,
-                async () => {
-                  triggerHaptic();
-                  Alert.alert(
-                    "Reset App State",
-                    "This will clear all onboarding flags. You'll need to sign out and sign back in to see the full flow again.",
-                    [
-                      { text: "Cancel", style: "cancel" },
-                      {
-                        text: "Reset",
-                        style: "destructive",
-                        onPress: async () => {
-                          await AsyncStorage.multiRemove([
-                            "@nex_onboarding_complete",
-                            "@nex_app_tour_complete",
-                            "@nex_just_signed_up",
-                          ]);
-                          Alert.alert(
-                            "Success",
-                            "App state has been reset. Sign out and sign back in to test the flow.",
-                          );
-                        },
-                      },
-                    ],
-                  );
-                },
-              )}
-            </View>
-          </Animated.View>
-        )}
 
         {/* Sign Out */}
         <Animated.View entering={FadeInDown.delay(600)} style={styles.section}>

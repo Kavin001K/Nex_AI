@@ -25,7 +25,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
-  Share2,
+  MoreVertical,
   MapPin,
   Briefcase,
   Linkedin,
@@ -40,6 +40,9 @@ import {
   BadgeCheck,
   Github
 } from "lucide-react-native";
+import * as Clipboard from 'expo-clipboard';
+import { Alert } from "react-native";
+import { ProfileMenuModal } from "@/components/ProfileMenuModal";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
 import { ThemedText } from "@/components/ThemedText";
@@ -54,9 +57,10 @@ interface MyProfileScreenProps {
 
 export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, signOut } = useAuth();
   const scrollY = useSharedValue(0);
   const [activeTab, setActiveTab] = useState('Posts');
+  const [isMenuVisible, setIsMenuVisible] = useState(false);
 
   // Fetch Profile Data
   const { data: profile, isLoading, refetch, isRefetching } = useQuery({
@@ -119,7 +123,45 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
   };
 
   const handleShare = async () => {
-    try { await Share.share({ message: `Check out my profile based on NEX AI!` }); } catch (e) { }
+    try { await Share.share({ message: `Check out my profile on Nex AI! \n\n ${profile?.full_name}'s networking profile.` }); } catch (e) { }
+  };
+
+  const handleMenuOption = async (optionId: string) => {
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
+    switch (optionId) {
+      case 'settings':
+        navigation.navigate('Settings');
+        break;
+      case 'profile_settings':
+        navigation.navigate('EditProfile');
+        break;
+      case 'add_event':
+        navigation.navigate('CreateEvent');
+        break;
+      case 'share':
+        handleShare();
+        break;
+      case 'copy':
+        await Clipboard.setStringAsync(`https://nexai.app/profile/${user?.id}`);
+        Alert.alert("Link Copied", "Profile link copied to clipboard!");
+        break;
+      case 'edit':
+        navigation.navigate('EditProfile');
+        break;
+      case 'mycard':
+        navigation.navigate('MyCard');
+        break;
+      case 'help':
+        navigation.navigate('HelpCenter');
+        break;
+      case 'logout':
+        Alert.alert("Sign Out", "Are you sure you want to sign out?", [
+          { text: "Cancel", style: "cancel" },
+          { text: "Sign Out", style: "destructive", onPress: async () => await signOut() }
+        ]);
+        break;
+    }
   };
 
   return (
@@ -129,7 +171,7 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
         <View style={styles.stickyContent}>
           <Pressable onPress={() => navigation.goBack()}><ArrowLeft size={24} color="#FFF" /></Pressable>
           <ThemedText style={styles.stickyName}>{profile?.full_name}</ThemedText>
-          <Pressable onPress={handleShare}><Share2 size={22} color="#FFF" /></Pressable>
+          <Pressable onPress={() => setIsMenuVisible(true)}><MoreVertical size={24} color="#FFF" /></Pressable>
         </View>
       </Animated.View>
 
@@ -155,9 +197,9 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
                 <ArrowLeft size={20} color="#FFF" />
               </BlurView>
             </Pressable>
-            <Pressable style={styles.iconBtn} onPress={handleShare}>
+            <Pressable style={styles.iconBtn} onPress={() => setIsMenuVisible(true)}>
               <BlurView intensity={30} tint="dark" style={styles.blurBtn}>
-                <Share2 size={20} color="#FFF" />
+                <MoreVertical size={22} color="#FFF" />
               </BlurView>
             </Pressable>
           </View>
@@ -300,6 +342,12 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
           <View style={{ height: 200 }} />
         </View>
       </Animated.ScrollView>
+
+      <ProfileMenuModal
+        isVisible={isMenuVisible}
+        onClose={() => setIsMenuVisible(false)}
+        onOptionPress={handleMenuOption}
+      />
     </View>
   );
 }

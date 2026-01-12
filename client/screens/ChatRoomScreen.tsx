@@ -8,11 +8,15 @@ import {
   ActivityIndicator,
   Linking,
   Alert,
+  Keyboard,
 } from "react-native";
 import { Image } from "expo-image";
 import { FlashList } from "@shopify/flash-list";
 import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";
+import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import * as Clipboard from 'expo-clipboard';
+import { ChatMenuModal } from "@/components/ChatMenuModal";
 import * as ImagePicker from "expo-image-picker";
 import Animated, {
   FadeInDown,
@@ -27,16 +31,20 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ArrowLeft,
   Send,
-  MoreHorizontal, // Changed from MoreVertical to Horizontal (Screenshot shows dots)
+  MoreVertical,
   Paperclip,
-  FileText,
   Check,
   CheckCheck,
-  Reply,
   X,
-  mic, // Maybe later
+  Smile,
+  Instagram,
+  Phone,
+  Video
 } from "lucide-react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { Dimensions } from "react-native";
+
+const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
@@ -108,7 +116,6 @@ const MessageItem = memo(({
   return (
     <Animated.View
       entering={FadeInDown.duration(200)}
-      layout={Layout.springify()}
       style={[
         styles.messageRow,
         isOwn ? styles.rowOwn : styles.rowOther
@@ -116,10 +123,6 @@ const MessageItem = memo(({
     >
       <GestureDetector gesture={panGesture}>
         <Animated.View style={[styles.swipeContainer, animatedStyle]}>
-          {/* Avatar for Other User (Optional? Screenshot doesn't show it per message, just header. But usually nice to have or can be hidden) 
-               Screenshot NO avatar next to bubble.
-           */}
-
           <View style={[
             styles.bubble,
             isOwn ? styles.bubbleOwn : styles.bubbleOther,
@@ -153,11 +156,15 @@ const MessageItem = memo(({
                   {item._sending ? (
                     <ActivityIndicator size={10} color="#e0e7ff" />
                   ) : (
-                    <CheckCheck size={14} color="#e0e7ff" />
+                    <CheckCheck size={14} color={item.is_read ? "#3b82f6" : "#e0e7ff"} />
                   )}
                 </View>
               )}
             </View>
+
+            {/* Bubble Tail for own messages */}
+            {isOwn && <View style={styles.tailOwn} />}
+            {!isOwn && <View style={styles.tailOther} />}
           </View>
         </Animated.View>
       </GestureDetector>
@@ -173,11 +180,12 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
 
-  const listRef = useRef<FlashList<Message>>(null);
+  const listRef = useRef<any>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [newMessage, setNewMessage] = useState("");
   const [otherUser, setOtherUser] = useState<OtherUser | null>(null);
   const [replyTo, setReplyTo] = useState<Message | null>(null);
+  const [isMenuVisible, setIsMenuVisible] = useState(false);
 
   // Initial Fetch & Subscribe
   useEffect(() => {
@@ -255,193 +263,304 @@ export default function ChatRoomScreen({ navigation, route }: ChatRoomScreenProp
   };
 
   const handleAttach = async () => {
-    // Placeholder for attachment
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    // Add real attachment logic here if needed
+  };
+
+  const handleMenuOption = async (optionId: string) => {
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    switch (optionId) {
+      case 'view_profile':
+        if (otherUser) navigation.navigate('UserProfile', { userId: otherUser.id });
+        break;
+      case 'clear':
+        Alert.alert("Clear Chat", "Are you sure you want to clear all messages?", [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Clear", style: "destructive", onPress: async () => {
+              await supabase.from("messages").update({ is_deleted: true }).eq("chat_id", chatId);
+              setMessages([]);
+            }
+          }
+        ]);
+        break;
+      case 'block':
+        Alert.alert("Block User", `Are you sure you want to block ${otherUser?.full_name}?`, [
+          { text: "Cancel", style: "cancel" },
+          { text: "Block", style: "destructive", onPress: () => { /* Add block logic */ } }
+        ]);
+        break;
+    }
   };
 
   return (
     <View style={styles.container}>
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top }]}>
-        <Pressable onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <ArrowLeft size={24} color="#FFF" />
-        </Pressable>
-        <View style={styles.headerProfile}>
-          <Image
-            source={{ uri: otherUser?.avatar_url || "https://github.com/shadcn.png" }}
-            style={styles.headerAvatar}
-          />
-          <ThemedText style={styles.headerName}>{otherUser?.full_name || "Chat"}</ThemedText>
-        </View>
-        <Pressable style={styles.backBtn}>
-          <MoreHorizontal size={24} color="#FFF" />
-        </Pressable>
-      </View>
-
-      {/* List */}
-      <FlashList
-        ref={listRef}
-        data={messages}
-        renderItem={({ item }) => (
-          <MessageItem
-            item={item}
-            user={user}
-            onReply={setReplyTo}
-            onPressImage={() => { }}
-          />
-        )}
-        estimatedItemSize={60}
-        contentContainerStyle={styles.listContent}
+      <LinearGradient
+        colors={["#050510", "#0a0a1f", "#050510"]}
+        style={StyleSheet.absoluteFill}
       />
 
-      {/* Input */}
+      {/* Header - Premium WhatsApp Style */}
+      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+        <View style={styles.headerLeft}>
+          <Pressable onPress={() => navigation.goBack()} style={styles.headerBackBtn}>
+            <ArrowLeft size={22} color="#FFF" />
+          </Pressable>
+          <Pressable
+            onPress={() => otherUser && navigation.navigate('UserProfile', { userId: otherUser.id })}
+            style={styles.headerProfile}
+          >
+            <Image
+              source={{ uri: otherUser?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(otherUser?.full_name || 'User')}&background=random` }}
+              style={styles.headerAvatar}
+            />
+            <View>
+              <ThemedText style={styles.headerName}>{otherUser?.full_name || "Chat"}</ThemedText>
+              <View style={styles.statusRow}>
+                <View style={styles.statusDot} />
+                <ThemedText style={styles.statusText}>Online</ThemedText>
+              </View>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.headerActions}>
+          <Pressable style={styles.actionIcon}><Video size={20} color="#818cf8" /></Pressable>
+          <Pressable style={styles.actionIcon}><Phone size={20} color="#818cf8" /></Pressable>
+          <Pressable onPress={() => { Keyboard.dismiss(); setIsMenuVisible(true); }} style={styles.actionIcon}>
+            <MoreVertical size={20} color="#FFF" />
+          </Pressable>
+        </View>
+      </View>
+
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : undefined}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}
-        style={styles.keyboardContainer}
+        style={{ flex: 1 }}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
       >
-        <View style={[styles.inputBar, { paddingBottom: insets.bottom || 20 }]}>
-          <Pressable onPress={handleAttach} style={styles.attachBtn}>
-            <Paperclip size={24} color="#94a3b8" style={{ transform: [{ rotate: '45deg' }] }} />
-          </Pressable>
+        <FlashList
+          ref={listRef}
+          data={messages}
+          renderItem={({ item }) => (
+            <MessageItem
+              item={item}
+              user={user}
+              onReply={setReplyTo}
+              onPressImage={() => { }}
+            />
+          )}
+          estimatedItemSize={80}
+          contentContainerStyle={styles.listContent}
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+          onTouchStart={() => Keyboard.dismiss()}
+        />
 
-          <TextInput
-            style={styles.textInput}
-            placeholder="Type a message..."
-            placeholderTextColor="#64748b"
-            value={newMessage}
-            onChangeText={setNewMessage}
-            multiline
-          />
+        {/* Input Container */}
+        <View style={[styles.inputContainer, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <View style={styles.inputBar}>
+            <Pressable onPress={() => { }} style={styles.iconBtn}>
+              <Smile size={24} color="#94a3b8" />
+            </Pressable>
 
-          <Pressable onPress={handleSend} disabled={!newMessage.trim()} style={styles.sendBtn}>
-            <Send size={20} color={newMessage.trim() ? "#818cf8" : "#475569"} fill={newMessage.trim() ? "#818cf8" : "transparent"} />
+            <TextInput
+              style={styles.textInput}
+              placeholder="Type a message..."
+              placeholderTextColor="#64748b"
+              value={newMessage}
+              onChangeText={setNewMessage}
+              multiline
+              onFocus={() => setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 150)}
+            />
+
+            <Pressable onPress={handleAttach} style={styles.iconBtn}>
+              <Paperclip size={22} color="#94a3b8" style={{ transform: [{ rotate: '45deg' }] }} />
+            </Pressable>
+
+            {!newMessage.trim() && (
+              <Pressable style={styles.iconBtn}>
+                <Instagram size={22} color="#94a3b8" />
+              </Pressable>
+            )}
+          </View>
+
+          <Pressable
+            onPress={handleSend}
+            disabled={!newMessage.trim()}
+            style={[styles.circleSendBtn, newMessage.trim() && styles.sendBtnActive]}
+          >
+            <Send size={18} color="#FFF" fill={newMessage.trim() ? "#FFF" : "transparent"} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
+
+      <ChatMenuModal
+        isVisible={isMenuVisible}
+        onClose={() => setIsMenuVisible(false)}
+        userName={otherUser?.full_name || "User"}
+        onOptionPress={handleMenuOption}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#050510", // Dark BG
-  },
+  container: { flex: 1, backgroundColor: "#050510" },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingBottom: 16,
-    backgroundColor: '#050510',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingBottom: 15,
+    backgroundColor: 'rgba(5, 5, 16, 0.98)',
     borderBottomWidth: 1,
-    borderBottomColor: '#1e1e2e'
+    borderBottomColor: 'rgba(255, 255, 255, 0.05)',
   },
-  backBtn: {
-    padding: 8,
-    backgroundColor: '#1e1e2e',
-    borderRadius: 20
-  },
-  headerProfile: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginHorizontal: 16
-  },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
+  headerBackBtn: { padding: 8, marginRight: 2 },
+  headerProfile: { flexDirection: 'row', alignItems: 'center' },
   headerAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    marginRight: 10
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    marginRight: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)'
   },
-  headerName: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: "#FFF"
-  },
+  headerName: { fontSize: 16, fontWeight: '700', color: "#FFF" },
+  statusRow: { flexDirection: 'row', alignItems: 'center', marginTop: 1 },
+  statusDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#22c55e', marginRight: 4 },
+  statusText: { fontSize: 11, color: '#94a3b8' },
+  headerActions: { flexDirection: 'row', alignItems: 'center' },
+  actionIcon: { padding: 8, marginHorizontal: 2 },
 
   // List
   listContent: {
-    padding: 16,
-    paddingBottom: 24
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 30
   },
-  messageRow: {
-    marginBottom: 16,
-    width: '100%',
-  },
+  messageRow: { marginBottom: 12, width: '100%' },
   rowOwn: { alignItems: 'flex-end' },
   rowOther: { alignItems: 'flex-start' },
   swipeContainer: { flexDirection: 'row', alignItems: 'flex-end' },
 
   bubble: {
-    maxWidth: '75%',
-    padding: 12,
+    maxWidth: '82%',
+    padding: 10,
+    paddingHorizontal: 12,
     position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 2,
   },
   bubbleOwn: {
     backgroundColor: '#6366f1',
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     borderBottomLeftRadius: 18,
-    borderBottomRightRadius: 4,
+    borderBottomRightRadius: 2,
+    marginRight: 4,
   },
   bubbleOther: {
     backgroundColor: '#1e1e2e',
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     borderBottomRightRadius: 18,
-    borderBottomLeftRadius: 4,
+    borderBottomLeftRadius: 2,
+    marginLeft: 4,
   },
 
-  msgText: { fontSize: 16, lineHeight: 22 },
+  tailOwn: {
+    position: 'absolute',
+    bottom: 0,
+    right: -5,
+    width: 0,
+    height: 0,
+    backgroundColor: 'transparent',
+    borderStyle: 'solid',
+    borderLeftWidth: 8,
+    borderRightWidth: 8,
+    borderBottomWidth: 12,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#6366f1',
+    transform: [{ rotate: '180deg' }],
+    zIndex: -1,
+  },
+  tailOther: {
+    position: 'absolute',
+    bottom: 0,
+    left: -5,
+    width: 0,
+    height: 0,
+    backgroundColor: 'transparent',
+    borderStyle: 'solid',
+    borderLeftWidth: 8,
+    borderRightWidth: 8,
+    borderBottomWidth: 12,
+    borderLeftColor: 'transparent',
+    borderRightColor: 'transparent',
+    borderBottomColor: '#1e1e2e',
+    transform: [{ rotate: '180deg' }],
+    zIndex: -1,
+  },
+
+  msgText: { fontSize: 15, lineHeight: 21 },
   msgTextOwn: { color: '#FFF' },
   msgTextOther: { color: '#e2e8f0' },
 
-  metaRow: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    alignItems: 'center',
-    marginTop: 4
-  },
+  metaRow: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 2 },
   timeText: { fontSize: 10 },
-  timeOwn: { color: '#e0e7ff' },
+  timeOwn: { color: 'rgba(255,255,255,0.6)' },
   timeOther: { color: '#94a3b8' },
 
-  mediaImage: {
-    width: 200,
-    height: 260,
-    borderRadius: 14
-  },
+  mediaImage: { width: SCREEN_WIDTH * 0.6, height: SCREEN_WIDTH * 0.8, borderRadius: 14 },
 
   // Input
-  keyboardContainer: {
-    backgroundColor: '#050510'
+  inputContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    paddingHorizontal: 8,
+    paddingVertical: 10,
+    backgroundColor: 'transparent'
   },
   inputBar: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    backgroundColor: '#050510',
-    borderTopWidth: 1,
-    borderTopColor: '#1e1e2e'
+    alignItems: 'flex-end',
+    backgroundColor: '#1e1e2e',
+    borderRadius: 26,
+    paddingHorizontal: 6,
+    marginRight: 7,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)'
   },
-  attachBtn: {
-    padding: 8
-  },
+  iconBtn: { padding: 10 },
   textInput: {
     flex: 1,
-    backgroundColor: '#1e1e2e',
-    borderRadius: 24,
-    paddingHorizontal: 16,
+    paddingHorizontal: 2,
     paddingVertical: 10,
     color: '#FFF',
-    marginHorizontal: 10,
     fontSize: 16,
-    maxHeight: 100
+    maxHeight: 120,
+    textAlignVertical: 'center'
   },
-  sendBtn: {
-    padding: 8
+  circleSendBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#1e1e2e',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sendBtnActive: {
+    backgroundColor: '#6366f1',
+    elevation: 3,
+    shadowColor: '#6366f1',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.3,
+    shadowRadius: 4,
   }
 });
