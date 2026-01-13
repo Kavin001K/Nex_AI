@@ -1,4 +1,4 @@
-package com.nexai.builder
+package com.nexai.app
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build
