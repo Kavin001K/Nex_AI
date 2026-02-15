@@ -1,8 +1,14 @@
-
 /**
  * AI Utility Functions
- * collection of client-side AI generation logic
+ * collection of client-side AI generation logic using Google Gemini
  */
+
+import { GoogleGenerativeAI } from "@google/generative-ai";
+
+// Initialize Gemini
+// Ensure you have EXPO_PUBLIC_GEMINI_API_KEY in your .env file
+const GEMINI_API_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || "";
+const genAI = new GoogleGenerativeAI(GEMINI_API_KEY);
 
 interface BioInput {
     display_name: string;
@@ -17,10 +23,54 @@ interface BioInput {
 }
 
 /**
- * Generates a bio based on user profile data.
+ * Generates a bio based on user profile data using Google Gemini.
  * Returns both a full bio and a short bio (truncated).
+ * Falls back to template-based generation if API fails or key is missing.
  */
-export function generateBio(input: BioInput): { full_bio: string; short_bio: string } {
+export async function generateBio(input: BioInput): Promise<{ full_bio: string; short_bio: string }> {
+    // 1. Try Gemini API first
+    if (GEMINI_API_KEY) {
+        try {
+            const model = genAI.getGenerativeModel({ model: "gemini-pro" });
+
+            const prompt = `
+            You are a professional personal branding expert. Write a bio for a user with the following profile:
+            - Name: ${input.display_name}
+            - Title: ${input.professional_title}
+            - Role: ${input.role_category}
+            - Skills: ${input.skills.join(", ")}
+            - Tagline: ${input.tagline}
+            - Location: ${input.city}, ${input.country}
+            - Personality: ${input.personalities?.join(", ") || "Professional"}
+            - Goals: ${input.goals?.join(", ") || "Growth"}
+
+            Output JSON only with keys "full_bio" (max 500 chars) and "short_bio" (max 160 chars).
+            Tone should be ${input.personalities?.join(", ") || "professional"}.
+            Do not include Markdown code blocks. Just the raw JSON string.
+            `;
+
+            const result = await model.generateContent(prompt);
+            const response = result.response;
+            const text = response.text();
+
+            // Clean up if model adds markdown
+            const cleanText = text.replace(/```json/g, "").replace(/```/g, "").trim();
+            const json = JSON.parse(cleanText);
+
+            return {
+                full_bio: json.full_bio,
+                short_bio: json.short_bio
+            };
+
+        } catch (error) {
+            console.error("Gemini API Error:", error);
+            // Fallback to template if API fails
+        }
+    }
+
+    // 2. Fallback: Template-based Generation (Original Logic)
+    console.log("Using fallback template generation");
+
     const name = input.display_name.trim();
     const title = input.professional_title.trim();
     const role = input.role_category;
@@ -117,4 +167,3 @@ export function generateBio(input: BioInput): { full_bio: string; short_bio: str
 
     return { full_bio, short_bio };
 }
-

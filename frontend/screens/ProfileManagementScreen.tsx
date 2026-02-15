@@ -442,7 +442,7 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => { });
 
         // Use shared utility
-        const result = generateBio({
+        const result = await generateBio({
             display_name: identity.display_name,
             professional_title: identity.professional_title,
             role_category: identity.role_category,
@@ -454,8 +454,6 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
             goals: [purpose.primary_purpose, ...purpose.secondary_goals]
         });
 
-        // Simulate a slight delay for perceived intelligence
-        await new Promise(r => setTimeout(r, 800));
         setIdentity(prev => ({ ...prev, full_bio: result.full_bio, short_bio: result.short_bio }));
         setGeneratingBio(false);
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
