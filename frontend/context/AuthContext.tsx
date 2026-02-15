@@ -11,8 +11,6 @@ interface AuthContextType {
   status: AuthStatus;
   userId: string | null;
   signOut: () => Promise<void>;
-  updateProfileStatus: (isComplete: boolean) => Promise<void>;
-  refreshProfileStatus: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -27,8 +25,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const initializeAuth = async () => {
       try {
         setStatus("CHECKING");
-
-        // 1. Fast Path: Check Local Storage first
+        // 1. Check Local Storage FIRST (Instant)
         const { data: { session: localSession } } = await supabase.auth.getSession();
 
         if (mounted) {
@@ -40,14 +37,13 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
           }
         }
       } catch (e) {
-        console.error("Auth init failed", e);
         if (mounted) setStatus("UNAUTHENTICATED");
       }
     };
 
     initializeAuth();
 
-    // 2. Listen for Realtime Changes
+    // 2. Listen for background updates
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
       if (mounted) {
         setSession(newSession);
@@ -66,20 +62,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     setStatus("UNAUTHENTICATED");
   };
 
-  // Helper functions to maintain interface compatibility
-  const updateProfileStatus = async (isComplete: boolean) => {
-    // This is now handled by database triggers, but keeping for compatibility
-    if (session?.user) {
-      await supabase.auth.updateUser({
-        data: { is_profile_complete: isComplete }
-      });
-    }
-  };
-
-  const refreshProfileStatus = async () => {
-    await supabase.auth.refreshSession();
-  };
-
   return (
     <AuthContext.Provider
       value={{
@@ -88,8 +70,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         status,
         userId: session?.user?.id ?? null,
         signOut,
-        updateProfileStatus,
-        refreshProfileStatus,
       }}
     >
       {children}
@@ -97,19 +77,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (context === undefined) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  };
-  return {
-    ...context,
-    // maintain backward compatibility with previous useAuth hook return values
-    isLoading: context.status === "CHECKING" || context.status === "IDLE",
-    isAuthenticated: context.status === "AUTHENTICATED",
-    clearNewSignupFlag: async () => { }, // No-op for now unless needed
-  }
-};
+export const useAuth = () => useContext(AuthContext);
 
-// Export context hook for consumers that need the raw context
+// Export context hook for consumers that need the raw context (backward compatibility if needed)
 export const useAuthContext = () => useContext(AuthContext);

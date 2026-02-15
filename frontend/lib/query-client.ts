@@ -3,30 +3,24 @@ import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persi
 import { persistQueryClient } from "@tanstack/react-query-persist-client";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-// 1. Create Client with "Offline First" settings
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      gcTime: 1000 * 60 * 60 * 24, // Keep unused data for 24 hours
-      staleTime: 1000 * 60 * 5,    // Data is "fresh" for 5 minutes
+      gcTime: 1000 * 60 * 60 * 24, // Keep data in memory for 24 hours
+      staleTime: 1000 * 60 * 5,    // Data is considered "fresh" for 5 minutes
       retry: 2,
-      networkMode: 'offlineFirst', // CRITICAL: Returns cache if no internet
-    },
-    mutations: {
-      networkMode: 'offlineFirst',
     },
   },
 });
 
-// 2. Persister to save cache to phone storage
 const asyncPersister = createAsyncStoragePersister({
   storage: AsyncStorage,
-  throttleTime: 3000, // Save to disk max once every 3 seconds
+  throttleTime: 3000,
 });
 
-// 3. Activate Persistence
+// Activate persistence
 persistQueryClient({
   queryClient,
   persister: asyncPersister,
-  maxAge: 1000 * 60 * 60 * 24, // Persist cache for 24 hours
+  maxAge: 1000 * 60 * 60 * 24, // Persist for 24 hours
 });

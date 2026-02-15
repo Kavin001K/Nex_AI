@@ -32,6 +32,7 @@ import { CARD_THEMES } from "@/constants/CardThemes";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { Skeleton } from "@/components/AnimatedLoading";
 import ConnectionStack from "@/components/ConnectionStack";
+import { getOptimizedImageUrl } from "@/lib/utils";
 
 const { width } = Dimensions.get("window");
 
@@ -255,7 +256,7 @@ export default function NetworkingDashboard({
           <View style={styles.cardBody}>
             <View style={styles.avatarContainer}>
               {profile?.avatar_url && !avatarError ? (
-                <Image source={{ uri: `${profile.avatar_url}?width=200&height=200&resize=cover` }} style={styles.bigAvatar} onError={() => setAvatarError(true)} />
+                <Image source={{ uri: getOptimizedImageUrl(profile.avatar_url, 200) || undefined }} style={styles.bigAvatar} onError={() => setAvatarError(true)} />
               ) : (
                 <View style={[styles.bigAvatar, styles.bigAvatarPlaceholder]}>
                   <ThemedText style={styles.avatarInitials}>{profile?.full_name?.charAt(0) || "U"}</ThemedText>
@@ -369,7 +370,7 @@ export default function NetworkingDashboard({
                   >
                     {event.cover_image_url ? (
                       <Image
-                        source={{ uri: event.cover_image_url }}
+                        source={{ uri: getOptimizedImageUrl(event.cover_image_url, 600) || undefined }}
                         style={StyleSheet.absoluteFill}
                       />
                     ) : (
