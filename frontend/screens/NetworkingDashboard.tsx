@@ -220,7 +220,7 @@ export default function NetworkingDashboard({
           <View style={styles.cardBody}>
             <View style={styles.avatarContainer}>
               {profile?.avatar_url && !avatarError ? (
-                <Image source={{ uri: profile.avatar_url }} style={styles.bigAvatar} onError={() => setAvatarError(true)} />
+                <Image source={{ uri: `${profile.avatar_url}?width=200&height=200&resize=cover` }} style={styles.bigAvatar} onError={() => setAvatarError(true)} />
               ) : (
                 <View style={[styles.bigAvatar, styles.bigAvatarPlaceholder]}>
                   <ThemedText style={styles.avatarInitials}>{profile?.full_name?.charAt(0) || "U"}</ThemedText>

@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
+import { Database } from "@/types/supabase";
 
 // Get credentials from Expo config (app.json extra) or environment variables
 let supabaseUrl =
@@ -59,7 +60,7 @@ const ExpoSecureStoreAdapter = {
 };
 
 // Create the Supabase client for client-side usage (uses anon key)
-export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+export const supabase = createClient<Database>(supabaseUrl, supabaseAnonKey, {
   auth: {
     // Use AsyncStorage for native, localStorage for web
     storage: Platform.OS === "web" ? undefined : ExpoSecureStoreAdapter,

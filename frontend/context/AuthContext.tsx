@@ -22,49 +22,22 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
+// Helper to check metadata validity
+const isMetadataComplete = (user: User | null): boolean => {
+  return user?.user_metadata?.is_profile_complete === true;
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<AuthStatus>("IDLE");
 
-  // Check if profile is complete
-  const checkProfileComplete = async (userId: string): Promise<boolean> => {
-    try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select("full_name")
-        .eq("id", userId)
-        .maybeSingle();
-
-      // Profile is complete if full_name exists and is not empty
-      return !!(data?.full_name && data.full_name.trim().length > 0);
-    } catch (e) {
-      console.log("Error checking profile:", e);
-      return false;
-    }
-  };
-
-  // Wrapper for checkProfileComplete with timeout
-  const checkProfileCompleteSafe = async (userId: string): Promise<boolean> => {
-    // 5 second timeout race
-    const timeoutPromise = new Promise<boolean>((resolve) => {
-      setTimeout(() => {
-        console.log("⚠️ Profile check timed out, defaulting to incomplete");
-        resolve(false);
-      }, 5000);
-    });
-
-    return Promise.race([checkProfileComplete(userId), timeoutPromise]);
-  };
-
   // Function to refresh profile status (called after profile setup)
   const refreshProfileStatus = async () => {
-    if (user?.id) {
-      const isComplete = await checkProfileCompleteSafe(user.id);
-      if (isComplete) {
-        await AsyncStorage.setItem(PROFILE_COMPLETE_KEY, "true");
-      }
-      setStatus(isComplete ? "AUTHENTICATED" : "PROFILE_INCOMPLETE");
+    // Force a session refresh to get updated metadata
+    const { data } = await supabase.auth.refreshSession();
+    if (data.session) {
+      handleAuthChange(data.session);
     }
   };
 
@@ -81,26 +54,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       return;
     }
 
-    // Optimistic Check - Check cache first for instant load
-    const cached = await AsyncStorage.getItem(PROFILE_COMPLETE_KEY);
-    if (cached === "true") {
-      console.log("⚡ Optimistic Auth: Cached profile complete");
-      setStatus("AUTHENTICATED");
-    }
+    // ⚡ Optimistic Auth: Check User Metadata immediately
+    // No database query required - the trigger syncs this to the JWT
+    const isComplete = isMetadataComplete(session.user);
 
-    // Check if profile is complete (Real check)
-    console.log("🔍 Checking profile for user:", session.user.id);
-    const isComplete = await checkProfileCompleteSafe(session.user.id);
-    console.log("✅ Profile Complete Status:", isComplete);
+    console.log("✅ Profile Status (from Metadata):", isComplete);
 
-    // Update cache
     if (isComplete) {
       await AsyncStorage.setItem(PROFILE_COMPLETE_KEY, "true");
+      setStatus("AUTHENTICATED");
     } else {
       await AsyncStorage.removeItem(PROFILE_COMPLETE_KEY);
+      setStatus("PROFILE_INCOMPLETE");
     }
-
-    setStatus(isComplete ? "AUTHENTICATED" : "PROFILE_INCOMPLETE");
   };
 
   useEffect(() => {
@@ -115,7 +81,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      await handleAuthChange(session);
+      // If we receive a token refresh, it might contain updated metadata
+      if (_event === 'TOKEN_REFRESHED' || _event === 'SIGNED_IN') {
+        handleAuthChange(session);
+      } else if (_event === 'SIGNED_OUT') {
+        handleAuthChange(null);
+      }
     });
 
     return () => subscription.unsubscribe();

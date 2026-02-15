@@ -4,6 +4,7 @@ import {
     StyleSheet, View, Pressable, ScrollView, Dimensions, TextInput,
     Alert, ActivityIndicator, Switch, Platform, KeyboardAvoidingView,
 } from "react-native";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -94,6 +95,66 @@ const SECTION_OPTIONS = ["Hero", "About", "Projects", "Skills", "Experience", "S
 const TARGET_AUDIENCES = ["Recruiters", "Clients", "Investors", "General Audience"];
 const VISIBILITY_OPTIONS = ["Public", "Private", "Password Protected"];
 const DOMAIN_PREFS = ["username.nexai.com", "Custom Domain"];
+
+// ═══════════════════════════════════════════════
+// TYPES
+// ═══════════════════════════════════════════════
+
+interface IntelligenceIdentity {
+    short_bio?: string;
+}
+
+interface IntelligenceBrand {
+    personalities?: string[];
+    tone?: string;
+    archetype?: string;
+    has_brand_colors?: boolean;
+    brand_colors?: string[];
+    has_logo?: boolean;
+}
+
+interface IntelligencePurpose {
+    primary_purpose?: string;
+    secondary_goals?: string[];
+    main_cta?: string;
+}
+
+interface IntelligenceDesign {
+    preferred_style?: string;
+    animation_level?: string;
+    layout_density?: string;
+    dark_mode_pref?: string;
+    font_pref?: string;
+}
+
+interface IntelligenceFunctional {
+    required_sections?: string[];
+    contact_form?: boolean;
+    blog?: boolean;
+    analytics?: boolean;
+    email_notifications?: boolean;
+}
+
+interface IntelligenceDomain {
+    domain_pref?: string;
+    custom_domain?: string;
+    seo_keywords?: string[];
+    visibility?: string;
+}
+
+interface IntelligenceAdvanced {
+    target_audience?: string[];
+    industry?: string;
+    competitors?: string[];
+    liked_sites?: string[];
+    disliked_sites?: string[];
+}
+
+interface IntelligenceAutomation {
+    auto_improve?: boolean;
+    auto_seo?: boolean;
+    auto_design?: boolean;
+}
 
 // ═══════════════════════════════════════════════
 // REUSABLE COMPONENTS — Human-touch design
@@ -260,10 +321,10 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
         try {
             const { data: p } = await supabase.from("profiles").select("*").eq("id", user.id).single();
             if (p) {
-                const iid = p.intelligence_identity || {};
+                const iid = (p.intelligence_identity as unknown as IntelligenceIdentity) || {};
                 setIdentity({
                     display_name: p.full_name || "",
-                    username: p.nex_id || "",
+                    username: p.username || "",
                     tagline: p.headline || "",
                     professional_title: p.job_title || "",
                     role_category: p.professional_category || "",
@@ -279,19 +340,26 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
                 setResumeUrl(p.resume_url);
                 setSocial({ linkedin: p.linkedin_url || "", github: p.github_url || "", twitter: p.twitter_url || "", instagram: p.instagram_url || "", youtube: "", portfolio: p.website_url || "", medium: "" });
                 setSkills((p.skills || []).join(", "));
-                const ib = p.intelligence_brand || {};
+
+                const ib = (p.intelligence_brand as unknown as IntelligenceBrand) || {};
                 setBrand({ personalities: ib.personalities || [], tone: ib.tone || "", archetype: ib.archetype || "", has_brand_colors: ib.has_brand_colors || false, brand_colors: ib.brand_colors || [""], has_logo: ib.has_logo || false });
-                const ip = p.intelligence_purpose || {};
+
+                const ip = (p.intelligence_purpose as unknown as IntelligencePurpose) || {};
                 setPurpose({ primary_purpose: ip.primary_purpose || "", secondary_goals: ip.secondary_goals || [], main_cta: ip.main_cta || "" });
-                const id2 = p.intelligence_design || {};
+
+                const id2 = (p.intelligence_design as unknown as IntelligenceDesign) || {};
                 setDesign({ preferred_style: id2.preferred_style || "", animation_level: id2.animation_level || "", layout_density: id2.layout_density || "", dark_mode_pref: id2.dark_mode_pref || "", font_pref: id2.font_pref || "" });
-                const ifn = p.intelligence_functional || {};
+
+                const ifn = (p.intelligence_functional as unknown as IntelligenceFunctional) || {};
                 setFunctional({ required_sections: ifn.required_sections || [], contact_form: ifn.contact_form ?? true, blog: ifn.blog ?? false, analytics: ifn.analytics ?? true, email_notifications: ifn.email_notifications ?? true });
-                const idom = p.intelligence_domain || {};
+
+                const idom = (p.intelligence_domain as unknown as IntelligenceDomain) || {};
                 setDomain({ domain_pref: idom.domain_pref || "", custom_domain: idom.custom_domain || "", seo_keywords: (idom.seo_keywords || []).join(", "), visibility: idom.visibility || "Public" });
-                const iadv = p.intelligence_advanced || {};
+
+                const iadv = (p.intelligence_advanced as unknown as IntelligenceAdvanced) || {};
                 setAdvanced({ target_audience: iadv.target_audience || [], industry: iadv.industry || "", competitors: (iadv.competitors || []).join(", "), liked_sites: (iadv.liked_sites || []).join(", "), disliked_sites: (iadv.disliked_sites || []).join(", ") });
-                const iaut = p.intelligence_automation || {};
+
+                const iaut = (p.intelligence_automation as unknown as IntelligenceAutomation) || {};
                 setAutomation({ auto_improve: iaut.auto_improve ?? true, auto_seo: iaut.auto_seo ?? true, auto_design: iaut.auto_design ?? false });
             }
             const { data: proj } = await supabase.from("portfolio_projects").select("*").eq("user_id", user.id).order("created_at");
@@ -393,7 +461,40 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
         await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
     }, [identity, skills]);
 
-    // ── Save ──
+    // ── Save with Optimistic Updates ──
+    const queryClient = useQueryClient();
+
+    const updateProfileMutation = useMutation({
+        mutationFn: async (profileUpdate: any) => {
+            const { error } = await supabase.from("profiles").update(profileUpdate).eq("id", user!.id);
+            if (error) throw error;
+            return profileUpdate;
+        },
+        onMutate: async (newProfile) => {
+            // 1. Cancel outgoing refetches
+            await queryClient.cancelQueries({ queryKey: ["profile", user?.id] });
+
+            // 2. Snapshot previous value
+            const previousProfile = queryClient.getQueryData(["profile", user?.id]);
+
+            // 3. Optimistically update to new value
+            queryClient.setQueryData(["profile", user?.id], (old: any) => ({ ...old, ...newProfile }));
+
+            return { previousProfile };
+        },
+        onError: (err, newProfile, context) => {
+            // 4. Rollback on error
+            if (context?.previousProfile) {
+                queryClient.setQueryData(["profile", user?.id], context.previousProfile);
+            }
+            Alert.alert("Error", "Failed to save profile.");
+        },
+        onSettled: () => {
+            // 5. Always refetch after error or success
+            queryClient.invalidateQueries({ queryKey: ["profile", user?.id] });
+        },
+    });
+
     const handleSave = async () => {
         if (!user) return;
         setSaving(true);
@@ -403,11 +504,7 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
                 headline: identity.tagline.trim() || null,
                 bio: identity.full_bio.trim() || null,
                 intelligence_identity: {
-                    short_bio: identity.short_bio.trim() || null, // SAVE SHORT BIO HERE
-                    // also preserve other identity fields if we were storing them here, 
-                    // but currently we only use state for these. 
-                    // ideally we should merge with existing if there were other fields, 
-                    // but migration says Default {}
+                    short_bio: identity.short_bio.trim() || null,
                 },
                 job_title: identity.professional_title.trim() || null,
                 professional_category: identity.role_category || null,
@@ -430,8 +527,9 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
                 intelligence_automation: automation,
                 updated_at: new Date().toISOString(),
             };
-            const { error } = await supabase.from("profiles").update(profileUpdate).eq("id", user.id);
-            if (error) throw error;
+
+            await updateProfileMutation.mutateAsync(profileUpdate);
+
             if (refreshProfile) await refreshProfile();
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
             Alert.alert("Saved Successfully", "Your profile intelligence has been updated.");
@@ -459,7 +557,7 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
 
         debounceMap.current[key] = setTimeout(async () => {
             try {
-                const { error } = await supabase.from(table).update({ [field]: value }).eq("id", id);
+                const { error } = await supabase.from(table as any).update({ [field]: value }).eq("id", id);
                 if (error) console.error(`Error saving ${field}:`, error);
                 delete debounceMap.current[key];
             } catch (e) { console.error("Save error:", e); }
@@ -521,7 +619,7 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
             {/* Avatar & Banner Edit */}
             <View style={{ alignItems: "center", marginBottom: 24 }}>
                 <View style={{ width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: C.accent, overflow: "hidden", backgroundColor: C.cardDark }}>
-                    {avatarUrl ? <Image source={{ uri: avatarUrl }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : <User size={50} color={C.textMuted} style={{ margin: 25 }} />}
+                    {avatarUrl ? <Image source={{ uri: avatarUrl?.startsWith("http") ? `${avatarUrl}?width=200&height=200&resize=cover` : avatarUrl }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : <User size={50} color={C.textMuted} style={{ margin: 25 }} />}
                 </View>
                 <Pressable onPress={() => pickImage("avatar")} style={{ marginTop: -20, backgroundColor: C.accent, padding: 6, borderRadius: 20, borderWidth: 2, borderColor: C.bg }}>
                     {isUploading && uploadType === "avatar" ? <ActivityIndicator size="small" color={C.white} /> : <Camera size={14} color={C.white} />}

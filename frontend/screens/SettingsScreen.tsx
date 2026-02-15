@@ -265,7 +265,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
                 !avatarError ? (
                 <Image
                   key={profile.avatar_url}
-                  source={{ uri: profile.avatar_url }}
+                  source={{ uri: `${profile.avatar_url}?width=200&height=200&resize=cover` }}
                   style={styles.profileAvatar}
                   contentFit="cover"
                   transition={500}

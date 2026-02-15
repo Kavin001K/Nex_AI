@@ -328,9 +328,10 @@ export default function UserProfileScreen({ navigation, route }: any) {
             resizeMode="cover"
           />
         ) : profile?.avatar_url ? (
+          // Blur background (low res is fine for blur)
           <Image
             key={`${profile.avatar_url}-blur`}
-            source={{ uri: profile.avatar_url }}
+            source={{ uri: `${profile.avatar_url}?width=50&height=50&resize=cover` }}
             style={StyleSheet.absoluteFill}
             resizeMode="cover"
             blurRadius={15}
@@ -375,7 +376,7 @@ export default function UserProfileScreen({ navigation, route }: any) {
               {profile?.avatar_url ? (
                 <Image
                   key={profile.avatar_url}
-                  source={{ uri: profile.avatar_url }}
+                  source={{ uri: `${profile.avatar_url}?width=200&height=200&resize=cover` }}
                   style={styles.avatar}
                   resizeMode="cover"
                 />

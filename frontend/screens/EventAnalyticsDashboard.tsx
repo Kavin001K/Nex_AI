@@ -14,7 +14,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import { Paths, File } from "expo-file-system";
 import * as Sharing from "expo-sharing";
-import * as XLSX from "xlsx";
+// import * as XLSX from "xlsx"; // Removed for lazy loading
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -257,7 +257,7 @@ export default function EventAnalyticsDashboard({
   const triggerHaptic = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const formatCurrency = (amount: number) => {
@@ -298,8 +298,11 @@ export default function EventAnalyticsDashboard({
   };
 
   // Generate Excel workbook with multiple sheets
-  const generateExcelWorkbook = () => {
+  const generateExcelWorkbook = async () => {
     if (!analytics) return null;
+
+    // Dynamically import xlsx
+    const XLSX = await import("xlsx");
 
     // Create workbook
     const wb = XLSX.utils.book_new();
@@ -528,7 +531,10 @@ export default function EventAnalyticsDashboard({
     setIsExporting(true);
 
     try {
-      const workbook = generateExcelWorkbook();
+      // Dynamically import xlsx for writing
+      const XLSX = await import("xlsx");
+
+      const workbook = await generateExcelWorkbook();
       if (!workbook) {
         throw new Error("Failed to generate workbook");
       }
