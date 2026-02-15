@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   StyleSheet,
   View,
@@ -29,6 +30,7 @@ import {
   Wifi,
   Smartphone,
 } from "lucide-react-native";
+
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import QRCode from "react-native-qrcode-svg";
 
@@ -106,8 +108,6 @@ const CARD_LAYOUTS = [
 export default function MyCardScreen({ navigation }: MyCardScreenProps) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isCardFlipped, setIsCardFlipped] = useState(false);
   const [showThemePicker, setShowThemePicker] = useState(false);
   const [selectedTheme, setSelectedTheme] = useState(CARD_THEMES[0]);
@@ -120,45 +120,57 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
     isEnabled: nfcEnabled,
     status: nfcStatus,
     shareViaBeam,
+    writeUrlToTag,
     checkNFCStatus,
   } = useNFC();
 
   const flipAnim = useRef(new RNAnimated.Value(0)).current;
 
-  useEffect(() => {
-    fetchProfile();
-  }, [user]);
-
-  const fetchProfile = async () => {
-    if (!user) return;
-
-    try {
+  // 1. Fetch Data with Offline Support
+  const { data: profile, isLoading } = useQuery({
+    queryKey: ["profile", user?.id],
+    queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
         .select("*")
-        .eq("id", user.id)
-        .maybeSingle(); // Use maybeSingle to avoid error when no profile exists
+        .eq("id", user!.id)
+        .maybeSingle();
+      if (error) throw error;
 
-      if (data) {
-        setProfile(data);
-        // Load saved theme
-        if (data.card_theme) {
-          const savedTheme = CARD_THEMES.find((t) => t.id === data.card_theme);
-          if (savedTheme) setSelectedTheme(savedTheme);
-        }
-        // Load saved font
-        if (data.card_font) {
-          const savedFont = FONT_STYLES.find((t) => t.id === data.card_font);
-          if (savedFont) setSelectedFont(savedFont);
-        }
+      // Handle legacy theme/font if needed, though useQuery handles data updates
+      return data as unknown as Profile;
+    },
+    enabled: !!user?.id,
+  });
+
+  const { data: businessCard } = useQuery({
+    queryKey: ["business_card", user?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("business_cards")
+        .select("*")
+        .eq("user_id", user!.id)
+        .maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+    enabled: !!user?.id,
+  });
+
+  // Sync state with query data
+  useEffect(() => {
+    if (profile) {
+      if (profile.card_theme) {
+        const savedTheme = CARD_THEMES.find((t) => t.id === profile.card_theme);
+        if (savedTheme) setSelectedTheme(savedTheme);
       }
-      // Don't log error for missing profile - it's expected for new users
-    } catch (e) {
-      console.log("Error fetching profile:", e);
-    } finally {
-      setIsLoading(false);
+      if (profile.card_font) {
+        const savedFont = FONT_STYLES.find((t) => t.id === profile.card_font);
+        if (savedFont) setSelectedFont(savedFont);
+      }
     }
-  };
+  }, [profile]);
+
 
   const triggerHaptic = async () => {
     if (Platform.OS === "web") return;
@@ -180,6 +192,8 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
     setIsCardFlipped(!isCardFlipped);
   };
 
+  const queryClient = useQueryClient();
+
   const selectTheme = async (theme: (typeof CARD_THEMES)[0]) => {
     triggerHaptic();
     setSelectedTheme(theme);
@@ -192,8 +206,12 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
           .eq("id", user.id);
 
         if (error) throw error;
-      } catch (e) {
+
+        // Invalidate query to ensure fresh data on next fetch
+        queryClient.invalidateQueries({ queryKey: ["profile", user.id] });
+      } catch (e: any) {
         console.log("Error saving theme:", e);
+        Alert.alert("Error", "Failed to save theme: " + e.message);
       }
     }
   };
@@ -210,8 +228,12 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
           .eq("id", user.id);
 
         if (error) throw error;
-      } catch (e) {
+
+        // Invalidate query
+        queryClient.invalidateQueries({ queryKey: ["profile", user.id] });
+      } catch (e: any) {
         console.log("Error saving font:", e);
+        Alert.alert("Error", "Failed to save font: " + e.message);
       }
     }
   };
@@ -251,43 +273,26 @@ export default function MyCardScreen({ navigation }: MyCardScreenProps) {
     }
   };
 
+  // 2. Generate NFC Payload from CACHED data
   const handleNFCShare = async () => {
     triggerHaptic();
 
-    if (!nfcSupported) {
-      Alert.alert(
-        "NFC Not Available",
-        "Your device doesn't support NFC. Use QR code sharing instead.",
-        [{ text: "OK" }],
-      );
-      return;
-    }
+    if (!profile) return;
 
-    if (!nfcEnabled) {
-      await checkNFCStatus();
-      return;
-    }
+    // This works offline because we use the 'profile' variable which is loaded from the AsyncCache
+    // Construct payload - use username if available, or fallback to ID (though ID might not be pretty)
+    // Assuming profile has username as per schema
+    const username = (profile as any).username || user?.id;
+    const nfcPayload = `https://nexai.app/p/${username}`;
 
-    if (!user || !profile) {
-      Alert.alert("Error", "Please complete your profile first.");
-      return;
-    }
-
-    // Show NFC overlay
-    setShowNFCOverlay(true);
-
-    // Create contact data and start sharing
-    const contactData = createNFCContactData(
-      user.id,
-      profile.full_name || "Anonymous",
-      profile.headline || profile.job_title,
-      profile.avatar_url || undefined,
-    );
-
-    const success = await shareViaBeam(contactData);
-
-    if (!success) {
-      setShowNFCOverlay(false);
+    try {
+      const success = await writeUrlToTag(nfcPayload);
+      if (success) {
+        Alert.alert("Success", "Ready to tap!");
+      }
+    } catch (ex) {
+      console.warn("NFC Error:", ex);
+      Alert.alert("Error", "NFC sharing failed or was cancelled.");
     }
   };
 
@@ -883,34 +888,47 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
+    marginBottom: 10,
   },
   brandContainer: {
     flexDirection: "row",
     alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
   },
   brandDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    marginRight: 10,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginRight: 8,
   },
   brandText: {
-    fontSize: 14,
+    fontSize: 12,
     fontWeight: "800",
-    letterSpacing: 4,
+    letterSpacing: 2,
   },
   cardContent: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
+    paddingVertical: 10,
   },
   avatarContainer: {
-    marginBottom: 20,
+    marginBottom: 24,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.4,
+    shadowRadius: 12,
+    elevation: 10,
   },
   avatar: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
     borderWidth: 4,
   },
   avatarPlaceholder: {

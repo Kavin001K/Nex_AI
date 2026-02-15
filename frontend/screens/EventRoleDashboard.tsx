@@ -68,9 +68,9 @@ interface EventDetails {
   id: string;
   title: string;
   cover_image_url: string | null;
-  start_date: string;
-  end_date: string;
-  location_name: string;
+  start_date: string | null;
+  end_date: string | null;
+  venue_name: string | null;
   current_attendees: number;
   max_attendees: number | null;
   status: string;
@@ -86,12 +86,12 @@ type EventRoleDashboardProps = NativeStackScreenProps<
 >;
 
 const ROLE_CONFIG: Record<string, { icon: any; color: string; label: string }> =
-  {
-    chairman: { icon: Crown, color: "#fbbf24", label: "Chairman" },
-    coordinator: { icon: Target, color: "#f59e0b", label: "Coordinator" },
-    organizer: { icon: ClipboardList, color: "#22c55e", label: "Organizer" },
-    volunteer: { icon: Heart, color: "#ec4899", label: "Volunteer" },
-  };
+{
+  chairman: { icon: Crown, color: "#fbbf24", label: "Chairman" },
+  coordinator: { icon: Target, color: "#f59e0b", label: "Coordinator" },
+  organizer: { icon: ClipboardList, color: "#22c55e", label: "Organizer" },
+  volunteer: { icon: Heart, color: "#ec4899", label: "Volunteer" },
+};
 
 export default function EventRoleDashboard({
   navigation,
@@ -118,10 +118,10 @@ export default function EventRoleDashboard({
   const loadData = useCallback(async () => {
     try {
       // Get permissions
-      const { data: permData } = await supabase.rpc("get_event_permissions", {
+      const { data: permData } = await supabase.rpc("get_event_permissions" as any, {
         p_event_id: eventId,
       });
-      setPermissions(permData);
+      setPermissions(permData as any);
 
       // Get event details
       const { data: eventData, error: eventError } = await supabase
@@ -134,7 +134,7 @@ export default function EventRoleDashboard({
         console.log("Error fetching event details:", eventError);
       }
 
-      if (eventData) setEvent(eventData);
+      if (eventData) setEvent(eventData as any);
 
       // Get stats if coordinator or above
       if (permData?.can_approve_requests) {
@@ -150,18 +150,20 @@ export default function EventRoleDashboard({
           .eq("event_id", eventId)
           .not("entry_time", "is", null);
 
-        const { data: staffData } = await supabase.rpc("get_event_staff", {
+        const { data: staffData } = await supabase.rpc("get_event_staff" as any, {
           p_event_id: eventId,
         });
+
+        const staffList: any = staffData;
 
         setStats({
           pending_requests: pendingCount || 0,
           checked_in: checkedInCount || 0,
-          total_staff: staffData?.staff?.length || 0,
+          total_staff: staffList?.staff?.length || 0,
         });
 
-        if (staffData?.staff) {
-          setStaffPreview(staffData.staff.slice(0, 4));
+        if (staffList?.staff) {
+          setStaffPreview(staffList.staff.slice(0, 4));
         }
       }
 
@@ -169,12 +171,12 @@ export default function EventRoleDashboard({
       const { data: myEvents } = await supabase
         .from("event_roles")
         .select("event:events(id, title, start_date, cover_image_url, status)")
-        .eq("user_id", user?.id);
+        .eq("user_id", user?.id || "");
 
       const { data: hostedEvents } = await supabase
         .from("events")
         .select("id, title, start_date, cover_image_url, status")
-        .eq("organizer_id", user?.id)
+        .eq("organizer_id", user?.id || "")
         .neq("status", "cancelled");
 
       const allEventsMap = new Map();
@@ -210,7 +212,7 @@ export default function EventRoleDashboard({
   const triggerHaptic = useCallback(async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   }, []);
 
   const handleCancelEvent = useCallback(() => {
@@ -225,14 +227,16 @@ export default function EventRoleDashboard({
           onPress: async () => {
             try {
               const { data, error } = await supabase.rpc(
-                "cancel_event_and_notify",
+                "cancel_event_and_notify" as any,
                 {
                   p_event_id: eventId,
                 },
               );
 
+              const result: any = data;
+
               if (error) throw error;
-              if (data && !data.success) throw new Error(data.error);
+              if (result && !result.success) throw new Error(result.error);
 
               Alert.alert(
                 "Event Cancelled",
@@ -594,11 +598,11 @@ export default function EventRoleDashboard({
                     {event?.start_date ? formatTime(event.start_date) : "TBD"}
                   </ThemedText>
                 </View>
-                {event?.location_name && (
+                {event?.venue_name && (
                   <View style={styles.eventMetaTag}>
                     <MapPin size={14} color="#e5e5e5" />
                     <ThemedText style={styles.eventMetaText} numberOfLines={1}>
-                      {event.location_name}
+                      {event.venue_name}
                     </ThemedText>
                   </View>
                 )}
@@ -651,7 +655,7 @@ export default function EventRoleDashboard({
                     <ThemedText style={styles.capacityText}>
                       {Math.round(
                         ((event.current_attendees || 0) / event.max_attendees) *
-                          100,
+                        100,
                       )}
                       % Full
                     </ThemedText>
@@ -927,7 +931,7 @@ export default function EventRoleDashboard({
                 style={[
                   styles.permissionText,
                   !permissions.can_approve_requests &&
-                    styles.permissionDisabled,
+                  styles.permissionDisabled,
                 ]}
               >
                 Approve Registrations

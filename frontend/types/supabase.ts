@@ -369,6 +369,66 @@ export type Database = {
           },
         ]
       }
+      event_media: {
+        Row: {
+          created_at: string | null
+          description: string | null
+          display_order: number | null
+          duration_seconds: number | null
+          event_id: string
+          id: string
+          is_featured: boolean | null
+          media_type: string
+          media_url: string
+          thumbnail_url: string | null
+          title: string | null
+          uploaded_by: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          description?: string | null
+          display_order?: number | null
+          duration_seconds?: number | null
+          event_id: string
+          id?: string
+          is_featured?: boolean | null
+          media_type: string
+          media_url: string
+          thumbnail_url?: string | null
+          title?: string | null
+          uploaded_by?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          description?: string | null
+          display_order?: number | null
+          duration_seconds?: number | null
+          event_id?: string
+          id?: string
+          is_featured?: boolean | null
+          media_type?: string
+          media_url?: string
+          thumbnail_url?: string | null
+          title?: string | null
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_media_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_media_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       event_registrations: {
         Row: {
           event_id: string
@@ -408,56 +468,144 @@ export type Database = {
           },
         ]
       }
+      event_roles: {
+        Row: {
+          assigned_by: string | null
+          created_at: string | null
+          event_id: string
+          id: string
+          role: string
+          user_id: string
+        }
+        Insert: {
+          assigned_by?: string | null
+          created_at?: string | null
+          event_id: string
+          id?: string
+          role: string
+          user_id: string
+        }
+        Update: {
+          assigned_by?: string | null
+          created_at?: string | null
+          event_id?: string
+          id?: string
+          role?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_roles_assigned_by_fkey"
+            columns: ["assigned_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_roles_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "event_roles_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       events: {
         Row: {
+          address: string | null
+          auto_approve: boolean | null
+          category: string | null
           city: string | null
+          country: string | null
           cover_image_url: string | null
           created_at: string | null
+          currency: string | null
+          current_attendees: number | null
           description: string | null
+          enable_waitlist: boolean | null
           end_date: string | null
+          event_type: string | null
           id: string
+          is_paid: boolean | null
           is_public: boolean | null
           is_virtual: boolean | null
-          location_name: string | null
           max_attendees: number | null
           organizer_id: string
+          registration_deadline: string | null
+          registration_start_date: string | null
+          requires_approval: boolean | null
           start_date: string
           status: string | null
+          ticket_price: number | null
           title: string
+          venue_name: string | null
           virtual_link: string | null
         }
         Insert: {
+          address?: string | null
+          auto_approve?: boolean | null
+          category?: string | null
           city?: string | null
+          country?: string | null
           cover_image_url?: string | null
           created_at?: string | null
+          currency?: string | null
+          current_attendees?: number | null
           description?: string | null
+          enable_waitlist?: boolean | null
           end_date?: string | null
+          event_type?: string | null
           id?: string
+          is_paid?: boolean | null
           is_public?: boolean | null
           is_virtual?: boolean | null
-          location_name?: string | null
           max_attendees?: number | null
           organizer_id: string
+          registration_deadline?: string | null
+          registration_start_date?: string | null
+          requires_approval?: boolean | null
           start_date: string
           status?: string | null
+          ticket_price?: number | null
           title: string
+          venue_name?: string | null
           virtual_link?: string | null
         }
         Update: {
+          address?: string | null
+          auto_approve?: boolean | null
+          category?: string | null
           city?: string | null
+          country?: string | null
           cover_image_url?: string | null
           created_at?: string | null
+          currency?: string | null
+          current_attendees?: number | null
           description?: string | null
+          enable_waitlist?: boolean | null
           end_date?: string | null
+          event_type?: string | null
           id?: string
+          is_paid?: boolean | null
           is_public?: boolean | null
           is_virtual?: boolean | null
-          location_name?: string | null
           max_attendees?: number | null
           organizer_id?: string
+          registration_deadline?: string | null
+          registration_start_date?: string | null
+          requires_approval?: boolean | null
           start_date?: string
           status?: string | null
+          ticket_price?: number | null
           title?: string
+          venue_name?: string | null
           virtual_link?: string | null
         }
         Relationships: [
@@ -622,6 +770,8 @@ export type Database = {
           avatar_url: string | null
           banner_url: string | null
           bio: string | null
+          card_font: string | null
+          card_theme: string | null
           city: string | null
           company_name: string | null
           connection_count: number | null
@@ -680,6 +830,8 @@ export type Database = {
           avatar_url?: string | null
           banner_url?: string | null
           bio?: string | null
+          card_font?: string | null
+          card_theme?: string | null
           city?: string | null
           company_name?: string | null
           connection_count?: number | null
@@ -738,6 +890,8 @@ export type Database = {
           avatar_url?: string | null
           banner_url?: string | null
           bio?: string | null
+          card_font?: string | null
+          card_theme?: string | null
           city?: string | null
           company_name?: string | null
           connection_count?: number | null
@@ -971,6 +1125,19 @@ export type Database = {
     }
     Functions: {
       accept_connection: { Args: { request_id: string }; Returns: undefined }
+      add_event_media: {
+        Args: {
+          p_description?: string
+          p_duration_seconds?: number
+          p_event_id: string
+          p_is_featured?: boolean
+          p_media_type: string
+          p_media_url: string
+          p_thumbnail_url?: string
+          p_title?: string
+        }
+        Returns: Json
+      }
       add_portfolio_item: {
         Args: {
           p_additional_images?: string[]
@@ -984,6 +1151,9 @@ export type Database = {
         }
         Returns: Json
       }
+      cancel_event_and_notify: { Args: { p_event_id: string }; Returns: Json }
+      get_event_permissions: { Args: { p_event_id: string }; Returns: Json }
+      get_event_staff: { Args: { p_event_id: string }; Returns: Json }
       get_user_portfolio: { Args: { p_user_id: string }; Returns: Json }
       register_push_token: {
         Args: { p_device_name: string; p_device_type: string; p_token: string }

@@ -21,6 +21,7 @@ import {
   Calendar,
   Building2,
 } from "lucide-react-native";
+import { useQuery } from "@tanstack/react-query";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
 
@@ -30,6 +31,7 @@ import { useAuthContext } from "@/context/AuthContext";
 import { CARD_THEMES } from "@/constants/CardThemes";
 import { Colors, Spacing, BorderRadius, Shadows } from "@/constants/theme";
 import { Skeleton } from "@/components/AnimatedLoading";
+import ConnectionStack from "@/components/ConnectionStack";
 
 const { width } = Dimensions.get("window");
 
@@ -43,16 +45,16 @@ interface DashboardScreenProps {
 interface Profile {
   id: string;
   full_name: string;
-  headline: string;
-  job_title: string;
-  company_name: string;
-  city: string;
-  country: string;
+  headline?: string | null;
+  job_title?: string | null;
+  company_name?: string | null;
+  city?: string | null;
+  country?: string | null;
   avatar_url: string | null;
-  connection_count: number;
-  professional_category: string;
-  email: string;
-  card_theme: string;
+  connection_count?: number | null;
+  professional_category?: string | null;
+  email?: string | null;
+  card_theme?: string | null;
 }
 
 // ============================================
@@ -63,8 +65,24 @@ export default function NetworkingDashboard({
 }: DashboardScreenProps) {
   const insets = useSafeAreaInsets();
   const { user } = useAuthContext();
-  const [profile, setProfile] = useState<Profile | null>(null);
-  const [todaysEvents, setTodaysEvents] = useState<any[]>([]);
+  // Allow profile to be null initially or from query
+  const { data: profile } = useQuery({
+    queryKey: ['profile', user?.id],
+    queryFn: async () => {
+      if (!user) return null;
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
+      if (error) throw error;
+      return data as Profile;
+    },
+    enabled: !!user,
+  });
+
+  const [upcomingEvents, setUpcomingEvents] = useState<any[]>([]);
+  const [recentConnections, setRecentConnections] = useState<any[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -83,37 +101,21 @@ export default function NetworkingDashboard({
 
   const fetchAllData = async () => {
     setIsLoading(true);
+    // Profile is handled by useQuery, we just need to invalidate or refetch if needed,
+    // but useQuery with proper keys handles it. 
+    // We can manually refetch others.
     await Promise.all([
-      fetchProfile(),
-      fetchTodaysEvents(),
+      fetchUpcomingEvents(),
       fetchUnreadNotifications(),
+      fetchRecentConnections(),
     ]);
     setIsLoading(false);
   };
 
-  const fetchProfile = async () => {
-    if (!user) return;
-    try {
-      const { data } = await supabase
-        .from("profiles")
-        .select("*")
-        .eq("id", user.id)
-        .maybeSingle();
-      if (data) {
-        setAvatarError(false);
-        setProfile(data);
-      }
-    } catch (e) {
-      console.log("Error fetching profile:", e);
-    }
-  };
 
-  const fetchTodaysEvents = async () => {
+  const fetchUpcomingEvents = async () => {
     try {
-      const todayStart = new Date();
-      todayStart.setHours(0, 0, 0, 0);
-      const todayEnd = new Date();
-      todayEnd.setHours(23, 59, 59, 999);
+      const now = new Date();
 
       const { data } = await supabase
         .from("events")
@@ -126,15 +128,14 @@ export default function NetworkingDashboard({
           city,
           event_type
         `)
-        .gte("start_date", todayStart.toISOString())
-        .lt("start_date", todayEnd.toISOString())
+        .gte("start_date", now.toISOString())
         .neq("status", "cancelled")
         .order("start_date", { ascending: true })
-        .limit(10);
+        .limit(5);
 
-      setTodaysEvents(data || []);
+      setUpcomingEvents(data || []);
     } catch (e) {
-      console.log("Error fetching today's events:", e);
+      console.log("Error fetching upcoming events:", e);
     }
   };
 
@@ -149,6 +150,40 @@ export default function NetworkingDashboard({
       setUnreadNotifications(count || 0);
     } catch (e) {
       console.log("Error fetching notifications:", e);
+    }
+  };
+
+  const fetchRecentConnections = async () => {
+    if (!user) return;
+    try {
+      const { data, error } = await supabase
+        .from('connections')
+        .select(`
+                connected_user_id,
+                created_at,
+                profiles:connected_user_id (
+                    id,
+                    full_name,
+                    job_title,
+                    company_name,
+                    city,
+                    avatar_url,
+                    connection_count
+                )
+            `)
+        .eq('user_id', user.id)
+        .eq('status', 'accepted')
+        .order('created_at', { ascending: false })
+        .limit(10); // Limit to recent 10
+
+      if (error) throw error;
+
+      // Transform data
+      const formatted = data?.map((item: any) => item.profiles).filter(Boolean) || [];
+      setRecentConnections(formatted);
+
+    } catch (e) {
+      console.log("Error fetching recent connections:", e);
     }
   };
 
@@ -302,10 +337,10 @@ export default function NetworkingDashboard({
         {/* Profile Card */}
         {renderProfileCard()}
 
-        {/* Events Today */}
+        {/* Upcoming Events */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <ThemedText style={styles.sectionTitle}>Events Today</ThemedText>
+            <ThemedText style={styles.sectionTitle}>Upcoming Events</ThemedText>
             <Pressable onPress={() => navigation.navigate("Events")}>
               <ThemedText style={styles.seeAllText}>See All</ThemedText>
             </Pressable>
@@ -317,9 +352,9 @@ export default function NetworkingDashboard({
                 <Skeleton key={i} width={width * 0.7} height={160} borderRadius={24} style={{ marginRight: 16 }} />
               ))}
             </View>
-          ) : todaysEvents.length > 0 ? (
+          ) : upcomingEvents.length > 0 ? (
             <View style={{ gap: 16 }}>
-              {todaysEvents.map((event, index) => (
+              {upcomingEvents.map((event, index) => (
                 <Animated.View
                   key={event.id}
                   entering={FadeIn.delay(index * 100).springify()}
@@ -373,13 +408,16 @@ export default function NetworkingDashboard({
           ) : (
             <View style={[styles.emptyState, { height: 160 }]}>
               <Calendar size={32} color={Colors.neutral[600]} />
-              <ThemedText style={[styles.emptyText, { marginTop: 12 }]}>No events today</ThemedText>
+              <ThemedText style={[styles.emptyText, { marginTop: 12 }]}>No upcoming events</ThemedText>
               <Pressable onPress={() => navigation.navigate("Events")} style={{ marginTop: 12 }}>
                 <ThemedText style={{ color: Colors.dark.accent, fontSize: 14, fontWeight: '600' }}>Browse Events</ThemedText>
               </Pressable>
             </View>
           )}
         </View>
+
+        {/* 3D Connect Stack */}
+        <ConnectionStack connections={recentConnections} />
       </ScrollView>
     </View>
   );
@@ -456,129 +494,171 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.1)",
   },
   profileCardGradient: {
-    padding: 24,
+    padding: 28,
+    height: "100%",
+    justifyContent: "space-between",
   },
   cardHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 20,
+    alignItems: "flex-start",
   },
   logoBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(0,0,0,0.3)",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
   },
   brandDot: {
     width: 8,
     height: 8,
     borderRadius: 4,
-    marginRight: 6,
+    marginRight: 8,
   },
   brandText: {
     color: "#FFF",
     fontWeight: "800",
-    fontSize: 12,
-    letterSpacing: 2,
+    fontSize: 14,
+    letterSpacing: 3,
   },
   miniQrBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(255,255,255,0.15)",
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.1)",
     alignItems: "center",
     justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
   },
   cardBody: {
     flexDirection: "row",
     alignItems: "center",
-    marginBottom: 24,
+    marginVertical: 12,
   },
   avatarContainer: {
-    marginRight: 16,
+    marginRight: 20,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 8,
+    elevation: 8,
   },
   bigAvatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.8)",
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 3,
+    borderColor: "#FFF",
   },
   bigAvatarPlaceholder: {
     backgroundColor: "#334155",
     alignItems: "center",
     justifyContent: "center",
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    borderWidth: 3,
+    borderColor: "rgba(255,255,255,0.2)",
   },
   avatarInitials: {
-    fontSize: 24,
+    fontSize: 32,
     fontWeight: "700",
     color: "#FFF",
   },
   onlineBadge: {
     position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
+    bottom: 2,
+    right: 2,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
     backgroundColor: "#22c55e",
-    borderWidth: 2,
-    borderColor: "#0B1F3B",
+    borderWidth: 3,
+    borderColor: "#0f172a",
   },
   infoCol: {
     flex: 1,
+    justifyContent: "center",
   },
   cardName: {
     color: "#FFF",
-    fontSize: 20,
-    fontWeight: "700",
-    marginBottom: 4,
+    fontSize: 24,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+    marginBottom: 6,
+    textShadowColor: 'rgba(0, 0, 0, 0.3)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
   },
   cardRole: {
-    color: "rgba(255,255,255,0.8)",
-    fontSize: 14,
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 15,
+    fontWeight: "500",
     marginBottom: 8,
+    lineHeight: 20,
   },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 6,
+    backgroundColor: "rgba(0,0,0,0.2)",
+    alignSelf: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
   metaText: {
-    color: "rgba(255,255,255,0.6)",
-    fontSize: 12,
+    color: "rgba(255,255,255,0.8)",
+    fontSize: 13,
+    fontWeight: "500",
   },
   cardFooter: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-end",
+    marginTop: 8,
   },
-  statBox: {},
+  statBox: {
+    backgroundColor: "rgba(0,0,0,0.2)",
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 16,
+    minWidth: 100,
+  },
   statNum: {
     color: "#FFF",
-    fontSize: 24,
-    fontWeight: "700",
+    fontSize: 28,
+    fontWeight: "800",
+    lineHeight: 32,
   },
   statLabel: {
-    color: "rgba(255,255,255,0.6)",
-    fontSize: 12,
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 13,
+    fontWeight: "500",
   },
   viewBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
+    gap: 8,
+    backgroundColor: "#FFF",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 30, // Pill shape
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
   },
   viewBtnText: {
-    color: "#FFF",
-    fontSize: 13,
-    fontWeight: "600",
+    color: "#0F172A", // Dark text for contrast against white button
+    fontSize: 14,
+    fontWeight: "700",
   },
 
   // Events & Sections

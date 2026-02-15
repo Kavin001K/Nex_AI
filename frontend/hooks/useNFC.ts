@@ -33,6 +33,7 @@ interface UseNFCReturn {
   startScanning: () => Promise<NFCContactData | null>;
   stopScanning: () => Promise<void>;
   writeContactToTag: (contact: NFCContactData) => Promise<boolean>;
+  writeUrlToTag: (url: string) => Promise<boolean>;
   shareViaBeam: (contact: NFCContactData) => Promise<boolean>;
   checkNFCStatus: () => Promise<void>;
 }
@@ -60,6 +61,7 @@ try {
  * Full NFC functionality requires a development/production build.
  */
 export function useNFC(): UseNFCReturn {
+  console.log("[useNFC] Hook initialized");
   const [status, setStatus] = useState<NFCStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [lastScannedContact, setLastScannedContact] =
@@ -101,7 +103,7 @@ export function useNFC(): UseNFCReturn {
     return () => {
       if (NfcManager) {
         try {
-          NfcManager.cancelTechnologyRequest().catch(() => {});
+          NfcManager.cancelTechnologyRequest().catch(() => { });
         } catch (e) {
           // Ignore cleanup errors
         }
@@ -125,7 +127,7 @@ export function useNFC(): UseNFCReturn {
           Haptics.NotificationFeedbackType.Warning,
         );
       }
-    } catch {}
+    } catch { }
   };
 
   const showNotAvailableAlert = () => {
@@ -338,6 +340,49 @@ export function useNFC(): UseNFCReturn {
     [],
   );
 
+  const writeUrlToTag = useCallback(
+    async (url: string): Promise<boolean> => {
+      if (Platform.OS === "web") return false;
+
+      if (!NfcManager) {
+        showNotAvailableAlert();
+        return false;
+      }
+
+      try {
+        setStatus("writing");
+        setError(null);
+
+        await NfcManager.requestTechnology(NfcTech.Ndef);
+
+        // Encode URL record
+        const bytes = Ndef.encodeMessage([Ndef.uriRecord(url)]);
+
+        if (bytes) {
+          await NfcManager.ndefHandler.writeNdefMessage(bytes);
+          setStatus("success");
+          await triggerHaptic("success");
+          return true;
+        } else {
+          setError("Failed to encode URL");
+          setStatus("error");
+        }
+      } catch (ex: any) {
+        console.warn("[NFC] Write URL Error:", ex);
+        setError(ex?.message || "Failed to write URL to NFC tag");
+        setStatus("error");
+        await triggerHaptic("error");
+      } finally {
+        try {
+          await NfcManager.cancelTechnologyRequest();
+        } catch (e) { }
+        setTimeout(() => setStatus("idle"), 2000);
+      }
+      return false;
+    },
+    []
+  );
+
   return {
     isSupported,
     isEnabled,
@@ -347,6 +392,7 @@ export function useNFC(): UseNFCReturn {
     startScanning,
     stopScanning,
     writeContactToTag,
+    writeUrlToTag,
     shareViaBeam,
     checkNFCStatus,
   };

@@ -804,7 +804,7 @@ export default function ProfileSetupScreen({
       });
 
       const updates = {
-        id: user.id || undefined, // Ensure ID is present if creating
+        id: user.id!, // Ensure ID is present if creating
         full_name: data.fullName,
         username: data.username,
         avatar_url: finalAvatarUrl,
@@ -1589,17 +1589,7 @@ export default function ProfileSetupScreen({
             )}
           </LinearGradient>
         </Pressable>
-        {currentStep < STEPS.length && (
-          <Pressable
-            onPress={() => {
-              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              setCurrentStep((prev) => Math.min(prev + 1, STEPS.length));
-            }}
-            style={styles.skipLink}
-          >
-            <ThemedText style={styles.skipLinkText}>Skip for now</ThemedText>
-          </Pressable>
-        )}
+
       </View>
     </KeyboardAvoidingView>
   );

@@ -3,102 +3,92 @@ import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-const PROFILE_COMPLETE_KEY = "@nex_profile_complete";
-
-type AuthStatus =
-  | "IDLE"
-  | "CHECKING"
-  | "AUTHENTICATED"
-  | "UNAUTHENTICATED"
-  | "PROFILE_INCOMPLETE";
+type AuthStatus = "IDLE" | "CHECKING" | "AUTHENTICATED" | "UNAUTHENTICATED";
 
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   status: AuthStatus;
   userId: string | null;
-  refreshProfileStatus: () => Promise<void>; // To re-check profile after setup
+  signOut: () => Promise<void>;
+  updateProfileStatus: (isComplete: boolean) => Promise<void>;
+  refreshProfileStatus: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
 
-// Helper to check metadata validity
-const isMetadataComplete = (user: User | null): boolean => {
-  return user?.user_metadata?.is_profile_complete === true;
-}
-
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
-  const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<AuthStatus>("IDLE");
 
-  // Function to refresh profile status (called after profile setup)
-  const refreshProfileStatus = async () => {
-    // Force a session refresh to get updated metadata
-    const { data } = await supabase.auth.refreshSession();
-    if (data.session) {
-      handleAuthChange(data.session);
-    }
-  };
-
-  // Handle auth state changes
-  const handleAuthChange = async (session: Session | null) => {
-    console.log("🔐 Auth Change Detected. Session:", session ? "Active" : "None");
-    setSession(session);
-    setUser(session?.user ?? null);
-
-    if (!session) {
-      console.log("🚫 No session, setting UNAUTHENTICATED");
-      setStatus("UNAUTHENTICATED");
-      await AsyncStorage.removeItem(PROFILE_COMPLETE_KEY);
-      return;
-    }
-
-    // ⚡ Optimistic Auth: Check User Metadata immediately
-    // No database query required - the trigger syncs this to the JWT
-    const isComplete = isMetadataComplete(session.user);
-
-    console.log("✅ Profile Status (from Metadata):", isComplete);
-
-    if (isComplete) {
-      await AsyncStorage.setItem(PROFILE_COMPLETE_KEY, "true");
-      setStatus("AUTHENTICATED");
-    } else {
-      await AsyncStorage.removeItem(PROFILE_COMPLETE_KEY);
-      setStatus("PROFILE_INCOMPLETE");
-    }
-  };
-
   useEffect(() => {
-    setStatus("CHECKING");
+    let mounted = true;
 
-    // Initial session check
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      handleAuthChange(session);
-    });
+    const initializeAuth = async () => {
+      try {
+        setStatus("CHECKING");
 
-    // Listen for auth changes
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange(async (_event, session) => {
-      // If we receive a token refresh, it might contain updated metadata
-      if (_event === 'TOKEN_REFRESHED' || _event === 'SIGNED_IN') {
-        handleAuthChange(session);
-      } else if (_event === 'SIGNED_OUT') {
-        handleAuthChange(null);
+        // 1. Fast Path: Check Local Storage first
+        const { data: { session: localSession } } = await supabase.auth.getSession();
+
+        if (mounted) {
+          if (localSession) {
+            setSession(localSession);
+            setStatus("AUTHENTICATED");
+          } else {
+            setStatus("UNAUTHENTICATED");
+          }
+        }
+      } catch (e) {
+        console.error("Auth init failed", e);
+        if (mounted) setStatus("UNAUTHENTICATED");
+      }
+    };
+
+    initializeAuth();
+
+    // 2. Listen for Realtime Changes
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      if (mounted) {
+        setSession(newSession);
+        setStatus(newSession ? "AUTHENTICATED" : "UNAUTHENTICATED");
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
+
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    setStatus("UNAUTHENTICATED");
+  };
+
+  // Helper functions to maintain interface compatibility
+  const updateProfileStatus = async (isComplete: boolean) => {
+    // This is now handled by database triggers, but keeping for compatibility
+    if (session?.user) {
+      await supabase.auth.updateUser({
+        data: { is_profile_complete: isComplete }
+      });
+    }
+  };
+
+  const refreshProfileStatus = async () => {
+    await supabase.auth.refreshSession();
+  };
 
   return (
     <AuthContext.Provider
       value={{
-        user,
+        user: session?.user ?? null,
         session,
         status,
-        userId: user?.id ?? null,
+        userId: session?.user?.id ?? null,
+        signOut,
+        updateProfileStatus,
         refreshProfileStatus,
       }}
     >
@@ -107,4 +97,19 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   );
 };
 
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (context === undefined) {
+    throw new Error("useAuth must be used within an AuthProvider");
+  };
+  return {
+    ...context,
+    // maintain backward compatibility with previous useAuth hook return values
+    isLoading: context.status === "CHECKING" || context.status === "IDLE",
+    isAuthenticated: context.status === "AUTHENTICATED",
+    clearNewSignupFlag: async () => { }, // No-op for now unless needed
+  }
+};
+
+// Export context hook for consumers that need the raw context
 export const useAuthContext = () => useContext(AuthContext);

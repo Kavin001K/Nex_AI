@@ -2,8 +2,8 @@ export const CARD_THEMES = [
   {
     id: "midnight",
     name: "Midnight",
-    colors: ["#1a1a2e", "#16213e", "#0f0f23"],
-    accent: "#6366f1",
+    colors: ["#0F172A", "#1E1B4B", "#312E81"], // Deeper, richer night sky
+    accent: "#818CF8", // Indigo-400
     textColor: "#FFFFFF",
   },
   {
@@ -30,8 +30,8 @@ export const CARD_THEMES = [
   {
     id: "royal",
     name: "Royal",
-    colors: ["#4c1d95", "#5b21b6", "#6d28d9"],
-    accent: "#a78bfa",
+    colors: ["#2e1065", "#4c1d95", "#6d28d9"], // Deep royal purple
+    accent: "#c4b5fd", // Violet-300
     textColor: "#FFFFFF",
   },
   {
@@ -44,22 +44,22 @@ export const CARD_THEMES = [
   {
     id: "gold",
     name: "Gold",
-    colors: ["#78350f", "#92400e", "#a16207"],
+    colors: ["#451a03", "#78350f", "#b45309"], // Richer gold/bronze
     accent: "#fbbf24",
     textColor: "#FFFFFF",
   },
   {
     id: "slate",
-    name: "Slate",
-    colors: ["#1e293b", "#334155", "#475569"],
-    accent: "#94a3b8",
+    name: "Obsidian", // Renamed from Slate
+    colors: ["#020617", "#0f172a", "#1e293b"], // Very dark, premium slate
+    accent: "#38bdf8", // Sky-400 (Electric Blue)
     textColor: "#FFFFFF",
   },
   {
     id: "neon",
     name: "Neon",
-    colors: ["#0f0f0f", "#1a1a1a", "#0a0a0a"],
-    accent: "#00ff88",
+    colors: ["#050505", "#171717", "#262626"], // Nearly black
+    accent: "#00ff9d", // Neon Green
     textColor: "#FFFFFF",
   },
 ];
