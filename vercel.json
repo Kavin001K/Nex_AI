@@ -1,0 +1,10 @@
+{
+    "buildCommand": "cd frontend && npm install && npx expo export --platform web",
+    "outputDirectory": "frontend/dist",
+    "rewrites": [
+        {
+            "source": "/(.*)",
+            "destination": "/index.html"
+        }
+    ]
+}

@@ -56,7 +56,8 @@
         }
       ],
       "expo-web-browser",
-      "react-native-nfc-manager"
+      "react-native-nfc-manager",
+      "expo-router"
     ],
     "experiments": {
       "reactCompiler": true
