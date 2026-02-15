@@ -1,0 +1,72 @@
+{
+  "expo": {
+    "name": "Nex AI",
+    "slug": "nex-ai",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
+    "scheme": "nexai",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nexai.app",
+      "icon": {
+        "light": "./assets/images/ios-light.png",
+        "dark": "./assets/images/ios-dark.png",
+        "tinted": "./assets/images/ios-tinted.png"
+      },
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "NFCReaderUsageDescription": "NEX uses NFC to quickly share and receive contact information with nearby professionals."
+      },
+      "entitlements": {
+        "com.apple.developer.nfc.readersession.formats": [
+          "NDEF",
+          "TAG"
+        ]
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#050505"
+      },
+      "edgeToEdgeEnabled": true,
+      "predictiveBackGestureEnabled": false,
+      "package": "com.nexai.app",
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "web": {
+      "output": "single",
+      "favicon": "./assets/images/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/images/splash-icon-dark.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#ffffff",
+          "dark": {
+            "image": "./assets/images/splash-icon.png",
+            "backgroundColor": "#050505"
+          }
+        }
+      ],
+      "expo-web-browser",
+      "react-native-nfc-manager"
+    ],
+    "experiments": {
+      "reactCompiler": true
+    },
+    "extra": {
+      "stripePublishableKey": "sb_publishable_F0tk8u1p_17Vc5Q3u8JGZQ_eU0nXLS6",
+      "eas": {
+        "projectId": "5b8bb7b6-6931-491a-9a5e-98ee5872de93"
+      }
+    },
+    "owner": "ace-groups"
+  }
+}
