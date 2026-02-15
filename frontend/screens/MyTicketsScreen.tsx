@@ -190,7 +190,7 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
     const active: TicketData[] = [];
     const past: TicketData[] = [];
 
-    tickets.forEach((ticket) => {
+    tickets.forEach((ticket: TicketData) => {
       const eventEnd = new Date(
         ticket.event.end_date || ticket.event.start_date,
       );
@@ -627,26 +627,25 @@ export default function MyTicketsScreen({ navigation }: MyTicketsScreenProps) {
             colors={["#6366f1"]}
           />
         }
-        }
       >
-      {displayedTickets.length > 0
-        ? displayedTickets.map((ticket, index) => (
-          <TicketCard
-            key={ticket.ticket_id}
-            ticket={ticket}
-            index={index}
-            onPress={openTicketQR}
-            isPast={activeTab === "past"}
-          />
-        ))
-        : !isLoading && renderEmptyState()}
+        {displayedTickets.length > 0
+          ? displayedTickets.map((ticket, index) => (
+            <TicketCard
+              key={ticket.ticket_id}
+              ticket={ticket}
+              index={index}
+              onPress={openTicketQR}
+              isPast={activeTab === "past"}
+            />
+          ))
+          : !isLoading && renderEmptyState()}
 
-      {/* Bottom Spacing */}
-      <View style={{ height: insets.bottom + 40 }} />
-    </Animated.ScrollView>
+        {/* Bottom Spacing */}
+        <View style={{ height: insets.bottom + 40 }} />
+      </Animated.ScrollView>
 
-      {/* QR Modal */ }
-  { renderQRModal() }
+      {/* QR Modal */}
+      {renderQRModal()}
     </View >
   );
 }

@@ -320,7 +320,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const onRefresh = () => {
@@ -912,6 +912,7 @@ export default function EventsScreen({ navigation }: EventsScreenProps) {
         data={filter === "managing" ? myManagedEvents : events}
         renderItem={renderEvent}
         keyExtractor={(item) => item.id}
+        // @ts-ignore
         estimatedItemSize={320}
         extraData={myApplications}
         contentContainerStyle={styles.listContent}

@@ -205,6 +205,7 @@ CREATE TABLE public.events (
     virtual_link TEXT,
     max_attendees INTEGER,
     status TEXT DEFAULT 'published', 
+    is_public BOOLEAN DEFAULT true,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
@@ -217,6 +218,21 @@ CREATE TABLE public.event_registrations (
     registered_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     UNIQUE(event_id, user_id)
 );
+
+-- EVENT APPLICATIONS
+CREATE TABLE public.event_applications (
+    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    event_id UUID NOT NULL REFERENCES public.events(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    status TEXT DEFAULT 'pending',
+    payment_status TEXT DEFAULT 'pending',
+    entry_pass_code TEXT,
+    answers JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    UNIQUE(event_id, user_id)
+);
+
 
 -- SETTINGS
 CREATE TABLE public.user_settings (

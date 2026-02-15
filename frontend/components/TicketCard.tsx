@@ -47,6 +47,7 @@ export interface TicketData {
     event_type: string;
     event_status: string;
     is_paid: boolean;
+    is_public: boolean;
     price: number;
   };
 }
@@ -117,7 +118,7 @@ export default function TicketCard({
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const handlePress = () => {
