@@ -68,9 +68,7 @@ const ConnectionDetailModal = ({ visible, connection, onClose }: any) => {
                             ))}
                         </View>
                         <Text style={styles.modalBio}>{connection.bio}</Text>
-                        <TouchableOpacity style={styles.actionButton}>
-                            <Text style={styles.actionButtonText}>Message</Text>
-                        </TouchableOpacity>
+                        {/* Chat removed as per request */}
                     </View>
                 </View>
             </View>

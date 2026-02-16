@@ -33,7 +33,6 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ArrowLeft,
-  MessageSquare,
   Heart,
   Share2,
   MapPin,
@@ -279,45 +278,7 @@ export default function ConnectionDetailScreen({
     // Feature disabled until is_favorite column is added to DB
   };
 
-  const handleMessage = async () => {
-    if (!user || !profileId) return;
-    triggerHaptic();
-    setIsActionLoading(true);
 
-    try {
-      const { data: existingChat } = await supabase
-        .from("chats")
-        .select("id")
-        .or(
-          `and(user1_id.eq.${user.id},user2_id.eq.${profileId}),and(user1_id.eq.${profileId},user2_id.eq.${user.id})`,
-        )
-        .single();
-
-      if (existingChat) {
-        navigation.navigate("ChatRoom", { chatId: existingChat.id });
-        return;
-      }
-
-      const { data: newChat, error } = await supabase
-        .from("chats")
-        .insert({
-          user1_id: user.id,
-          user2_id: profileId,
-        })
-        .select("id")
-        .single();
-
-      if (error) throw error;
-      if (newChat) {
-        navigation.navigate("ChatRoom", { chatId: newChat.id });
-      }
-    } catch (e) {
-      console.log("Error creating chat:", e);
-      Alert.alert("Error", "Could not start chat. Please try again.");
-    } finally {
-      setIsActionLoading(false);
-    }
-  };
 
   const handleConnect = async () => {
     if (!user || !profileId || isConnected || hasPendingRequest) return;
@@ -774,30 +735,11 @@ export default function ConnectionDetailScreen({
             style={styles.actionSection}
           >
             {isConnected ? (
-              // CONNECTED: Show Message + Favorite + Disconnect
+              // CONNECTED: Show Favorite + Disconnect (Message Removed)
               <>
                 <View style={styles.connectedActions}>
-                  <Pressable
-                    style={styles.messageButton}
-                    onPress={handleMessage}
-                    disabled={isActionLoading}
-                  >
-                    <LinearGradient
-                      colors={["#6366f1", "#a855f7"]}
-                      style={styles.messageButtonGradient}
-                    >
-                      {isActionLoading ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <>
-                          <MessageSquare size={18} color="#FFFFFF" />
-                          <ThemedText style={styles.messageButtonText}>
-                            Message
-                          </ThemedText>
-                        </>
-                      )}
-                    </LinearGradient>
-                  </Pressable>
+                  {/* Message Button Removed */}
+
 
                   <Pressable
                     style={styles.favoriteButton}

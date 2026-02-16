@@ -14,14 +14,16 @@ import * as Haptics from "expo-haptics";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  ChevronRight,
-  Bell,
-  QrCode,
   MapPin,
   Calendar,
   Building2,
+  Share2,
+  QrCode,
+  ChevronRight,
+  Bell,
 } from "lucide-react-native";
-import { useQuery } from "@tanstack/react-query";
+import QRCode from "react-native-qrcode-svg";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
 
@@ -66,8 +68,9 @@ export default function NetworkingDashboard({
 }: DashboardScreenProps) {
   const insets = useSafeAreaInsets();
   const { user } = useAuthContext();
+  const queryClient = useQueryClient();
   // Allow profile to be null initially or from query
-  const { data: profile } = useQuery({
+  const { data: profile, refetch: refetchProfile } = useQuery({
     queryKey: ['profile', user?.id],
     queryFn: async () => {
       if (!user) return null;
@@ -96,8 +99,9 @@ export default function NetworkingDashboard({
     useCallback(() => {
       if (user) {
         fetchAllData();
+        refetchProfile();
       }
-    }, [user]),
+    }, [user, refetchProfile]),
   );
 
   const fetchAllData = async () => {
@@ -109,6 +113,7 @@ export default function NetworkingDashboard({
       fetchUpcomingEvents(),
       fetchUnreadNotifications(),
       fetchRecentConnections(),
+      queryClient.invalidateQueries({ queryKey: ['profile', user?.id] }) // Force refresh profile
     ]);
     setIsLoading(false);
   };
@@ -209,7 +214,10 @@ export default function NetworkingDashboard({
   };
 
   // ============================================
-  // PROFILE CARD (Redesigned)
+  // FLIP CARD LOGIC
+  // ============================================
+  // ============================================
+  // PROFILE CARD (Static - Navigates to Detail)
   // ============================================
   const renderProfileCard = () => (
     <Animated.View
@@ -218,8 +226,8 @@ export default function NetworkingDashboard({
     >
       <Pressable
         style={styles.profileCard}
-        onPress={() => {
-          triggerHaptic();
+        onPress={async () => {
+          if (Platform.OS !== "web") await Haptics.selectionAsync();
           navigation.navigate("MyCard");
         }}
       >
@@ -229,67 +237,63 @@ export default function NetworkingDashboard({
           end={{ x: 1, y: 1 }}
           style={styles.profileCardGradient}
         >
-          {/* Glass / Pattern Effect Overlay */}
+          {/* Subtle Grain/Texture Overlay */}
           <LinearGradient
-            colors={["rgba(255,255,255,0.05)", "rgba(0,0,0,0.2)"]}
+            colors={["rgba(255,255,255,0.1)", "rgba(0,0,0,0.05)"]}
             style={StyleSheet.absoluteFill}
           />
 
-          {/* Header: Logo & Action */}
-          <View style={styles.cardHeader}>
-            <View style={styles.logoBadge}>
-              <View style={[styles.brandDot, { backgroundColor: currentTheme.accent }]} />
-              <ThemedText style={styles.brandText}>NEX</ThemedText>
-            </View>
-            <Pressable
-              style={styles.miniQrBtn}
-              onPress={(e) => {
-                e.stopPropagation();
-                navigation.navigate("Scanner");
-              }}
-            >
-              <QrCode size={16} color="#FFF" />
-            </Pressable>
-          </View>
+          <View style={styles.cardContentContainer}>
+            {/* Top Row: Avatar & Logo */}
+            <View style={styles.cardTopRow}>
+              <View style={styles.avatarContainer}>
+                {profile?.avatar_url && !avatarError ? (
+                  <Image
+                    source={{ uri: getOptimizedImageUrl(profile.avatar_url, 150) || undefined }}
+                    style={styles.cardAvatar}
+                    onError={() => setAvatarError(true)}
+                  />
+                ) : (
+                  <View style={[styles.cardAvatar, styles.cardAvatarPlaceholder]}>
+                    <ThemedText style={styles.avatarInitialsText}>{profile?.full_name?.charAt(0) || "U"}</ThemedText>
+                  </View>
+                )}
+              </View>
 
-          {/* Main Content */}
-          <View style={styles.cardBody}>
-            <View style={styles.avatarContainer}>
-              {profile?.avatar_url && !avatarError ? (
-                <Image source={{ uri: getOptimizedImageUrl(profile.avatar_url, 200) || undefined }} style={styles.bigAvatar} onError={() => setAvatarError(true)} />
-              ) : (
-                <View style={[styles.bigAvatar, styles.bigAvatarPlaceholder]}>
-                  <ThemedText style={styles.avatarInitials}>{profile?.full_name?.charAt(0) || "U"}</ThemedText>
-                </View>
-              )}
-              <View style={styles.onlineBadge} />
-            </View>
-
-            <View style={styles.infoCol}>
-              <ThemedText style={styles.cardName} numberOfLines={1}>
-                {profile?.full_name || "Nexus User"}
-              </ThemedText>
-              <ThemedText style={styles.cardRole} numberOfLines={1}>
-                {profile?.headline || profile?.job_title || "Digital Professional"}
-              </ThemedText>
-              <View style={styles.metaRow}>
-                <MapPin size={10} color="rgba(255,255,255,0.6)" />
-                <ThemedText style={styles.metaText}>
-                  {profile?.city || "Global"}
-                </ThemedText>
+              <View style={styles.logoBadge}>
+                <View style={[styles.brandDot, { backgroundColor: currentTheme.accent }]} />
+                <ThemedText style={styles.brandText}>NEX</ThemedText>
               </View>
             </View>
-          </View>
 
-          {/* Footer stats */}
-          <View style={styles.cardFooter}>
-            <View style={styles.statBox}>
-              <ThemedText style={styles.statNum}>{profile?.connection_count || 0}</ThemedText>
-              <ThemedText style={styles.statLabel}>Connections</ThemedText>
+            {/* Middle Row: Identity */}
+            <View style={styles.cardIdentity}>
+              <ThemedText style={styles.tradName} numberOfLines={1}>
+                {profile?.full_name || "Your Name"}
+              </ThemedText>
+              <ThemedText style={styles.tradRole} numberOfLines={1}>
+                {profile?.job_title || profile?.headline || "Title / Role"}
+              </ThemedText>
+              <ThemedText style={styles.tradCompany} numberOfLines={1}>
+                {profile?.company_name || ""}
+              </ThemedText>
             </View>
-            <View style={styles.viewBtn}>
-              <ThemedText style={styles.viewBtnText}>View Card</ThemedText>
-              <ChevronRight size={14} color="#FFF" />
+
+            {/* Bottom Row: Contact & Action */}
+            <View style={styles.cardBottomRow}>
+              <View style={styles.contactInfo}>
+                <View style={styles.contactItem}>
+                  <MapPin size={12} color="rgba(255,255,255,0.7)" />
+                  <ThemedText style={styles.contactText}>
+                    {profile?.city || profile?.country || "Location"}
+                  </ThemedText>
+                </View>
+              </View>
+
+              <View style={styles.tapHintBadge}>
+                <ThemedText style={styles.tapHintText}>View Card</ThemedText>
+                <ChevronRight size={14} color="#FFF" />
+              </View>
             </View>
           </View>
         </LinearGradient>
@@ -306,6 +310,8 @@ export default function NetworkingDashboard({
           { paddingTop: insets.top + Spacing.sm, paddingBottom: 100 },
         ]}
         showsVerticalScrollIndicator={false}
+        decelerationRate="fast"
+        scrollEventThrottle={16}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
@@ -480,26 +486,37 @@ const styles = StyleSheet.create({
     borderColor: "#020205",
   },
 
-  // CARD REDESIGN
+  // CARD REDESIGN (Traditional Style)
   profileCardWrapper: {
     marginBottom: 32,
-    shadowColor: "#00C2FF",
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 20,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    elevation: 10,
+    width: "100%",
+    aspectRatio: 1.586, // Credit Card Ratio (85.6mm x 53.98mm)
   },
   profileCard: {
-    borderRadius: 24,
+    borderRadius: 16, // Slightly sharper corners for "card" feel
     overflow: "hidden",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
+    borderColor: "rgba(255,255,255,0.15)",
+    width: "100%",
+    height: "100%",
   },
   profileCardGradient: {
-    padding: 28,
+    padding: 26, // Increased padding
     height: "100%",
+    width: "100%",
+  },
+  cardContentContainer: {
+    flex: 1,
     justifyContent: "space-between",
   },
-  cardHeader: {
+
+  // Top Row
+  cardTopRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
@@ -507,159 +524,131 @@ const styles = StyleSheet.create({
   logoBadge: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
+    opacity: 0.9,
+  },
+  brandDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    marginRight: 6,
+  },
+  brandText: {
+    color: "#FFF",
+    fontWeight: "700",
+    fontSize: 12,
+    letterSpacing: 2,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', // Tech feel
+  },
+
+  // Avatar for Card
+  avatarContainer: {
+    // Container for shadow or layout if needed
+  },
+  cardAvatar: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.8)",
+  },
+  cardAvatarPlaceholder: {
+    backgroundColor: "#334155",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.8)",
+  },
+  avatarInitialsText: {
+    fontSize: 22,
+    fontWeight: "700",
+    color: "#FFF",
+  },
+
+  // Identity / Middle
+  cardIdentity: {
+    marginTop: 10,
+  },
+  tradName: {
+    color: "#FFF",
+    fontSize: 24, // Slightly larger
+    fontWeight: "800",
+    letterSpacing: -0.5, // Tighter tracking for modern look
+    marginBottom: 4,
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  tradRole: {
+    color: "rgba(255,255,255,0.9)",
+    fontSize: 14,
+    fontWeight: "500",
+    marginBottom: 2,
+  },
+  tradCompany: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 13,
+    fontWeight: "400",
+  },
+
+  // Bottom Row
+  cardBottomRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+  },
+  contactInfo: {
+    gap: 4,
+  },
+  contactItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  contactText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 11,
+    fontWeight: "400",
+  },
+  tapHintBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: "rgba(255,255,255,0.15)",
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 20,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
-  },
-  brandDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    marginRight: 8,
-  },
-  brandText: {
-    color: "#FFF",
-    fontWeight: "800",
-    fontSize: 14,
-    letterSpacing: 3,
-  },
-  miniQrBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.1)",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
-  },
-  cardBody: {
-    flexDirection: "row",
-    alignItems: "center",
-    marginVertical: 12,
-  },
-  avatarContainer: {
-    marginRight: 20,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  bigAvatar: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    borderWidth: 3,
-    borderColor: "#FFF",
-  },
-  bigAvatarPlaceholder: {
-    backgroundColor: "#334155",
-    alignItems: "center",
-    justifyContent: "center",
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    borderWidth: 3,
     borderColor: "rgba(255,255,255,0.2)",
   },
-  avatarInitials: {
-    fontSize: 32,
-    fontWeight: "700",
+  tapHintText: {
     color: "#FFF",
+    fontSize: 11,
+    fontWeight: "600",
+    letterSpacing: 0.5,
   },
-  onlineBadge: {
-    position: 'absolute',
-    bottom: 2,
-    right: 2,
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: "#22c55e",
-    borderWidth: 3,
-    borderColor: "#0f172a",
-  },
-  infoCol: {
-    flex: 1,
-    justifyContent: "center",
-  },
-  cardName: {
-    color: "#FFF",
-    fontSize: 24,
-    fontWeight: "800",
-    letterSpacing: -0.5,
-    marginBottom: 6,
-    textShadowColor: 'rgba(0, 0, 0, 0.3)',
-    textShadowOffset: { width: 0, height: 2 },
-    textShadowRadius: 4,
-  },
-  cardRole: {
-    color: "rgba(255,255,255,0.9)",
-    fontSize: 15,
-    fontWeight: "500",
-    marginBottom: 8,
-    lineHeight: 20,
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    backgroundColor: "rgba(0,0,0,0.2)",
-    alignSelf: "flex-start",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  metaText: {
-    color: "rgba(255,255,255,0.8)",
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  cardFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-end",
-    marginTop: 8,
-  },
-  statBox: {
-    backgroundColor: "rgba(0,0,0,0.2)",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 16,
-    minWidth: 100,
-  },
-  statNum: {
-    color: "#FFF",
-    fontSize: 28,
-    fontWeight: "800",
-    lineHeight: 32,
-  },
-  statLabel: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  viewBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "#FFF",
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: 30, // Pill shape
+
+  // CARD CONTAINER
+  // CARD CONTAINER
+  profileCardWrapper: {
+    marginBottom: 32,
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.4,
+    shadowRadius: 16,
+    elevation: 8,
+    width: "100%",
+    aspectRatio: 1.586, // Credit Card Ratio
   },
-  viewBtnText: {
-    color: "#0F172A", // Dark text for contrast against white button
-    fontSize: 14,
-    fontWeight: "700",
+  profileCard: {
+    borderRadius: 16,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    width: "100%",
+    height: "100%",
   },
 
   // Events & Sections

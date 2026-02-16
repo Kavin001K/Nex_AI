@@ -25,10 +25,10 @@ import ProfileSetupScreen from "@/screens/ProfileSetupScreen";
 import NetworkingDashboard from "@/screens/NetworkingDashboard";
 import MyCardScreen from "@/screens/MyCardScreen";
 import ScannerScreen from "@/screens/ScannerScreen";
-import ConnectionsScreen from "@/screens/ConnectionsScreen";
+// import ConnectionsScreen from "@/screens/ConnectionsScreen"; // Removed
 import ConnectionDetailScreen from "@/screens/ConnectionDetailScreen";
-import ChatScreen from "@/screens/ChatScreen";
-import ChatRoomScreen from "@/screens/ChatRoomScreen";
+// import ChatScreen from "@/screens/ChatScreen"; // Removed
+// import ChatRoomScreen from "@/screens/ChatRoomScreen"; // Removed
 import SearchScreen from "@/screens/SearchScreen";
 import EventsScreen from "@/screens/EventsScreen";
 import NotificationsScreen from "@/screens/NotificationsScreen";
@@ -68,10 +68,11 @@ export type RootStackParamList = {
   Scanner: undefined;
   Search: undefined;
   Events: undefined;
-  Connections: undefined;
+  // Connections: undefined; // Removed
   ConnectionDetail: { id: string };
-  Chat: undefined;
-  ChatRoom: { chatId: string };
+
+  // Chat: undefined; // Removed
+  // ChatRoom: { chatId: string }; // Removed
   Notifications: undefined;
   Settings: undefined;
   // EditProfile removed
@@ -204,13 +205,13 @@ function AuthenticatedNavigator() {
       />
       <Stack.Screen name="Search" component={SearchScreen} />
       <Stack.Screen name="Events" component={EventsScreen} />
-      <Stack.Screen name="Connections" component={ConnectionsScreen} />
+      {/* <Stack.Screen name="Connections" component={ConnectionsScreen} /> */}
       <Stack.Screen
         name="ConnectionDetail"
         component={ConnectionDetailScreen}
       />
-      <Stack.Screen name="Chat" component={ChatScreen} />
-      <Stack.Screen name="ChatRoom" component={ChatRoomScreen} />
+      {/* <Stack.Screen name="Chat" component={ChatScreen} /> */}
+      {/* <Stack.Screen name="ChatRoom" component={ChatRoomScreen} /> */}
       <Stack.Screen name="Notifications" component={NotificationsScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
       {/* EditProfile removed - consolidated into ProfileManagement */}

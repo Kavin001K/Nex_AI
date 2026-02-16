@@ -34,7 +34,7 @@ const TABS_CONFIG: Record<string, { label: string; icon: LucideIcon }> = {
   Connections: { label: "Network", icon: Users },
   Scanner: { label: "Scan", icon: Scan },
   Chat: { label: "Chat", icon: MessageSquare },
-  MyProfile: { label: "Profile", icon: Network }, // Profile uses avatar usually
+  MyProfile: { label: "Profile", icon: Users }, // Profile uses avatar usually
 };
 
 // Simplified Tab Button

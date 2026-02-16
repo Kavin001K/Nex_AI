@@ -1,64 +1,39 @@
-/**
- * WorkDetailScreen.tsx
- *
- * PREMIUM PORTFOLIO ITEM VIEWER
- * Beautiful full-screen view for portfolio/work items with:
- * - Image gallery with swipe navigation
- * - Elegant animations and transitions
- * - Share functionality
- * - External link support
- */
-
-import React, { useState, useRef } from "react";
+import React, { useState } from "react";
 import {
   StyleSheet,
   View,
   Pressable,
   Dimensions,
-  Platform,
   Image,
   ScrollView,
-  Linking,
   Share,
-  Modal,
   FlatList,
   StatusBar,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import Animated, {
-  FadeIn,
-  FadeInDown,
-  FadeInUp,
-  SlideInUp,
   useSharedValue,
   useAnimatedStyle,
   withSpring,
-  interpolate,
-  Extrapolation,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   ArrowLeft,
-  ExternalLink,
-  Share2,
   Heart,
+  MessageCircle,
+  Send,
+  Bookmark,
   MoreVertical,
-  X,
-  ChevronLeft,
-  ChevronRight,
-  Calendar,
-  Tag,
-  Globe,
-  Briefcase,
-  Maximize2,
 } from "lucide-react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { RouteProp } from "@react-navigation/native";
 
 import { ThemedText } from "@/components/ThemedText";
+import { useAuth } from "@/hooks/useAuth";
+import { useQuery } from "@tanstack/react-query";
+import { supabase } from "@/lib/supabase";
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
+const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 interface WorkDetailScreenProps {
   navigation: NativeStackNavigationProp<any>;
@@ -72,12 +47,10 @@ interface PortfolioItem {
   image_url?: string;
   additional_images?: string[];
   link_url?: string;
-  category?: string;
   created_at?: string;
-  user?: {
-    full_name: string;
-    avatar_url?: string;
-  };
+  content_type?: string;
+  tags?: string[];
+  user_id: string;
 }
 
 export default function WorkDetailScreen({
@@ -86,389 +59,171 @@ export default function WorkDetailScreen({
 }: WorkDetailScreenProps) {
   const insets = useSafeAreaInsets();
   const { item } = route.params as { item: PortfolioItem };
+  const { user } = useAuth();
+
+  // Fetch author profile
+  const { data: author } = useQuery({
+    queryKey: ["profile", item.user_id],
+    queryFn: async () => {
+      const { data } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", item.user_id)
+        .single();
+      return data;
+    },
+    enabled: !!item.user_id,
+  });
 
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  const [showFullscreen, setShowFullscreen] = useState(false);
   const [isLiked, setIsLiked] = useState(false);
-
-  const flatListRef = useRef<FlatList>(null);
+  const [isSaved, setIsSaved] = useState(false);
   const likeScale = useSharedValue(1);
+  const saveScale = useSharedValue(1);
 
-  // Combine main image with additional images
-  const allImages = [item.image_url, ...(item.additional_images || [])].filter(
-    Boolean,
-  ) as string[];
-
-  const triggerHaptic = (type: "light" | "medium" | "success" = "light") => {
-    if (Platform.OS === "web") return;
-    try {
-      if (type === "success")
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      else if (type === "medium")
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      else Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
-  };
-
-  const handleShare = async () => {
-    triggerHaptic();
-    try {
-      await Share.share({
-        message:
-          `Check out "${item.title}" on NEX!\n\n${item.description || ""}\n\n${item.link_url || ""}`.trim(),
-        title: item.title,
-      });
-    } catch (e) {
-      console.log("Share error:", e);
-    }
-  };
-
-  const handleOpenLink = () => {
-    if (!item.link_url) return;
-    triggerHaptic();
-    const url = item.link_url.startsWith("http")
-      ? item.link_url
-      : `https://${item.link_url}`;
-    Linking.openURL(url);
-  };
+  // Combine images
+  const allImages = [item.image_url, ...(item.additional_images || [])].filter(Boolean) as string[];
 
   const handleLike = () => {
-    triggerHaptic("success");
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setIsLiked(!isLiked);
-    likeScale.value = withSpring(1.3, {}, () => {
+    likeScale.value = withSpring(1.2, {}, () => {
       likeScale.value = withSpring(1);
     });
   };
 
-  const handlePrevImage = () => {
-    if (currentImageIndex > 0) {
-      triggerHaptic();
-      const newIndex = currentImageIndex - 1;
-      setCurrentImageIndex(newIndex);
-      flatListRef.current?.scrollToIndex({ index: newIndex, animated: true });
-    }
-  };
-
-  const handleNextImage = () => {
-    if (currentImageIndex < allImages.length - 1) {
-      triggerHaptic();
-      const newIndex = currentImageIndex + 1;
-      setCurrentImageIndex(newIndex);
-      flatListRef.current?.scrollToIndex({ index: newIndex, animated: true });
-    }
-  };
-
-  const formatDate = (dateStr?: string) => {
-    if (!dateStr) return "";
-    const date = new Date(dateStr);
-    return date.toLocaleDateString(undefined, {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
+  const handleSave = () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    setIsSaved(!isSaved);
+    saveScale.value = withSpring(1.2, {}, () => {
+      saveScale.value = withSpring(1);
     });
   };
 
-  const likeAnimStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: likeScale.value }],
-  }));
+  const handleShare = async () => {
+    try {
+      await Share.share({
+        message: `Check out this project: ${item.title}\n${item.link_url || ''}`,
+      });
+    } catch (e) { }
+  };
 
-  const renderImageItem = ({
-    item: imageUrl,
-    index,
-  }: {
-    item: string;
-    index: number;
-  }) => (
-    <Pressable
-      onPress={() => {
-        triggerHaptic();
-        setShowFullscreen(true);
-      }}
-      style={styles.imageSlide}
-    >
-      <Image
-        source={{ uri: imageUrl }}
-        style={styles.galleryImage}
-        resizeMode="cover"
-      />
-      {/* Fullscreen hint */}
-      <View style={styles.fullscreenHint}>
-        <Maximize2 size={16} color="#FFFFFF" />
-      </View>
-    </Pressable>
+  const likeAnimStyle = useAnimatedStyle(() => ({ transform: [{ scale: likeScale.value }] }));
+  const saveAnimStyle = useAnimatedStyle(() => ({ transform: [{ scale: saveScale.value }] }));
+
+  const timeAgo = (dateStr?: string) => {
+    if (!dateStr) return "";
+    const date = new Date(dateStr);
+    const now = new Date();
+    const seconds = Math.floor((now.getTime() - date.getTime()) / 1000);
+
+    if (seconds < 60) return "Just now";
+    const minutes = Math.floor(seconds / 60);
+    if (minutes < 60) return `${minutes}m ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours}h ago`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days}d ago`;
+    return date.toLocaleDateString();
+  };
+
+  const renderImageItem = ({ item }: { item: string }) => (
+    <View style={styles.imageContainer}>
+      <Image source={{ uri: item }} style={styles.postImage} resizeMode="cover" />
+    </View>
   );
 
   return (
     <View style={styles.container}>
       <StatusBar barStyle="light-content" />
-      <LinearGradient
-        colors={["#071629", "#1e1b4b", "#071629"]}
-        style={StyleSheet.absoluteFill}
-      />
 
       {/* Header */}
-      <Animated.View
-        entering={FadeIn}
-        style={[styles.header, { paddingTop: insets.top }]}
-      >
-        <Pressable
-          onPress={() => navigation.goBack()}
-          style={styles.headerButton}
-        >
-          <ArrowLeft size={24} color="#FFFFFF" />
-        </Pressable>
-
-        <ThemedText style={styles.headerTitle} numberOfLines={1}>
-          {item.title || "Work"}
-        </ThemedText>
-
-        <View style={styles.headerActions}>
-          <Pressable onPress={handleShare} style={styles.headerButton}>
-            <Share2 size={22} color="#FFFFFF" />
+      <View style={[styles.header, { paddingTop: insets.top }]}>
+        <View style={styles.headerLeft}>
+          <Pressable onPress={() => navigation.goBack()} style={styles.backButton}>
+            <ArrowLeft size={24} color="#FFF" />
           </Pressable>
+          <ThemedText style={styles.headerTitle}>Posts</ThemedText>
         </View>
-      </Animated.View>
+      </View>
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Image Gallery */}
-        {allImages.length > 0 && (
-          <Animated.View
-            entering={FadeInDown.delay(100)}
-            style={styles.galleryContainer}
-          >
-            <FlatList
-              ref={flatListRef}
-              data={allImages}
-              renderItem={renderImageItem}
-              keyExtractor={(item, index) => `image-${index}`}
-              horizontal
-              pagingEnabled
-              showsHorizontalScrollIndicator={false}
-              onMomentumScrollEnd={(e) => {
-                const index = Math.round(
-                  e.nativeEvent.contentOffset.x / SCREEN_WIDTH,
-                );
-                setCurrentImageIndex(index);
-              }}
+      <ScrollView showsVerticalScrollIndicator={false}>
+        {/* User Row */}
+        <View style={styles.userRow}>
+          <View style={styles.userInfo}>
+            <Image
+              source={{ uri: author?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(author?.full_name || 'User')}&background=random` }}
+              style={styles.avatar}
             />
-
-            {/* Navigation Arrows */}
-            {allImages.length > 1 && (
-              <>
-                {currentImageIndex > 0 && (
-                  <Pressable
-                    style={[styles.navArrow, styles.navArrowLeft]}
-                    onPress={handlePrevImage}
-                  >
-                    <ChevronLeft size={28} color="#FFFFFF" />
-                  </Pressable>
-                )}
-                {currentImageIndex < allImages.length - 1 && (
-                  <Pressable
-                    style={[styles.navArrow, styles.navArrowRight]}
-                    onPress={handleNextImage}
-                  >
-                    <ChevronRight size={28} color="#FFFFFF" />
-                  </Pressable>
-                )}
-              </>
-            )}
-
-            {/* Dots Indicator */}
-            {allImages.length > 1 && (
-              <View style={styles.dotsContainer}>
-                {allImages.map((_, index) => (
-                  <View
-                    key={index}
-                    style={[
-                      styles.dot,
-                      index === currentImageIndex && styles.dotActive,
-                    ]}
-                  />
-                ))}
-              </View>
-            )}
-
-            {/* Image Counter */}
-            {allImages.length > 1 && (
-              <View style={styles.imageCounter}>
-                <ThemedText style={styles.imageCounterText}>
-                  {currentImageIndex + 1} / {allImages.length}
-                </ThemedText>
-              </View>
-            )}
-          </Animated.View>
-        )}
-
-        {/* No Image Placeholder */}
-        {allImages.length === 0 && (
-          <Animated.View
-            entering={FadeInDown.delay(100)}
-            style={styles.noImageContainer}
-          >
-            <LinearGradient
-              colors={["rgba(99, 102, 241, 0.2)", "rgba(139, 92, 246, 0.1)"]}
-              style={styles.noImageGradient}
-            >
-              <Briefcase size={64} color="#6366f1" />
-              <ThemedText style={styles.noImageText}>
-                No Preview Available
-              </ThemedText>
-            </LinearGradient>
-          </Animated.View>
-        )}
-
-        {/* Content */}
-        <Animated.View entering={FadeInUp.delay(200)} style={styles.content}>
-          {/* Title & Actions */}
-          <View style={styles.titleRow}>
-            <ThemedText style={styles.title}>
-              {item.title || "Untitled"}
-            </ThemedText>
-            <Animated.View style={likeAnimStyle}>
-              <Pressable onPress={handleLike} style={styles.likeButton}>
-                <Heart
-                  size={24}
-                  color={isLiked ? "#ef4444" : "#9ca3af"}
-                  fill={isLiked ? "#ef4444" : "transparent"}
-                />
-              </Pressable>
-            </Animated.View>
+            <ThemedText style={styles.username}>{author?.username || author?.full_name || 'User'}</ThemedText>
           </View>
+          <MoreVertical size={20} color="#FFF" />
+        </View>
 
-          {/* Meta Info */}
-          <View style={styles.metaContainer}>
-            {item.category && (
-              <View style={styles.metaItem}>
-                <Tag size={14} color="#6366f1" />
-                <ThemedText style={styles.metaText}>{item.category}</ThemedText>
-              </View>
-            )}
-            {item.created_at && (
-              <View style={styles.metaItem}>
-                <Calendar size={14} color="#a855f7" />
-                <ThemedText style={styles.metaText}>
-                  {formatDate(item.created_at)}
-                </ThemedText>
-              </View>
-            )}
-          </View>
-
-          {/* Description */}
-          {item.description && (
-            <View style={styles.descriptionSection}>
-              <ThemedText style={styles.sectionTitle}>Description</ThemedText>
-              <ThemedText style={styles.description}>
-                {item.description}
-              </ThemedText>
-            </View>
-          )}
-
-          {/* External Link */}
-          {item.link_url && (
-            <Pressable onPress={handleOpenLink} style={styles.linkCard}>
-              <LinearGradient
-                colors={["rgba(99, 102, 241, 0.15)", "rgba(139, 92, 246, 0.1)"]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.linkCardGradient}
-              >
-                <View style={styles.linkIconContainer}>
-                  <Globe size={22} color="#6366f1" />
-                </View>
-                <View style={styles.linkContent}>
-                  <ThemedText style={styles.linkTitle}>View Project</ThemedText>
-                  <ThemedText style={styles.linkUrl} numberOfLines={1}>
-                    {item.link_url}
-                  </ThemedText>
-                </View>
-                <ExternalLink size={20} color="#6366f1" />
-              </LinearGradient>
-            </Pressable>
-          )}
-        </Animated.View>
-      </ScrollView>
-
-      {/* Bottom Action Bar */}
-      {item.link_url && (
-        <Animated.View
-          entering={SlideInUp.delay(300)}
-          style={[styles.bottomBar, { paddingBottom: insets.bottom + 16 }]}
-        >
-          <Pressable onPress={handleOpenLink} style={styles.openButton}>
-            <LinearGradient
-              colors={["#6366f1", "#2E4A7D"]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.openButtonGradient}
-            >
-              <ExternalLink size={20} color="#FFFFFF" />
-              <ThemedText style={styles.openButtonText}>
-                Open Project
-              </ThemedText>
-            </LinearGradient>
-          </Pressable>
-        </Animated.View>
-      )}
-
-      {/* Fullscreen Image Modal */}
-      <Modal
-        visible={showFullscreen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowFullscreen(false)}
-      >
-        <View style={styles.fullscreenContainer}>
-          <Pressable
-            style={styles.fullscreenClose}
-            onPress={() => setShowFullscreen(false)}
-          >
-            <X size={28} color="#FFFFFF" />
-          </Pressable>
-
+        {/* Image Carousel */}
+        <View style={styles.carouselContainer}>
           <FlatList
-            data={allImages}
-            renderItem={({ item: imageUrl }) => (
-              <View style={styles.fullscreenImageContainer}>
-                <Image
-                  source={{ uri: imageUrl }}
-                  style={styles.fullscreenImage}
-                  resizeMode="contain"
-                />
-              </View>
-            )}
-            keyExtractor={(item, index) => `fullscreen-${index}`}
+            data={allImages.length > 0 ? allImages : ["https://via.placeholder.com/400"]}
+            renderItem={({ item }) => renderImageItem({ item })}
             horizontal
             pagingEnabled
-            initialScrollIndex={currentImageIndex}
-            getItemLayout={(data, index) => ({
-              length: SCREEN_WIDTH,
-              offset: SCREEN_WIDTH * index,
-              index,
-            })}
             showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={(e) => {
+              const index = Math.round(e.nativeEvent.contentOffset.x / SCREEN_WIDTH);
+              setCurrentImageIndex(index);
+            }}
+            keyExtractor={(item, index) => index.toString()}
           />
-
-          {/* Fullscreen Dots */}
           {allImages.length > 1 && (
-            <View style={styles.fullscreenDots}>
-              {allImages.map((_, index) => (
-                <View
-                  key={index}
-                  style={[
-                    styles.dot,
-                    index === currentImageIndex && styles.dotActive,
-                  ]}
-                />
-              ))}
+            <View style={styles.paginationBadge}>
+              <ThemedText style={styles.paginationText}>{currentImageIndex + 1}/{allImages.length}</ThemedText>
             </View>
           )}
         </View>
-      </Modal>
+
+        {/* Action Bar */}
+        <View style={styles.actionBar}>
+          <View style={styles.leftActions}>
+            <Pressable onPress={handleLike}>
+              <Animated.View style={likeAnimStyle}>
+                <Heart size={24} color={isLiked ? "#FF3040" : "#FFF"} fill={isLiked ? "#FF3040" : "transparent"} />
+              </Animated.View>
+            </Pressable>
+            <Pressable>
+              <MessageCircle size={24} color="#FFF" style={{ transform: [{ rotate: '-90deg' }] }} />
+            </Pressable>
+            <Pressable onPress={handleShare}>
+              <Send size={24} color="#FFF" />
+            </Pressable>
+          </View>
+          <Pressable onPress={handleSave}>
+            <Animated.View style={saveAnimStyle}>
+              <Bookmark size={24} color={isSaved ? "#FFF" : "#FFF"} fill={isSaved ? "#FFF" : "transparent"} />
+            </Animated.View>
+          </Pressable>
+        </View>
+
+        {/* Likes Count */}
+        <View style={styles.likesContainer}>
+          <ThemedText style={styles.likesText}>{isLiked ? '1 like' : '0 likes'}</ThemedText>
+        </View>
+
+        {/* Caption */}
+        <View style={styles.captionContainer}>
+          <ThemedText style={styles.captionText}>
+            <ThemedText style={styles.captionUsername}>{author?.username || author?.full_name || 'User'} </ThemedText>
+            {item.title} — {item.description}
+          </ThemedText>
+          {item.tags && item.tags.length > 0 && (
+            <ThemedText style={styles.hashtags}>
+              {item.tags.map((tag: string) => `#${tag}`).join(" ")}
+            </ThemedText>
+          )}
+        </View>
+
+        {/* Timestamp */}
+        <ThemedText style={styles.timestamp}>{timeAgo(item.created_at)}</ThemedText>
+      </ScrollView>
     </View>
   );
 }
@@ -476,298 +231,118 @@ export default function WorkDetailScreen({
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#071629",
+    backgroundColor: "#000",
   },
-
-  // Header
   header: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingBottom: 12,
-    zIndex: 10,
+    borderBottomWidth: 0.5,
+    borderBottomColor: "#262626",
   },
-  headerButton: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
-    alignItems: "center",
-    justifyContent: "center",
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 20,
+  },
+  backButton: {
+    padding: 4,
   },
   headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontWeight: "600",
-    color: "#FFFFFF",
-    textAlign: "center",
-    marginHorizontal: 12,
+    color: "#FFF",
+    fontSize: 20,
+    fontWeight: "700",
   },
-  headerActions: {
+  userRow: {
     flexDirection: "row",
-    gap: 8,
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 10,
   },
-
-  // ScrollView
-  scrollView: {
-    flex: 1,
+  userInfo: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
-  scrollContent: {
-    paddingBottom: 120,
+  avatar: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
   },
-
-  // Gallery
-  galleryContainer: {
+  username: {
+    color: "#FFF",
+    fontWeight: "600",
+    fontSize: 14,
+  },
+  carouselContainer: {
+    width: SCREEN_WIDTH,
+    height: SCREEN_WIDTH, // Square aspect ratio
     position: "relative",
   },
-  imageSlide: {
+  imageContainer: {
     width: SCREEN_WIDTH,
-    height: SCREEN_WIDTH * 0.85,
+    height: SCREEN_WIDTH,
   },
-  galleryImage: {
+  postImage: {
     width: "100%",
     height: "100%",
   },
-  fullscreenHint: {
+  paginationBadge: {
     position: "absolute",
-    bottom: 16,
-    right: 16,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  navArrow: {
-    position: "absolute",
-    top: "50%",
-    marginTop: -24,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  navArrowLeft: {
-    left: 12,
-  },
-  navArrowRight: {
+    top: 12,
     right: 12,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
   },
-  dotsContainer: {
-    position: "absolute",
-    bottom: 16,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
-  },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "rgba(255, 255, 255, 0.4)",
-  },
-  dotActive: {
-    backgroundColor: "#FFFFFF",
-    width: 24,
-  },
-  imageCounter: {
-    position: "absolute",
-    top: 16,
-    right: 16,
-    backgroundColor: "rgba(0, 0, 0, 0.6)",
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  imageCounterText: {
+  paginationText: {
+    color: "#FFF",
     fontSize: 12,
     fontWeight: "600",
-    color: "#FFFFFF",
   },
-
-  // No Image
-  noImageContainer: {
-    height: SCREEN_WIDTH * 0.7,
-    marginHorizontal: 20,
-    borderRadius: 24,
-    overflow: "hidden",
-  },
-  noImageGradient: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  noImageText: {
-    fontSize: 16,
-    color: "#9ca3af",
-    marginTop: 16,
-  },
-
-  // Content
-  content: {
-    padding: 20,
-  },
-  titleRow: {
+  actionBar: {
     flexDirection: "row",
-    alignItems: "flex-start",
     justifyContent: "space-between",
-    marginBottom: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  title: {
-    flex: 1,
-    fontSize: 26,
-    fontWeight: "800",
-    color: "#FFFFFF",
-    lineHeight: 32,
-  },
-  likeButton: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(255, 255, 255, 0.08)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginLeft: 12,
-  },
-
-  // Meta
-  metaContainer: {
+  leftActions: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 16,
-    marginBottom: 24,
+    gap: 20,
   },
-  metaItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+  likesContainer: {
+    paddingHorizontal: 16,
+    marginBottom: 6,
   },
-  metaText: {
-    fontSize: 14,
-    color: "#9ca3af",
-  },
-
-  // Description
-  descriptionSection: {
-    marginBottom: 24,
-  },
-  sectionTitle: {
-    fontSize: 16,
+  likesText: {
+    color: "#FFF",
     fontWeight: "700",
-    color: "#FFFFFF",
-    marginBottom: 10,
+    fontSize: 14,
   },
-  description: {
-    fontSize: 15,
-    color: "#C5D0E3",
-    lineHeight: 24,
+  captionContainer: {
+    paddingHorizontal: 16,
+    marginBottom: 6,
   },
-
-  // Link Card
-  linkCard: {
-    borderRadius: 16,
-    overflow: "hidden",
-    marginBottom: 20,
+  captionText: {
+    color: "#FFF",
+    fontSize: 14,
+    lineHeight: 18,
   },
-  linkCardGradient: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "rgba(99, 102, 241, 0.3)",
-    borderRadius: 16,
+  captionUsername: {
+    fontWeight: "700",
   },
-  linkIconContainer: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(99, 102, 241, 0.2)",
-    alignItems: "center",
-    justifyContent: "center",
+  hashtags: {
+    color: "#0095f6",
+    fontSize: 14,
+    marginTop: 4,
   },
-  linkContent: {
-    flex: 1,
-    marginHorizontal: 12,
-  },
-  linkTitle: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-  linkUrl: {
-    fontSize: 13,
-    color: "#6366f1",
-    marginTop: 2,
-  },
-
-  // Bottom Bar
-  bottomBar: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: 20,
-    paddingTop: 16,
-    backgroundColor: "rgba(15, 23, 42, 0.95)",
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.08)",
-  },
-  openButton: {
-    borderRadius: 16,
-    overflow: "hidden",
-  },
-  openButtonGradient: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    paddingVertical: 16,
-  },
-  openButtonText: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#FFFFFF",
-  },
-
-  // Fullscreen Modal
-  fullscreenContainer: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.95)",
-  },
-  fullscreenClose: {
-    position: "absolute",
-    top: 60,
-    right: 20,
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
-    alignItems: "center",
-    justifyContent: "center",
-    zIndex: 10,
-  },
-  fullscreenImageContainer: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  fullscreenImage: {
-    width: SCREEN_WIDTH,
-    height: SCREEN_HEIGHT * 0.8,
-  },
-  fullscreenDots: {
-    position: "absolute",
-    bottom: 50,
-    left: 0,
-    right: 0,
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 8,
+  timestamp: {
+    color: "#A8A8A8",
+    fontSize: 12,
+    paddingHorizontal: 16,
+    marginBottom: 16,
   },
 });
