@@ -5,5 +5,11 @@
     "scripts": {
         "build": "cd frontend && npm install && npm run build",
         "install": "cd frontend && npm install"
+    },
+    "dependencies": {
+        "clsx": "^2.1.1",
+        "framer-motion": "^12.34.0",
+        "lucide-react": "^0.564.0",
+        "tailwind-merge": "^3.4.1"
     }
 }

@@ -11,6 +11,7 @@ interface AuthContextType {
   status: AuthStatus;
   userId: string | null;
   signOut: () => Promise<void>;
+  refreshProfileStatus: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType>({} as AuthContextType);
@@ -70,6 +71,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         status,
         userId: session?.user?.id ?? null,
         signOut,
+        refreshProfileStatus: async () => {
+          await supabase.auth.refreshSession();
+        },
       }}
     >
       {children}

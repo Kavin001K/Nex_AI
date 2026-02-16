@@ -791,7 +791,7 @@ export default function ProfileSetupScreen({
       }
 
       // Generate AI Bio
-      const bioResult = generateBio({
+      const bioResult = await generateBio({
         display_name: data.fullName,
         professional_title: `${finalRole} (${data.level})`,
         role_category: category,
@@ -825,6 +825,7 @@ export default function ProfileSetupScreen({
         primary_field: data.primaryField[0],
         experience_level: data.level,
         working_goal: data.goal,
+        portfolio_status: "pending", // Trigger AI Agent
 
         // Socials - flattening the first ones found
         linkedin_url: data.socialLinks.find((l) => l.platform === "LinkedIn")

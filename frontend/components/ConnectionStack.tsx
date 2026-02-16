@@ -239,7 +239,7 @@ const ConnectionStack = ({ connections = [] }: ConnectionStackProps) => {
     const itemCount = data.length;
 
     // If no connections, return null immediately (blank state)
-    if (itemCount === 0) return null;
+    // MOVED: Check is now at the end of the component to prevent Hook Rule violation
 
     const triggerHaptic = () => {
         if (Platform.OS !== 'web') {
@@ -288,6 +288,8 @@ const ConnectionStack = ({ connections = [] }: ConnectionStackProps) => {
             triggerHaptic();
         }
     };
+
+    if (itemCount === 0) return null;
 
     return (
         <GestureHandlerRootView style={styles.container}>
