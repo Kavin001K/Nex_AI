@@ -1,0 +1,556 @@
+{
+  "name": "NexAI_User_Onboarding_Core_v2_OPTIMIZED",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "user-created",
+        "responseMode": "lastNode",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "08391157-01c9-4a75-8b8a-3fca21c5028d",
+      "name": "User Signup Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        -1440,
+        512
+      ],
+      "webhookId": "70b5aa84-705a-4d91-bb7c-251b1ac10683"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Enhanced validation with detailed error reporting\nconst body = $input.first().json.body || $input.first().json;\n\n// Smart extraction: handle flat, nested identity, or Supabase record\nconst data = {\n  fullName: body.fullName || body.identity?.fullName || body.record?.full_name || '',\n  username: body.username || body.identity?.username || body.record?.username || '',\n  primaryField: body.primaryField || body.identity?.role || body.record?.job_title || body.field || ''\n};\n\nconst errors = [];\n\n// Required field validation\nif (!data.fullName || data.fullName.trim() === '') {\n  errors.push('fullName (or full_name) is required');\n}\n\nif (!data.username || data.username.trim() === '') {\n  errors.push('username is required');\n}\n\nif (!data.primaryField || data.primaryField.trim() === '') {\n  errors.push('primaryField (or role/job_title) is required');\n}\n\n// Additional validation\nif (data.username && !/^[a-zA-Z0-9_.-]{3,30}$/.test(data.username)) {\n  errors.push('username must be 3-30 alphanumeric characters');\n}\n\nif (errors.length > 0) {\n  throw new Error(JSON.stringify({\n    status: 'validation_error',\n    errors: errors,\n    received: body\n  }));\n}\n\n// Sanitize input\nconst sanitized = {\n  fullName: data.fullName.trim(),\n  username: data.username.trim().toLowerCase(),\n  primaryField: data.primaryField.trim(),\n  vibe: body.style?.vibe || body.onboarding_data?.style?.vibe || 'professional',\n  requestId: Date.now().toString(36) + Math.random().toString(36).substr(2),\n  timestamp: new Date().toISOString()\n};\n\nreturn [{ json: sanitized }];\n"
+      },
+      "id": "7e2baf98-d934-4d41-b5a7-3f9cca5be52a",
+      "name": "Validate & Sanitize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1216,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "HTTP-Referer",
+              "value": "https://nexai.app"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  model: \"openai/gpt-4o-mini\",\n  messages: [\n    {\n      role: \"system\",\n      content: `You are an expert Content Strategist. Generate engaging website content.\nReturn ONLY valid JSON with NO markdown formatting.\n\n**Schema:**\n{\n  \"sections\": [\n    {\n      \"type\": \"hero\",\n      \"headline\": \"Punchy headline\",\n      \"subheadline\": \"Compelling subhead\"\n    },\n    {\n      \"type\": \"about\",\n      \"content\": \"Short bio (max 400 chars)\",\n      \"keyPoints\": [\"USP 1\", \"USP 2\", \"USP 3\"]\n    }\n  ]\n}`\n    },\n    {\n      role: \"user\",\n      content: `Create content for:\nName: ${$json.fullName}\nUsername: ${$json.username}\nField: ${$json.primaryField}\n\nReturn JSON only.`\n    }\n  ],\n  temperature: 0.7,\n  max_tokens: 800\n} }}",
+        "options": {
+          "redirect": {
+            "redirect": {}
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "468e7fc8-5ae9-40d9-be0e-d5068a68f40a",
+      "name": "Identity Agent (Primary)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -992,
+        304
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "x1eRPLO2qPUU8IKT",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "HTTP-Referer",
+              "value": "https://nexai.app"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  model: \"openai/gpt-4o-mini\",\n  messages: [\n    {\n      role: \"system\",\n      content: `You are an award-winning UI/UX Designer. Generate a high-end visual identity.\nReturn ONLY valid JSON with NO markdown formatting.\n\n**Guidelines:**\n1. Typography: Select a Google Font matching the vibe (e.g., Space Grotesk for Tech, Playfair Display for Art).\n2. Palette: 5 cohesive hex codes.\n\n**Schema:**\n{\n  \"theme\": {\n    \"font\": \"Google Font Name\",\n    \"palette\": {\n      \"primary\": \"#hex\",\n      \"secondary\": \"#hex\",\n      \"background\": \"#hex\",\n      \"surface\": \"#hex\",\n      \"text\": \"#hex\"\n    },\n    \"style\": \"modern | minimal | bold | creative\"\n  }\n}`\n    },\n    {\n      role: \"user\",\n      content: `Create visual identity for:\nField: ${$json.primaryField}\nUser: ${$json.fullName}\nVibe: ${$json.vibe || 'professional'}\n\nReturn JSON only.`\n    }\n  ],\n  temperature: 0.7,\n  max_tokens: 800\n} }}",
+        "options": {
+          "redirect": {
+            "redirect": {}
+          },
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          },
+          "timeout": 30000
+        }
+      },
+      "id": "79db539d-7672-482c-86b8-8b0ce8656811",
+      "name": "Design DNA Agent (Primary)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -992,
+        736
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "x1eRPLO2qPUU8IKT",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Robust JSON parsing with error recovery\nconst input = $input.first().json;\n\ntry {\n  // Check if response is valid\n  if (!input.statusCode || input.statusCode !== 200) {\n    throw new Error(`API error: ${input.statusCode || 'unknown'}`);\n  }\n\n  let raw = input.body.choices[0].message.content;\n\n  // Remove markdown wrappers\n  raw = raw.replace(/```json\\s*/g, '')\n           .replace(/```\\s*/g, '')\n           .trim();\n\n  // Parse JSON\n  const parsed = JSON.parse(raw);\n\n  // Validate required fields\n  if (!parsed.sections || !Array.isArray(parsed.sections)) {\n    throw new Error('Missing sections array');\n  }\n\n  return [{ \n    json: {\n      ...parsed,\n      _meta: {\n        agent: 'identity',\n        timestamp: new Date().toISOString(),\n        model: input.body.model\n      }\n    }\n  }];\n\n} catch (error) {\n  // Return error data for retry logic\n  return [{\n    json: {\n      error: true,\n      message: error.message,\n      agent: 'identity',\n      raw: input.body?.choices?.[0]?.message?.content || 'No response'\n    }\n  }];\n}\n"
+      },
+      "id": "b0f1d626-cb91-4307-8d33-f3724e118f64",
+      "name": "Parse Identity Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -768,
+        304
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Robust JSON parsing with error recovery\nconst input = $input.first().json;\n\ntry {\n  // Check if response is valid\n  if (!input.statusCode || input.statusCode !== 200) {\n    throw new Error(`API error: ${input.statusCode || 'unknown'}`);\n  }\n\n  let raw = input.body.choices[0].message.content;\n\n  // Remove markdown wrappers\n  raw = raw.replace(/```json\\s*/g, '')\n           .replace(/```\\s*/g, '')\n           .trim();\n\n  // Parse JSON\n  const parsed = JSON.parse(raw);\n\n  // Validate required fields\n  if (!parsed.theme || !parsed.theme.palette) {\n    throw new Error('Missing theme or palette');\n  }\n\n  return [{ \n    json: {\n      ...parsed,\n      _meta: {\n        agent: 'design',\n        timestamp: new Date().toISOString(),\n        model: input.body.model\n      }\n    }\n  }];\n\n} catch (error) {\n  // Return error data for retry logic\n  return [{\n    json: {\n      error: true,\n      message: error.message,\n      agent: 'design',\n      raw: input.body?.choices?.[0]?.message?.content || 'No response'\n    }\n  }];\n}\n"
+      },
+      "id": "78bada77-9aa7-4d87-be28-2f39c17b4838",
+      "name": "Parse Design Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -768,
+        736
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.error }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "758db764-a0e8-4939-9ed0-def2f827f946",
+      "name": "Identity Success Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        224
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.error }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "3b61ea8c-08b6-4cbb-9673-1bf8cd65cd6c",
+      "name": "Design Success Check",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        -544,
+        656
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  model: \"anthropic/claude-3.5-sonnet\",\n  messages: [\n    {\n      role: \"system\",\n      content: \"You are an expert Content Strategist. Return ONLY valid JSON with sections array (hero, about).\"\n    },\n    {\n      role: \"user\",\n      content: `Create content for: ${$('Validate & Sanitize Input').item.json.fullName} in ${$('Validate & Sanitize Input').item.json.primaryField}. Return JSON: {sections: [{type: 'hero', headline, subheadline}, {type: 'about', content, keyPoints}]}`\n    }\n  ]\n} }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "614d96c1-d6e5-41f5-8ef4-a4fc0f66663d",
+      "name": "Identity Agent (Fallback)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -320,
+        304
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "x1eRPLO2qPUU8IKT",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ {\n  model: \"anthropic/claude-3.5-sonnet\",\n  messages: [\n    {\n      role: \"system\",\n      content: \"You are a UI/UX Designer. Return ONLY valid JSON with theme object.\"\n    },\n    {\n      role: \"user\",\n      content: `Create visual identity for ${$('Validate & Sanitize Input').item.json.primaryField}. Return JSON: {theme: {font, palette: {primary, secondary, background, surface, text}, style}}`\n    }\n  ]\n} }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c76e2228-aa99-4389-8dd6-3cd8cc009032",
+      "name": "Design DNA Agent (Fallback)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        -320,
+        784
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "x1eRPLO2qPUU8IKT",
+          "name": "Header Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "id": "d94f5160-81a1-4d65-80f8-6e23a1d76ac4",
+      "name": "Merge Results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2,
+      "position": [
+        -320,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Combine identity and design data\nconst items = $input.all();\n\nconst identityData = items.find(item => item.json._meta?.agent === 'identity' || item.json.sections);\nconst designData = items.find(item => item.json._meta?.agent === 'design' || item.json.theme);\nconst validationData = $('Validate & Sanitize Input').item.json;\n\nif (!identityData || !designData) {\n  throw new Error('Missing required data from agents');\n}\n\n// Build final response\nconst response = {\n  status: 'success',\n  requestId: validationData.requestId,\n  data: {\n    portfolio_config: {\n      theme: designData.json.theme,\n      sections: identityData.json.sections\n    },\n    metadata: {\n      generatedAt: new Date().toISOString(),\n      agents: {\n        identity: identityData.json._meta || {},\n        design: designData.json._meta || {}\n      }\n    }\n  }\n};\n\nreturn [{ json: response }];\n"
+      },
+      "id": "d58f9524-73be-4efb-852f-446bfbc0483c",
+      "name": "Build Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -96,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Log success analytics\nconst response = $input.first().json;\n\nconsole.log('SUCCESS:', {\n  requestId: response.requestId,\n  username: response.data.user.username,\n  timestamp: response.data.metadata.generatedAt\n});\n\n// TODO: Send to analytics service\n// TODO: Track token usage\n// TODO: Store in database\n\nreturn [$input.first()];\n"
+      },
+      "id": "76980a8e-5d25-42f5-a0d4-56c282cddd1a",
+      "name": "Log Success",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        128,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b804c273-cffb-4280-8639-a79e5230e305",
+      "name": "Send Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        352,
+        496
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Error handler - format error response\nconst error = $input.first().json;\n\nconst errorResponse = {\n  status: 'error',\n  requestId: $('Validate & Sanitize Input').item.json.requestId || 'unknown',\n  error: {\n    message: error.message || 'Internal server error',\n    type: error.agent || 'system',\n    timestamp: new Date().toISOString()\n  }\n};\n\nconsole.error('ERROR:', errorResponse);\n\n// TODO: Send to error tracking service\n// TODO: Alert system\n\nreturn [{ json: errorResponse }];\n"
+      },
+      "id": "0d053cef-e013-42b6-a247-7e47248757ca",
+      "name": "Error Handler",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -1440,
+        1008
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {
+          "responseCode": 500,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "9201dfad-08da-447f-9ea0-e72562e1c5bc",
+      "name": "Send Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -1440,
+        1232
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "User Signup Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate & Sanitize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate & Sanitize Input": {
+      "main": [
+        [
+          {
+            "node": "Identity Agent (Primary)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Design DNA Agent (Primary)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identity Agent (Primary)": {
+      "main": [
+        [
+          {
+            "node": "Parse Identity Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Design DNA Agent (Primary)": {
+      "main": [
+        [
+          {
+            "node": "Parse Design Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Identity Response": {
+      "main": [
+        [
+          {
+            "node": "Identity Success Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Design Response": {
+      "main": [
+        [
+          {
+            "node": "Design Success Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identity Success Check": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Identity Agent (Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Design Success Check": {
+      "main": [
+        [
+          {
+            "node": "Merge Results",
+            "type": "main",
+            "index": 1
+          }
+        ],
+        [
+          {
+            "node": "Design DNA Agent (Fallback)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Identity Agent (Fallback)": {
+      "main": [
+        [
+          {
+            "node": "Parse Identity Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Design DNA Agent (Fallback)": {
+      "main": [
+        [
+          {
+            "node": "Parse Design Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Results": {
+      "main": [
+        [
+          {
+            "node": "Build Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Response": {
+      "main": [
+        [
+          {
+            "node": "Log Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Success": {
+      "main": [
+        [
+          {
+            "node": "Send Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "13b02677-ba64-4144-8bd0-0ae7db117cfd",
+  "meta": {
+    "instanceId": "4a5f7342e08a962fad2537140efe9b031e89e3782bc7de1c7324e66d28d3216e"
+  },
+  "id": "JV5j5la6oxj8BgJz",
+  "tags": []
+}
