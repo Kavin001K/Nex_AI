@@ -1,150 +1,144 @@
-/**
- * AnimatedBottomNav - Optimized Navigation Component
- *
- * Redesigned for:
- * - Reduced animation complexity (faster, snappier)
- * - Cleaner visual design
- * - Better accessibility
- * - Smaller bundle size
- */
-
 import React from "react";
-import { StyleSheet, View, Pressable, Platform, Image } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import Animated, {
-  useSharedValue,
   useAnimatedStyle,
+  useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import {
-  Network,
-  Users,
-  Scan,
-  LucideIcon,
-} from "lucide-react-native";
+import { Compass, QrCode, Users, LucideIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Colors } from "@/constants/theme";
-import { ThemedText } from "./ThemedText";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { useAuthContext } from "@/context/AuthContext";
 
-const TABS_CONFIG: Record<string, { label: string; icon: LucideIcon }> = {
-  Dashboard: { label: "Home", icon: Network },
-  Scanner: { label: "Scan", icon: Scan },
-  MyProfile: { label: "Profile", icon: Users }, // Profile uses avatar usually
+import { useAuthContext } from "@/context/AuthContext";
+import { ThemedText } from "@/components/ThemedText";
+
+type TabConfig = {
+  label: string;
+  icon: LucideIcon;
+  gradient?: [string, string];
 };
 
-// Simplified Tab Button
+const TAB_CONFIG: Record<string, TabConfig> = {
+  Dashboard: {
+    label: "Home",
+    icon: Compass,
+    gradient: ["#1D4ED8", "#0EA5E9"],
+  },
+  Scanner: {
+    label: "Scan",
+    icon: QrCode,
+    gradient: ["#0369A1", "#14B8A6"],
+  },
+  MyProfile: {
+    label: "Profile",
+    icon: Users,
+    gradient: ["#4338CA", "#3B82F6"],
+  },
+};
+
 function TabButton({
-  route,
+  routeName,
   isActive,
   onPress,
-  index,
-  totalTabs,
   avatarUrl,
   initial,
 }: {
-  route: any;
+  routeName: string;
   isActive: boolean;
   onPress: () => void;
-  index: number;
-  totalTabs: number;
   avatarUrl?: string | null;
-  initial?: string;
+  initial: string;
 }) {
   const scale = useSharedValue(1);
-  const config = TABS_CONFIG[route.name] || { label: route.name, icon: Network };
+  const config = TAB_CONFIG[routeName] || TAB_CONFIG.Dashboard;
+  const Icon = config.icon;
+  const isScan = routeName === "Scanner";
+  const isProfile = routeName === "MyProfile";
 
   const handlePress = () => {
     if (Platform.OS !== "web") {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
-    // Simple scale animation
-    scale.value = withTiming(0.9, { duration: 50 }, () => {
-      scale.value = withTiming(1, { duration: 100 });
+
+    scale.value = withTiming(0.94, { duration: 60 }, () => {
+      scale.value = withTiming(1, { duration: 130 });
     });
+
     onPress();
   };
 
-  const buttonStyle = useAnimatedStyle(() => ({
+  const animatedStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }],
   }));
 
-  const Icon = config.icon;
-  const isCenterTab = route.name === "Scanner";
-  const isProfileTab = route.name === "MyProfile";
-  const iconColor = isActive ? Colors.dark.accent : Colors.neutral[500];
-  const labelColor = isActive ? Colors.dark.accent : Colors.neutral[500];
-
-  return (
-    <Animated.View style={[styles.tabButton, buttonStyle]}>
-      <Pressable onPress={handlePress} style={styles.tabPressable}>
-        {isCenterTab ? (
-          // Center scan button
-          <View style={[styles.scanButton, isActive && styles.scanButtonActive]}>
-            <LinearGradient
-              colors={["#2563eb", "#0ea5e9"]}
-              style={styles.scanButtonGradient}
-            >
-              <Icon size={24} color="#FFFFFF" strokeWidth={2} />
+  if (isScan) {
+    return (
+      <Animated.View style={[styles.tabItem, animatedStyle]}>
+        <Pressable onPress={handlePress} style={styles.scanHitArea}>
+          <View style={styles.scanOuterRing}>
+            <LinearGradient colors={config.gradient || ["#2563EB", "#06B6D4"]} style={styles.scanCore}>
+              <Icon size={24} color="#EFF7FF" strokeWidth={2.2} />
             </LinearGradient>
           </View>
-        ) : isProfileTab ? (
-          <View style={styles.profileItem}>
-            {avatarUrl ? (
-              <Image
-                source={{ uri: avatarUrl }}
-                style={[styles.avatar, isActive && styles.avatarActive]}
-              />
+          <ThemedText style={[styles.label, styles.scanLabel]}>Scan</ThemedText>
+        </Pressable>
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Animated.View style={[styles.tabItem, animatedStyle]}>
+      <Pressable onPress={handlePress} style={styles.tabPressable}>
+        <View style={[styles.tabBubble, isActive && styles.tabBubbleActive]}>
+          {isProfile ? (
+            avatarUrl ? (
+              <Image source={{ uri: avatarUrl }} style={[styles.avatar, isActive && styles.avatarActive]} />
             ) : (
-              <View style={[styles.avatarPlaceholder, isActive && styles.avatarPlaceholderActive]}>
-                <ThemedText style={styles.initialText}>{initial || "?"}</ThemedText>
+              <View style={[styles.avatarFallback, isActive && styles.avatarFallbackActive]}>
+                <ThemedText style={styles.avatarInitial}>{initial}</ThemedText>
               </View>
-            )}
-            <ThemedText style={[styles.label, { color: labelColor }]}>
-              {config.label}
-            </ThemedText>
-          </View>
-        ) : (
-          <>
+            )
+          ) : (
             <Icon
-              size={22}
-              color={iconColor}
-              strokeWidth={isActive ? 2.2 : 1.75}
+              size={20}
+              color={isActive ? "#DDEFFF" : "#88A8CC"}
+              strokeWidth={isActive ? 2.2 : 1.9}
             />
-            <ThemedText style={[styles.label, { color: labelColor }]}>
-              {config.label}
-            </ThemedText>
-            {isActive && <View style={styles.activeIndicator} />}
-          </>
-        )}
+          )}
+        </View>
+        <ThemedText style={[styles.label, isActive ? styles.labelActive : styles.labelInactive]}>
+          {config.label}
+        </ThemedText>
       </Pressable>
     </Animated.View>
   );
 }
 
-export function AnimatedBottomNav({ state, descriptors, navigation }: BottomTabBarProps) {
+export default function AnimatedBottomNav({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const { user } = useAuthContext();
 
-  const initial = user?.user_metadata?.full_name ? user.user_metadata.full_name.charAt(0).toUpperCase() : "?";
-  const avatarUrl = user?.user_metadata?.avatar_url;
+  const initial =
+    user?.user_metadata?.full_name?.charAt(0)?.toUpperCase() ||
+    user?.email?.charAt(0)?.toUpperCase() ||
+    "U";
 
   return (
-    <View
-      style={[styles.container, { paddingBottom: Math.max(insets.bottom, 8) }]}
-    >
-      {/* Simple top border */}
-      <View style={styles.topBorder} />
+    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+      <View style={styles.container}>
+        <LinearGradient
+          colors={["rgba(5,12,24,0.96)", "rgba(10,25,48,0.96)"]}
+          style={StyleSheet.absoluteFill}
+        />
 
-      <View style={styles.content}>
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
 
           const onPress = () => {
             const event = navigation.emit({
-              type: 'tabPress',
+              type: "tabPress",
               target: route.key,
               canPreventDefault: true,
             });
@@ -157,12 +151,10 @@ export function AnimatedBottomNav({ state, descriptors, navigation }: BottomTabB
           return (
             <TabButton
               key={route.key}
-              route={route}
+              routeName={route.name}
               isActive={isFocused}
               onPress={onPress}
-              index={index}
-              totalTabs={state.routes.length}
-              avatarUrl={route.name === "MyProfile" ? avatarUrl : null}
+              avatarUrl={route.name === "MyProfile" ? user?.user_metadata?.avatar_url : null}
               initial={initial}
             />
           );
@@ -173,100 +165,118 @@ export function AnimatedBottomNav({ state, descriptors, navigation }: BottomTabB
 }
 
 const styles = StyleSheet.create({
-  container: {
+  wrapper: {
     position: "absolute",
-    bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(7, 16, 33, 0.96)",
-    zIndex: 100,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.08)",
+    bottom: 0,
+    paddingHorizontal: 14,
+    zIndex: 120,
   },
-  topBorder: {
-    height: 0, // Handled by container borderTop
-  },
-  content: {
+  container: {
+    height: 74,
+    borderRadius: 26,
+    overflow: "visible",
+    borderWidth: 1,
+    borderColor: "rgba(172, 210, 255, 0.2)",
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-around",
-    paddingVertical: 9,
-    paddingHorizontal: 10,
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    shadowColor: "#000",
+    shadowOpacity: 0.32,
+    shadowOffset: { width: 0, height: 10 },
+    shadowRadius: 16,
+    elevation: 14,
   },
-  tabButton: {
+  tabItem: {
     flex: 1,
     alignItems: "center",
   },
   tabPressable: {
     alignItems: "center",
     justifyContent: "center",
-    minWidth: 70,
+    gap: 4,
+  },
+  tabBubble: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.03)",
+    borderWidth: 1,
+    borderColor: "rgba(164, 198, 239, 0.14)",
+  },
+  tabBubbleActive: {
+    backgroundColor: "rgba(44, 114, 199, 0.35)",
+    borderColor: "rgba(190, 223, 255, 0.65)",
   },
   label: {
     fontSize: 11,
-    fontWeight: "600",
-    marginTop: 4,
+    fontWeight: "700",
   },
-  activeIndicator: {
-    position: "absolute",
-    bottom: -8,
-    width: 20,
-    height: 2,
-    borderRadius: 1,
-    backgroundColor: Colors.dark.accent,
+  labelActive: {
+    color: "#DCEEFF",
   },
-  scanButton: {
+  labelInactive: {
+    color: "#7FA4CC",
+  },
+  scanHitArea: {
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: -22,
+  },
+  scanOuterRing: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: "rgba(173, 228, 255, 0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(208, 236, 255, 0.42)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  scanCore: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    marginTop: -20,
-    overflow: "hidden",
-    shadowColor: "#1d4ed8",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 5,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
-  },
-  scanButtonActive: {},
-  scanButtonGradient: {
-    width: "100%",
-    height: "100%",
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: "#0EA5E9",
+    shadowOpacity: 0.4,
+    shadowOffset: { width: 0, height: 6 },
+    shadowRadius: 12,
+    elevation: 8,
   },
-  profileItem: {
-    alignItems: "center",
-    justifyContent: "center",
+  scanLabel: {
+    color: "#DDF3FF",
   },
   avatar: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.2)",
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1.5,
+    borderColor: "rgba(255,255,255,0.3)",
   },
   avatarActive: {
-    borderColor: Colors.dark.accent,
-    borderWidth: 1.5,
+    borderColor: "#DFF0FF",
   },
-  avatarPlaceholder: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: "rgba(255, 255, 255, 0.1)",
+  avatarFallback: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
-  avatarPlaceholderActive: {
-    backgroundColor: Colors.dark.accent,
+  avatarFallbackActive: {
+    backgroundColor: "rgba(146, 203, 255, 0.45)",
   },
-  initialText: {
+  avatarInitial: {
     fontSize: 12,
-    fontWeight: "700",
-    color: "#FFF",
+    fontWeight: "800",
+    color: "#EAF5FF",
   },
 });
-
-export default AnimatedBottomNav;
