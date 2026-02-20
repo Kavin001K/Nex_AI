@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
-import { Paths, File } from "expo-file-system";
+import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 // import * as XLSX from "xlsx"; // Removed for lazy loading
 import Animated, {
@@ -531,47 +531,54 @@ export default function EventAnalyticsDashboard({
     setIsExporting(true);
 
     try {
-      // Dynamically import xlsx for writing
-      const XLSX = await import("xlsx");
+      const lines: string[] = [];
+      const safe = (v: any) => (v === null || v === undefined ? "" : `${v}`);
 
-      const workbook = await generateExcelWorkbook();
-      if (!workbook) {
-        throw new Error("Failed to generate workbook");
-      }
-
-      // Generate Excel file as base64
-      const excelData = XLSX.write(workbook, {
-        type: "base64",
-        bookType: "xlsx",
-        bookSST: false,
+      lines.push("Metric,Value");
+      lines.push(`Title,"${analytics.title.replace(/\"/g, '""')}"`);
+      lines.push(`Status,${analytics.event_status}`);
+      lines.push(`Registrations,${analytics.registrations.total}`);
+      lines.push(`Confirmed,${analytics.registrations.confirmed}`);
+      lines.push(`Pending,${analytics.registrations.pending}`);
+      lines.push(`Cancelled,${analytics.registrations.cancelled}`);
+      lines.push(`Checked In,${analytics.attendance.checked_in}`);
+      lines.push(`Checked Out,${analytics.attendance.checked_out}`);
+      lines.push(`Attendance Rate,${analytics.attendance.attendance_rate}%`);
+      lines.push(`Capacity,${safe(analytics.capacity.current)}/${safe(analytics.capacity.max)}`);
+      lines.push(`Revenue,${analytics.revenue.total} ${analytics.revenue.currency}`);
+      lines.push("");
+      lines.push("Attendees");
+      lines.push("Name,Email,Ticket,Status,Check In,Check Out");
+      attendees.forEach((a) => {
+        const row = [
+          `"${(a.name || "").replace(/\"/g, '""')}"`,
+          `"${(a.email || "").replace(/\"/g, '""')}"`,
+          `"${(a.ticket_type || "").replace(/\"/g, '""')}"`,
+          a.status || "",
+          a.check_in_time || "",
+          a.check_out_time || "",
+        ].join(",");
+        lines.push(row);
       });
 
-      const fileName = `${analytics.title.replace(/[^a-z0-9]/gi, "_")}_Report_${new Date().toISOString().split("T")[0]}.xlsx`;
+      const csv = lines.join("\n");
+      const fileName = `${analytics.title.replace(/[^a-z0-9]/gi, "_")}_Report_${new Date().toISOString().split("T")[0]}.csv`;
+      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
 
-      // Create file using expo-file-system
-      const file = new File(Paths.cache, fileName);
-      await file.create();
+      await FileSystem.writeAsStringAsync(fileUri, csv, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
 
-      // Write base64 data to file
-      const binaryString = atob(excelData);
-      const bytes = new Uint8Array(binaryString.length);
-      for (let i = 0; i < binaryString.length; i++) {
-        bytes[i] = binaryString.charCodeAt(i);
-      }
-      await file.write(bytes);
-
-      // Share the file
       const isAvailable = await Sharing.isAvailableAsync();
       if (isAvailable) {
-        await Sharing.shareAsync(file.uri, {
-          mimeType:
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        await Sharing.shareAsync(fileUri, {
+          mimeType: "text/csv",
           dialogTitle: "Export Event Report",
-          UTI: "org.openxmlformats.spreadsheetml.sheet",
+          UTI: "public.comma-separated-values-text",
         });
-        Alert.alert("Success", "Excel report exported successfully!");
+        Alert.alert("Success", "CSV report exported successfully!");
       } else {
-        Alert.alert("Success", `File saved to: ${file.uri}`);
+        Alert.alert("Success", `File saved to: ${fileUri}`);
       }
     } catch (error: any) {
       console.log("Export error:", error);
