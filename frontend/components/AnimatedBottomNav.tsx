@@ -1,5 +1,12 @@
 import React from "react";
-import { Image, Platform, Pressable, StyleSheet, View } from "react-native";
+import {
+  Image,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import Animated, {
@@ -44,12 +51,14 @@ function TabButton({
   onPress,
   avatarUrl,
   initial,
+  compact,
 }: {
   routeName: string;
   isActive: boolean;
   onPress: () => void;
   avatarUrl?: string | null;
   initial: string;
+  compact: boolean;
 }) {
   const scale = useSharedValue(1);
   const config = TAB_CONFIG[routeName] || TAB_CONFIG.Dashboard;
@@ -77,12 +86,17 @@ function TabButton({
     return (
       <Animated.View style={[styles.tabItem, animatedStyle]}>
         <Pressable onPress={handlePress} style={styles.scanHitArea}>
-          <View style={styles.scanOuterRing}>
-            <LinearGradient colors={config.gradient || ["#2563EB", "#06B6D4"]} style={styles.scanCore}>
-              <Icon size={24} color="#EFF7FF" strokeWidth={2.2} />
+          <View style={[styles.scanOuterRing, compact && styles.scanOuterRingCompact]}>
+            <LinearGradient
+              colors={config.gradient || ["#2563EB", "#06B6D4"]}
+              style={[styles.scanCore, compact && styles.scanCoreCompact]}
+            >
+              <Icon size={compact ? 22 : 24} color="#EFF7FF" strokeWidth={2.2} />
             </LinearGradient>
           </View>
-          <ThemedText style={[styles.label, styles.scanLabel]}>Scan</ThemedText>
+          <ThemedText style={[styles.label, styles.scanLabel, compact && styles.labelCompact]}>
+            Scan
+          </ThemedText>
         </Pressable>
       </Animated.View>
     );
@@ -91,12 +105,31 @@ function TabButton({
   return (
     <Animated.View style={[styles.tabItem, animatedStyle]}>
       <Pressable onPress={handlePress} style={styles.tabPressable}>
-        <View style={[styles.tabBubble, isActive && styles.tabBubbleActive]}>
+        <View
+          style={[
+            styles.tabBubble,
+            compact && styles.tabBubbleCompact,
+            isActive && styles.tabBubbleActive,
+          ]}
+        >
           {isProfile ? (
             avatarUrl ? (
-              <Image source={{ uri: avatarUrl }} style={[styles.avatar, isActive && styles.avatarActive]} />
+              <Image
+                source={{ uri: avatarUrl }}
+                style={[
+                  styles.avatar,
+                  compact && styles.avatarCompact,
+                  isActive && styles.avatarActive,
+                ]}
+              />
             ) : (
-              <View style={[styles.avatarFallback, isActive && styles.avatarFallbackActive]}>
+              <View
+                style={[
+                  styles.avatarFallback,
+                  compact && styles.avatarFallbackCompact,
+                  isActive && styles.avatarFallbackActive,
+                ]}
+              >
                 <ThemedText style={styles.avatarInitial}>{initial}</ThemedText>
               </View>
             )
@@ -108,7 +141,13 @@ function TabButton({
             />
           )}
         </View>
-        <ThemedText style={[styles.label, isActive ? styles.labelActive : styles.labelInactive]}>
+        <ThemedText
+          style={[
+            styles.label,
+            compact && styles.labelCompact,
+            isActive ? styles.labelActive : styles.labelInactive,
+          ]}
+        >
           {config.label}
         </ThemedText>
       </Pressable>
@@ -118,7 +157,9 @@ function TabButton({
 
 export default function AnimatedBottomNav({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { user } = useAuthContext();
+  const compact = width < 360;
 
   const initial =
     user?.user_metadata?.full_name?.charAt(0)?.toUpperCase() ||
@@ -126,8 +167,8 @@ export default function AnimatedBottomNav({ state, navigation }: BottomTabBarPro
     "U";
 
   return (
-    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      <View style={styles.container}>
+    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom - 4, 8) }]}>
+      <View style={[styles.container, compact && styles.containerCompact]}>
         <LinearGradient
           colors={["rgba(5,12,24,0.96)", "rgba(10,25,48,0.96)"]}
           style={StyleSheet.absoluteFill}
@@ -156,6 +197,7 @@ export default function AnimatedBottomNav({ state, navigation }: BottomTabBarPro
               onPress={onPress}
               avatarUrl={route.name === "MyProfile" ? user?.user_metadata?.avatar_url : null}
               initial={initial}
+              compact={compact}
             />
           );
         })}
@@ -166,14 +208,14 @@ export default function AnimatedBottomNav({ state, navigation }: BottomTabBarPro
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
     paddingHorizontal: 14,
-    zIndex: 120,
+    paddingTop: 8,
+    backgroundColor: "transparent",
   },
   container: {
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
     height: 74,
     borderRadius: 26,
     overflow: "visible",
@@ -188,6 +230,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
     shadowRadius: 16,
     elevation: 14,
+  },
+  containerCompact: {
+    height: 68,
+    borderRadius: 22,
   },
   tabItem: {
     flex: 1,
@@ -208,6 +254,11 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(164, 198, 239, 0.14)",
   },
+  tabBubbleCompact: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+  },
   tabBubbleActive: {
     backgroundColor: "rgba(44, 114, 199, 0.35)",
     borderColor: "rgba(190, 223, 255, 0.65)",
@@ -215,6 +266,9 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 11,
     fontWeight: "700",
+  },
+  labelCompact: {
+    fontSize: 10,
   },
   labelActive: {
     color: "#DCEEFF",
@@ -238,6 +292,11 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     marginBottom: 4,
   },
+  scanOuterRingCompact: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+  },
   scanCore: {
     width: 52,
     height: 52,
@@ -250,6 +309,11 @@ const styles = StyleSheet.create({
     shadowRadius: 12,
     elevation: 8,
   },
+  scanCoreCompact: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+  },
   scanLabel: {
     color: "#DDF3FF",
   },
@@ -259,6 +323,11 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     borderWidth: 1.5,
     borderColor: "rgba(255,255,255,0.3)",
+  },
+  avatarCompact: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
   },
   avatarActive: {
     borderColor: "#DFF0FF",
@@ -270,6 +339,11 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.12)",
     alignItems: "center",
     justifyContent: "center",
+  },
+  avatarFallbackCompact: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
   },
   avatarFallbackActive: {
     backgroundColor: "rgba(146, 203, 255, 0.45)",
