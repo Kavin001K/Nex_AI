@@ -21,6 +21,8 @@
     "node_modules",
     "dist",
     "build",
-    "web-build"
+    "web-build",
+    "portfolio-viewer",
+    "portfolio-viewer-backup"
   ]
 }

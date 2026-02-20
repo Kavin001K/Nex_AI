@@ -339,10 +339,11 @@ export default function EventAnalyticsDashboard({
 
       const csv = lines.join("\n");
       const fileName = `${analytics.title.replace(/[^a-z0-9]/gi, "_")}_Report_${new Date().toISOString().split("T")[0]}.csv`;
-      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      const cacheDirectory = (FileSystem as any).cacheDirectory;
+      const fileUri = `${cacheDirectory}Event_Analytics_${eventId}.csv`;
 
       await FileSystem.writeAsStringAsync(fileUri, csv, {
-        encoding: FileSystem.EncodingType.UTF8,
+        encoding: (FileSystem as any).EncodingType.UTF8,
       });
 
       const isAvailable = await Sharing.isAvailableAsync();

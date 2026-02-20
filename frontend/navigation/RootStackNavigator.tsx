@@ -328,7 +328,7 @@ export default function RootStackNavigator() {
           )}
           <Stack.Screen name="Auth" component={AuthScreen} />
         </Stack.Group>
-      ) : status === "PROFILE_INCOMPLETE" ? (
+      ) : (status as string) === "PROFILE_INCOMPLETE" ? (
         <Stack.Screen
           name="ProfileSetup"
           component={ProfileSetupScreen}

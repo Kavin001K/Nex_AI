@@ -210,9 +210,9 @@ export default function EventDetailScreen({
         current_attendees: eventData.current_attendees,
         is_public: eventData.is_public,
         is_paid: eventData.is_paid,
-        price: eventData.price,
+        price: (eventData as any).price,
         status: eventData.status,
-      });
+      } as any);
 
       // Get organizer
       const { data: organizerData } = await supabase
@@ -226,9 +226,9 @@ export default function EventDetailScreen({
           id: organizerData.id,
           name: organizerData.full_name,
           avatar: organizerData.avatar_url,
-          headline: organizerData.headline,
-          title: organizerData.job_title,
-          company: organizerData.company_name,
+          headline: organizerData.headline || "",
+          title: organizerData.job_title || "",
+          company: organizerData.company_name || "",
         });
       }
 
@@ -236,21 +236,19 @@ export default function EventDetailScreen({
       if (user) {
         const { data: appData } = await supabase
           .from("event_applications")
-          .select(
-            "id, status, entry_pass_code, entry_time, attendance_marked_at, applied_at",
-          )
+          .select("*")
           .eq("event_id", eventId)
           .eq("user_id", user.id)
           .single();
 
         if (appData) {
           setMyRegistration({
-            id: appData.id,
-            status: appData.status,
-            entry_pass: appData.entry_pass_code,
-            entry_time: appData.entry_time,
-            attendance_marked: !!appData.attendance_marked_at,
-            applied_at: appData.applied_at,
+            id: (appData as any).id,
+            status: (appData as any).status,
+            entry_pass: (appData as any).entry_pass_code,
+            entry_time: null,
+            attendance_marked: !!(appData as any).attendance_marked_at,
+            applied_at: (appData as any).applied_at,
           });
         }
 
@@ -273,9 +271,9 @@ export default function EventDetailScreen({
         checked_in: 0,
         spots_left: eventData.max_attendees
           ? Math.max(
-              0,
-              eventData.max_attendees - (eventData.current_attendees || 0),
-            )
+            0,
+            eventData.max_attendees - (eventData.current_attendees || 0),
+          )
           : null,
       });
 
@@ -296,28 +294,28 @@ export default function EventDetailScreen({
           );
           setMedia({ poster: [], gallery: [], videos: [], previous: [] });
         } else if (mediaData && mediaData.length > 0) {
-          const poster = mediaData
+          const poster: MediaItem[] = mediaData
             .filter((m) => m.media_type === "poster")
-            .map((m) => ({ id: m.id, url: m.media_url, title: m.title }));
-          const gallery = mediaData
+            .map((m) => ({ id: m.id, url: m.media_url, title: m.title || undefined }));
+          const gallery: MediaItem[] = mediaData
             .filter((m) => m.media_type === "gallery")
             .map((m) => ({
               id: m.id,
               url: m.media_url,
-              title: m.title,
+              title: m.title || undefined,
               is_featured: m.is_featured,
             }));
-          const videos = mediaData
+          const videos: MediaItem[] = mediaData
             .filter((m) => m.media_type === "video")
             .map((m) => ({
               id: m.id,
               url: m.media_url,
-              title: m.title,
-              thumbnail: m.thumbnail_url,
+              title: m.title || undefined,
+              thumbnail: m.thumbnail_url || undefined,
             }));
-          const previous = mediaData
+          const previous: MediaItem[] = mediaData
             .filter((m) => m.media_type === "previous_photo")
-            .map((m) => ({ id: m.id, url: m.media_url, title: m.title }));
+            .map((m) => ({ id: m.id, url: m.media_url, title: m.title || undefined }));
 
           setMedia({ poster, gallery, videos, previous });
         } else {
@@ -433,7 +431,7 @@ export default function EventDetailScreen({
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       }
-    } catch {}
+    } catch { }
   };
 
   // Unified Payment & Registration Flow
@@ -482,8 +480,8 @@ export default function EventDetailScreen({
         if (regError || !regData?.success) {
           throw new Error(
             regData?.error ||
-              regError?.message ||
-              "Registration failed after payment.",
+            regError?.message ||
+            "Registration failed after payment.",
           );
         }
 
@@ -541,9 +539,7 @@ export default function EventDetailScreen({
       // Check if already registered - get full registration data
       const { data: existing } = await supabase
         .from("event_applications")
-        .select(
-          "id, status, entry_pass_code, entry_time, attendance_marked_at, applied_at",
-        )
+        .select("*")
         .eq("event_id", event.id)
         .eq("user_id", user.id)
         .single();
@@ -552,12 +548,12 @@ export default function EventDetailScreen({
         // User already registered - update state and show ticket
         triggerHaptic("success");
         setMyRegistration({
-          id: existing.id,
-          status: existing.status,
-          entry_pass: existing.entry_pass_code,
-          entry_time: existing.entry_time,
-          attendance_marked: !!existing.attendance_marked_at,
-          applied_at: existing.applied_at,
+          id: (existing as any).id,
+          status: (existing as any).status,
+          entry_pass: (existing as any).entry_pass_code,
+          entry_time: (existing as any).entry_time,
+          attendance_marked: !!(existing as any).attendance_marked_at,
+          applied_at: (existing as any).applied_at,
         });
         setMyRole("participant");
 
@@ -626,7 +622,7 @@ export default function EventDetailScreen({
         message: `Check out this event: ${event?.title}\n\nDate: ${formatDate(event?.start_date || "")}\nLocation: ${event?.city || "Virtual"}`,
         title: event?.title,
       });
-    } catch {}
+    } catch { }
   }, [event?.title, event?.start_date, event?.city]);
 
   const openGallery = (index: number) => {

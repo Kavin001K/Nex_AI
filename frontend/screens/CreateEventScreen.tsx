@@ -193,10 +193,10 @@ export default function CreateEventScreen({
               title: data.title || "",
               description: data.description || "",
               cover_image: data.cover_image_url || null,
-              event_type: data.event_type || "in_person",
+              event_type: (data.event_type as "in_person" | "virtual" | "hybrid") || "in_person",
               category: data.category || "Networking",
-              start_date: new Date(data.start_date),
-              end_date: new Date(data.end_date),
+              start_date: new Date(data.start_date || new Date().toISOString()),
+              end_date: new Date(data.end_date || new Date().toISOString()),
               venue_name: data.venue_name || "",
               address: data.address || "",
               city: data.city || "",
@@ -233,7 +233,7 @@ export default function CreateEventScreen({
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const pickImage = async () => {
@@ -531,10 +531,10 @@ export default function CreateEventScreen({
                   p_event_id: eventDataResult.id,
                   p_media_url: mediaUrl,
                   p_media_type: img.type,
-                  p_title: null,
-                  p_description: null,
-                  p_thumbnail_url: null,
-                  p_duration_seconds: null,
+                  p_title: undefined,
+                  p_description: undefined,
+                  p_thumbnail_url: undefined,
+                  p_duration_seconds: undefined,
                   p_is_featured: i === 0,
                 },
               );
@@ -776,7 +776,7 @@ export default function CreateEventScreen({
                 style={[
                   styles.eventTypeButton,
                   formData.event_type === type.key &&
-                    styles.eventTypeButtonActive,
+                  styles.eventTypeButtonActive,
                 ]}
               >
                 <type.icon
@@ -789,7 +789,7 @@ export default function CreateEventScreen({
                   style={[
                     styles.eventTypeText,
                     formData.event_type === type.key &&
-                      styles.eventTypeTextActive,
+                    styles.eventTypeTextActive,
                   ]}
                 >
                   {type.label}

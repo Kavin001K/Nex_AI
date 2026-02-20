@@ -96,18 +96,18 @@ interface Profile {
   skills: string[];
   interests: string[];
   connection_count: number;
-  resume_url: string | null;
-  resume_visible: boolean;
-  years_of_experience: number;
-  industry: string;
+  resume_url?: string | null;
+  resume_visible?: boolean | null;
+  years_of_experience?: number | null;
+  industry?: string | null;
 }
 
 interface Connection {
   id: string;
-  relationship_strength: number;
-  notes: string;
-  created_at: string;
-  connected_via: string;
+  relationship_strength?: number | null;
+  notes?: string | null;
+  created_at?: string | null;
+  connected_via?: string | null;
 }
 
 export default function ConnectionDetailScreen({
@@ -185,7 +185,7 @@ export default function ConnectionDetailScreen({
         "| avatar_url:",
         profileData?.avatar_url,
       );
-      setProfile(profileData);
+      setProfile(profileData as any);
 
       if (userId) {
         // 1. CRITICAL: Check if looking at yourself
@@ -212,7 +212,7 @@ export default function ConnectionDetailScreen({
               .single();
 
             if (connectionData) {
-              setConnection(connectionData);
+              setConnection(connectionData as any);
             }
           } else {
             setConnection(null);
@@ -813,7 +813,7 @@ export default function ConnectionDetailScreen({
                 </ThemedText>
               </View>
               <ThemedText style={styles.connectionDate}>
-                {formatConnectionDate(connection.created_at)}
+                {connection.created_at ? formatConnectionDate(connection.created_at) : 'Recently'}
               </ThemedText>
             </View>
             {connection.connected_via && (

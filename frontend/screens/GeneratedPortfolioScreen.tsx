@@ -46,16 +46,16 @@ export default function GeneratedPortfolioScreen({ route, navigation }: any) {
       setLoading(true);
       // Fetch the manifest from your table
       const { data, error } = await supabase
-        .from("site_configs")
+        .from("site_configs" as any)
         .select("*")
         .eq("username", username)
         .single();
 
       if (error || !data) throw error;
 
-      setConfig(data);
+      setConfig(data as any as SiteConfig);
       // THE MAGIC: Parse the text description into real UI colors
-      setTheme(parseThemeFromManifest(data.design_manifest.theme));
+      setTheme(parseThemeFromManifest((data as any).design_manifest.theme));
     } catch (err) {
       console.error("Error fetching portfolio:", err);
       setError(true);
@@ -155,7 +155,7 @@ export default function GeneratedPortfolioScreen({ route, navigation }: any) {
         >
           <Pressable
             style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
-            onPress={() => {}}
+            onPress={() => { }}
           >
             <Mail
               size={20}
@@ -169,7 +169,7 @@ export default function GeneratedPortfolioScreen({ route, navigation }: any) {
 
           <Pressable
             style={[styles.secondaryBtn, { borderColor: theme.text }]}
-            onPress={() => {}}
+            onPress={() => { }}
           >
             <ThemedText
               style={[styles.secondaryBtnText, { color: theme.text }]}

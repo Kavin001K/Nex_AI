@@ -122,12 +122,12 @@ export default function EventScannerScreen({
   const fetchEventInfo = async () => {
     const { data } = await supabase
       .from("events")
-      .select("title, exit_pass_required")
+      .select("*")
       .eq("id", eventId)
       .single();
     if (data) {
       setEventTitle(data.title);
-      setExitPassRequired(data.exit_pass_required || false);
+      setExitPassRequired((data as any).exit_pass_required || false);
     }
   };
 
@@ -155,7 +155,7 @@ export default function EventScannerScreen({
       } else {
         await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       }
-    } catch {}
+    } catch { }
   };
 
   const pulseStyle = useAnimatedStyle(() => ({
@@ -550,15 +550,15 @@ export default function EventScannerScreen({
               colors={
                 scanResult?.success
                   ? [
-                      "rgba(34, 197, 94, 0.25)",
-                      "rgba(34, 197, 94, 0.05)",
-                      "#1A3358",
-                    ]
+                    "rgba(34, 197, 94, 0.25)",
+                    "rgba(34, 197, 94, 0.05)",
+                    "#1A3358",
+                  ]
                   : [
-                      "rgba(239, 68, 68, 0.25)",
-                      "rgba(239, 68, 68, 0.05)",
-                      "#1A3358",
-                    ]
+                    "rgba(239, 68, 68, 0.25)",
+                    "rgba(239, 68, 68, 0.05)",
+                    "#1A3358",
+                  ]
               }
               style={styles.resultGradient}
             >

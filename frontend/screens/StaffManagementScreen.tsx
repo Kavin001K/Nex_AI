@@ -145,7 +145,7 @@ export default function StaffManagementScreen({
       });
 
       if (!error && data?.success) {
-        setStaff(data.staff || []);
+        setStaff((data.staff as any) || []);
       }
     } catch (error) {
       console.error("Error loading staff:", error);
@@ -206,7 +206,7 @@ export default function StaffManagementScreen({
           allConnections.push({
             id: connId || profile.id,
             connected_user_id: profile.id,
-            profile: profile,
+            profile: profile as any,
           });
         }
       });
@@ -251,7 +251,7 @@ export default function StaffManagementScreen({
   const triggerHaptic = async () => {
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const handleInvite = async () => {
@@ -691,7 +691,7 @@ export default function StaffManagementScreen({
               style={[
                 styles.inviteButton,
                 (!selectedConnection || !selectedRole) &&
-                  styles.inviteButtonDisabled,
+                styles.inviteButtonDisabled,
               ]}
               onPress={handleInvite}
               disabled={!selectedConnection || !selectedRole || isSending}

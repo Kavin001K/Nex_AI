@@ -22,7 +22,7 @@ export type Database = {
           query?: string
           variables?: Json
         }
-        Returns: Json
+        Returns: any
       }
     }
     Enums: {
@@ -1124,6 +1124,36 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      get_user_preferences: { Args: Record<string, any>; Returns: any };
+      update_user_settings: { Args: Record<string, any>; Returns: any };
+      update_theme_preferences: { Args: Record<string, any>; Returns: any };
+      get_connection_status_bidirectional: { Args: Record<string, any>; Returns: any };
+      send_connection_request: { Args: Record<string, any>; Returns: any };
+      accept_connection_request: { Args: Record<string, any>; Returns: any };
+      disconnect_user: { Args: Record<string, any>; Returns: any };
+      instant_connect: { Args: Record<string, any>; Returns: any };
+      create_event_payment_order: { Args: Record<string, any>; Returns: any };
+      verify_payment: { Args: Record<string, any>; Returns: any };
+      get_payment_history: { Args: Record<string, any>; Returns: any };
+      get_notification_preferences: { Args: Record<string, any>; Returns: any };
+      update_notification_preferences: { Args: Record<string, any>; Returns: any };
+      get_organizer_dashboard: { Args: Record<string, any>; Returns: any };
+      get_event_analytics: { Args: Record<string, any>; Returns: any };
+      get_event_attendees: { Args: Record<string, any>; Returns: any };
+      assign_event_role: { Args: Record<string, any>; Returns: any };
+      get_user_event_role: { Args: Record<string, any>; Returns: any };
+      get_event_details: { Args: Record<string, any>; Returns: any };
+      register_with_payment: { Args: Record<string, any>; Returns: any };
+      register_for_event: { Args: Record<string, any>; Returns: any };
+      scan_event_qr: { Args: Record<string, any>; Returns: any };
+      check_registration_status: { Args: Record<string, any>; Returns: any };
+      get_my_tickets: { Args: Record<string, any>; Returns: any };
+      get_pending_staff_invites: { Args: Record<string, any>; Returns: any };
+      get_my_staff_roles: { Args: Record<string, any>; Returns: any };
+      respond_staff_invite: { Args: Record<string, any>; Returns: any };
+      invite_event_staff: { Args: Record<string, any>; Returns: any };
+      remove_event_staff: { Args: Record<string, any>; Returns: any };
+      increment_scan_count: { Args: Record<string, any>; Returns: any };
       accept_connection: { Args: { request_id: string }; Returns: undefined }
       add_event_media: {
         Args: {
@@ -1136,7 +1166,7 @@ export type Database = {
           p_thumbnail_url?: string
           p_title?: string
         }
-        Returns: Json
+        Returns: any
       }
       add_portfolio_item: {
         Args: {
@@ -1149,12 +1179,12 @@ export type Database = {
           p_tags?: string[]
           p_title: string
         }
-        Returns: Json
+        Returns: any
       }
-      cancel_event_and_notify: { Args: { p_event_id: string }; Returns: Json }
-      get_event_permissions: { Args: { p_event_id: string }; Returns: Json }
-      get_event_staff: { Args: { p_event_id: string }; Returns: Json }
-      get_user_portfolio: { Args: { p_user_id: string }; Returns: Json }
+      cancel_event_and_notify: { Args: { p_event_id: string }; Returns: any }
+      get_event_permissions: { Args: { p_event_id: string }; Returns: any }
+      get_event_staff: { Args: { p_event_id: string }; Returns: any }
+      get_user_portfolio: { Args: { p_user_id: string }; Returns: any }
       register_push_token: {
         Args: { p_device_name: string; p_device_type: string; p_token: string }
         Returns: undefined

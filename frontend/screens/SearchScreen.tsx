@@ -110,7 +110,7 @@ export default function SearchScreen({ navigation }: SearchScreenProps) {
       const { data, error } = await query.limit(30);
 
       if (error) throw error;
-      setResults(data || []);
+      setResults(data as any || []);
     } catch (e) {
       console.log("Search error:", e);
     } finally {
@@ -122,7 +122,7 @@ export default function SearchScreen({ navigation }: SearchScreenProps) {
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   };
 
   const renderResult = ({

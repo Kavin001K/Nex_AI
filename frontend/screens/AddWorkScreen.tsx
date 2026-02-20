@@ -81,7 +81,7 @@ export default function AddWorkScreen({ navigation }: AddWorkScreenProps) {
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {}
+    } catch { }
   }, []);
 
   const generateId = () =>
@@ -264,13 +264,13 @@ export default function AddWorkScreen({ navigation }: AddWorkScreenProps) {
       const { data, error } = await supabase.rpc("add_portfolio_item", {
         p_content_type: contentType,
         p_title: title.trim(),
-        p_description: description.trim() || null,
-        p_image_url: primaryImageUrl,
-        p_link_url: contentType === "link" ? linkUrl : null,
-        p_link_title: contentType === "link" ? linkTitle : null,
+        p_description: description.trim() || undefined,
+        p_image_url: primaryImageUrl || undefined,
+        p_link_url: contentType === "link" ? linkUrl : undefined,
+        p_link_title: contentType === "link" ? linkTitle : undefined,
         p_tags: tags,
         p_additional_images:
-          additionalImages.length > 0 ? additionalImages : null,
+          additionalImages.length > 0 ? additionalImages : undefined,
       });
 
       if (error) throw error;

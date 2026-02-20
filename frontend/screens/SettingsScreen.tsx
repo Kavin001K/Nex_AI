@@ -100,7 +100,7 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       .eq("id", user.id)
       .single();
     if (data) {
-      setProfile(data);
+      setProfile(data as any);
     }
   };
 
@@ -134,16 +134,15 @@ export default function SettingsScreen({ navigation }: SettingsScreenProps) {
       // Get cancelled events where user was organizer
       const { data: hostedCancelled } = await supabase
         .from("events")
-        .select("id, title, start_date, cover_image_url, cancelled_at")
+        .select("*")
         .eq("organizer_id", user.id)
-        .eq("status", "cancelled")
-        .order("cancelled_at", { ascending: false });
+        .eq("status", "cancelled");
 
       // Get cancelled events where user had a chairman/coordinator role
       const { data: roleCancelled } = await supabase
         .from("event_roles")
         .select(
-          "event:events(id, title, start_date, cover_image_url, cancelled_at, status)",
+          "event:events(*)",
         )
         .eq("user_id", user.id)
         .in("role", ["chairman", "coordinator"]);

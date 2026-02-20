@@ -118,7 +118,7 @@ export async function searchUsers(query: string): Promise<SearchResult[]> {
 
       if (exactMatch && exactMatch.length > 0) {
         return exactMatch.map((p) => ({
-          ...p,
+          ...(p as any),
           match_type: "exact_id",
         }));
       }
@@ -135,7 +135,7 @@ export async function searchUsers(query: string): Promise<SearchResult[]> {
       .limit(20);
 
     return (fuzzyMatches || []).map((p) => ({
-      ...p,
+      ...(p as any),
       match_type: "fuzzy",
     })) as SearchResult[];
   } catch (e) {
@@ -307,7 +307,7 @@ export async function getUserProfile(userId: string): Promise<Profile | null> {
     .select("*") // Select all to get nex_id
     .eq("id", userId)
     .single();
-  return data;
+  return data as any as Profile;
 }
 
 // ============================================
