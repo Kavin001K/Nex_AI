@@ -175,7 +175,7 @@ export const TicketRevealModal = ({
           >
             <View style={styles.celebrationRow}>
               <Sparkles size={20} color="#f59e0b" />
-              <ThemedText style={styles.revealTitle}>You're In!</ThemedText>
+              <ThemedText style={styles.revealTitle}>You&apos;re In!</ThemedText>
               <Sparkles size={20} color="#f59e0b" />
             </View>
           </Animated.View>

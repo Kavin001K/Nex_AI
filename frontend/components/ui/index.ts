@@ -29,3 +29,8 @@ export { OfflineBanner, useNetworkStatus } from "../OfflineBanner";
 
 // Existing Components
 export { ThemedText } from "../ThemedText";
+
+// Fresh UI primitives
+export { SectionHeader } from "./SectionHeader";
+export { ActionChip } from "./ActionChip";
+export { MetricTile } from "./MetricTile";

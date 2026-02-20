@@ -21,7 +21,6 @@ import {
   Network,
   Users,
   Scan,
-  MessageSquare,
   LucideIcon,
 } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -31,9 +30,7 @@ import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
 const TABS_CONFIG: Record<string, { label: string; icon: LucideIcon }> = {
   Dashboard: { label: "Home", icon: Network },
-  Connections: { label: "Network", icon: Users },
   Scanner: { label: "Scan", icon: Scan },
-  Chat: { label: "Chat", icon: MessageSquare },
   MyProfile: { label: "Profile", icon: Users }, // Profile uses avatar usually
 };
 
@@ -74,8 +71,8 @@ function TabButton({
   }));
 
   const Icon = config.icon;
-  const isCenterTab = index === Math.floor(totalTabs / 2);
-  const isProfileTab = route.name === "profile";
+  const isCenterTab = route.name === "Scanner";
+  const isProfileTab = route.name === "MyProfile";
   const iconColor = isActive ? Colors.dark.accent : Colors.neutral[500];
   const labelColor = isActive ? Colors.dark.accent : Colors.neutral[500];
 
@@ -144,7 +141,6 @@ export function AnimatedBottomNav({ state, descriptors, navigation }: BottomTabB
 
       <View style={styles.content}>
         {state.routes.map((route, index) => {
-          const { options } = descriptors[route.key];
           const isFocused = state.index === index;
 
           const onPress = () => {
@@ -205,10 +201,10 @@ const styles = StyleSheet.create({
   tabPressable: {
     alignItems: "center",
     justifyContent: "center",
-    minWidth: 60,
+    minWidth: 70,
   },
   label: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: "600",
     marginTop: 4,
   },

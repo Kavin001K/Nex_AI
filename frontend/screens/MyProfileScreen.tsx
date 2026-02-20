@@ -18,18 +18,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   Menu,
-  PlusSquare,
   Grid,
-  MapPin,
   Link as LinkIcon,
   Briefcase,
-  Users,
-  Eye,
-  Edit3,
-  Share2,
-  Settings,
-  MoreHorizontal,
-  Plus,
 } from "lucide-react-native";
 import * as Clipboard from 'expo-clipboard';
 import { Alert } from "react-native";
@@ -130,9 +121,6 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
           <ThemedText style={styles.username}>{profile?.username || user?.email?.split('@')[0]}</ThemedText>
         </View>
         <View style={styles.topIcons}>
-          <Pressable onPress={() => navigation.navigate("AddWork")} style={styles.iconButton}>
-            <PlusSquare size={26} color="#FFF" />
-          </Pressable>
           <Pressable onPress={() => setIsMenuVisible(true)} style={styles.iconButton}>
             <Menu size={26} color="#FFF" />
           </Pressable>
@@ -147,9 +135,6 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
             source={{ uri: profile?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile?.full_name || 'User')}&background=random` }}
             style={styles.avatar}
           />
-          <Pressable style={styles.addStoryBtn}>
-            <Plus size={14} color="#FFF" />
-          </Pressable>
         </View>
 
         {/* Stats */}
@@ -195,19 +180,6 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
           <Grid size={20} color="#FFF" />
           {/* Using Grid icon as placeholder for suggestion/mycard */}
         </Pressable>
-      </View>
-
-      {/* Highlights / Stories Placeholders (Optional aesthetic touch) */}
-      <View style={styles.highlightsContainer}>
-        <View style={styles.highlightItem}>
-          <View style={styles.highlightBubble}>
-            <Pressable onPress={() => navigation.navigate("AddWork")}>
-              <Plus size={24} color="#FFF" />
-            </Pressable>
-          </View>
-          <ThemedText style={styles.highlightText}>New</ThemedText>
-        </View>
-        {/* Add more highlights dynamically later */}
       </View>
 
       {/* Tab Bar */}
@@ -323,7 +295,7 @@ const styles = StyleSheet.create({
   },
   avatarContainer: {
     position: 'relative',
-    marginRight: 40, // Space between avatar and stats
+    marginRight: 24,
   },
   avatar: {
     width: 86,
@@ -331,19 +303,6 @@ const styles = StyleSheet.create({
     borderRadius: 43,
     borderWidth: 1.5,
     borderColor: '#333', // Subtle border
-  },
-  addStoryBtn: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    backgroundColor: '#0095F6',
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#000',
   },
   statsContainer: {
     flex: 1,
@@ -355,14 +314,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   statNumber: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     color: '#FFF',
   },
   statLabel: {
-    fontSize: 13,
-    color: '#FFF',
-    marginTop: 2,
+    fontSize: 12,
+    color: '#CFCFCF',
+    marginTop: 1,
   },
 
   // Bio
@@ -423,31 +382,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-
-  // Highlights
-  highlightsContainer: {
-    marginTop: 16,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-  },
-  highlightItem: {
-    alignItems: 'center',
-    marginRight: 16,
-  },
-  highlightBubble: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 1,
-    borderColor: '#333',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  highlightText: {
-    color: '#FFF',
-    fontSize: 12,
   },
 
   // Tab Bar (Icon Grid)

@@ -11,6 +11,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 import { StatusBar } from "expo-status-bar";
+import { enableScreens } from "react-native-screens";
 
 import { QueryClientProvider } from "@tanstack/react-query";
 import { queryClient } from "@/lib/query-client";
@@ -22,6 +23,9 @@ import { AuthProvider } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { RealtimeManager } from "@/components/RealtimeManager";
+
+// Enable native screens for navigation performance
+enableScreens(true);
 
 function AppContent() {
   const navigationRef = useNavigationContainerRef();
