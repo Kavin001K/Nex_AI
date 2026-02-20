@@ -1,0 +1,112 @@
+{
+  "name": "AI Portfolio Generator (Creative)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-portfolio",
+        "options": {}
+      },
+      "name": "Supabase Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [
+        250,
+        300
+      ],
+      "id": "webhook-trigger"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.body.record.portfolio_status }}",
+              "value2": "pending"
+            }
+          ]
+        }
+      },
+      "name": "Filter Pending",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        450,
+        300
+      ],
+      "id": "filter-pending"
+    },
+    {
+      "parameters": {
+        "modelName": "models/gemini-1.5-pro-latest",
+        "prompt": "=You are an award-winning Creative Director. Your goal is to design a unique, high-end personal portfolio website configuration based on the user's profile.\n\n**User Profile:**\n- **Name:** {{ $json.body.record.full_name }}\n- **Role:** {{ $json.body.record.job_title }}\n- **Bio:** {{ $json.body.record.bio }}\n- **Skills:** {{ $json.body.record.skills.join(', ') }}\n- **Industry:** {{ $json.body.record.industry }}\n- **Vibe:** {{ $json.body.record.onboarding_data.style.vibe }}\n\n**Task:**\nGenerate a JSON configuration that defines a distinct visual identity (Theme) and engaging content strategy.\n\n**Creative Logic Guidelines:**\n1.  **Typography**: Select a Google Font that matches their vibe. \n    -   *Tech/Data*: 'Space Grotesk', 'Inter', 'JetBrains Mono'\n    -   *Creative/Art*: 'Playfair Display', 'Syne', 'Abril Fatface'\n    -   *Corporate/Pro*: 'Plus Jakarta Sans', 'Lato'\n2.  **Color Palette**: Define a cohesive 5-color palette (Hex codes).\n    -   *Background*: Main page background (can be off-white, dark gray, or pure black/white)\n    -   *Surface*: Card/Section backgrounds\n    -   *Primary*: Main brand color\n    -   *Secondary*: Accent color for gradients/highlights\n    -   *Text*: Ensure high contrast with Background\n\n**JSON Schema (Strict):**\n```json\n{\n  \"theme\": {\n    \"font\": \"Font Name\",\n    \"palette\": {\n      \"primary\": \"#hex\",\n      \"secondary\": \"#hex\",\n      \"background\": \"#hex\",\n      \"surface\": \"#hex\",\n      \"text\": \"#hex\"\n    },\n    \"style\": \"modern | minimal | bold | creative\"\n  },\n  \"sections\": [\n    {\n      \"type\": \"hero\",\n      \"headline\": \"Punchy, benefit-driven headline\",\n      \"subheadline\": \"Intriguing subhead that makes people want to scroll\"\n    },\n    {\n      \"type\": \"about\",\n      \"content\": \"Engaging narrative bio (max 400 chars)\",\n      \"keyPoints\": [\"Unique Selling Point 1\", \"USP 2\", \"USP 3\"]\n    },\n    {\n      \"type\": \"contact\",\n      \"email\": \"{{ $json.body.record.email }}\"\n    }\n  ]\n}\n```\n\nReturn ONLY raw JSON.",
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "name": "Gemini Creative Director",
+      "type": "n8n-nodes-base.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        650,
+        300
+      ],
+      "credId": "googleGeminiApi",
+      "id": "gemini-agent"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "tableId": "profiles",
+        "updateKey": "id",
+        "columns": "portfolio_config, portfolio_status, portfolio_url",
+        "value": "={{ $json.id }}",
+        "fields": "={{ {\n  \"portfolio_config\": $json[\"text\"].replace(/```json/g, \"\").replace(/```/g, \"\").trim(), \n  \"portfolio_status\": \"ready\",\n  \"portfolio_url\": \"https://nex.ai/\" + $json[\"record\"][\"username\"]\n} }}"
+      },
+      "name": "Update Supabase",
+      "type": "n8n-nodes-base.supabase",
+      "typeVersion": 1,
+      "position": [
+        850,
+        300
+      ],
+      "credId": "supabaseApi",
+      "id": "update-supabase"
+    }
+  ],
+  "connections": {
+    "Supabase Webhook": {
+      "main": [
+        [
+          {
+            "node": "Filter Pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Pending": {
+      "main": [
+        [
+          {
+            "node": "Gemini Creative Director",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Creative Director": {
+      "main": [
+        [
+          {
+            "node": "Update Supabase",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}

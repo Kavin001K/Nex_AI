@@ -1,0 +1,37 @@
+{
+    "name": "nex-ai-server",
+    "version": "1.0.1",
+    "main": "index.ts",
+    "scripts": {
+        "dev": "tsx index.ts",
+        "build": "esbuild index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
+        "start": "NODE_ENV=production node dist/index.js",
+        "db:push": "drizzle-kit push",
+        "lint": "eslint .",
+        "format": "prettier --write \"**/*.{ts,js,json}\""
+    },
+    "dependencies": {
+        "@supabase/supabase-js": "^2.87.1",
+        "dotenv": "^17.2.3",
+        "drizzle-orm": "^0.39.3",
+        "drizzle-zod": "^0.7.0",
+        "express": "^4.21.2",
+        "pg": "^8.16.3",
+        "tsx": "^4.20.6",
+        "ws": "^8.18.0",
+        "zod": "^3.24.2",
+        "zod-validation-error": "^3.4.0",
+        "xlsx": "^0.18.5"
+    },
+    "devDependencies": {
+        "@types/express": "^4.17.21",
+        "@types/node": "24.10.0",
+        "drizzle-kit": "^0.31.8",
+        "eslint": "^9.25.0",
+        "eslint-config-prettier": "^10.1.8",
+        "eslint-plugin-prettier": "^5.5.4",
+        "prettier": "3.6.2",
+        "typescript": "~5.9.2"
+    },
+    "private": true
+}
