@@ -8,6 +8,7 @@ import {
   RefreshControl,
   Image,
   useWindowDimensions,
+  Linking,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -26,6 +27,7 @@ import {
   Calendar,
   ChevronRight,
   Compass,
+  Link2,
   MapPin,
   QrCode,
   Share2,
@@ -43,7 +45,7 @@ import { CARD_THEMES } from "@/constants/CardThemes";
 import { Colors, BorderRadius, Spacing } from "@/constants/theme";
 import { Skeleton } from "@/components/AnimatedLoading";
 import ConnectionStack, { type ConnectionItem } from "@/components/ConnectionStack";
-import { getOptimizedImageUrl } from "@/lib/utils";
+import { getOptimizedImageUrl, normalizeHttpUrl } from "@/lib/utils";
 
 interface DashboardScreenProps {
   navigation: NativeStackNavigationProp<any>;
@@ -62,6 +64,8 @@ interface Profile {
   professional_category?: string | null;
   email?: string | null;
   card_theme?: string | null;
+  username?: string | null;
+  website_url?: string | null;
 }
 
 interface UpcomingEvent {
@@ -82,14 +86,6 @@ type QuickAction = {
   onPress: () => void;
 };
 
-type Metric = {
-  label: string;
-  value: number;
-  subtitle: string;
-  icon: LucideIcon;
-  accent: [string, string];
-};
-
 function BrandMark() {
   return (
     <LinearGradient
@@ -105,40 +101,6 @@ function BrandMark() {
         <View style={styles.brandCoreDot} />
       </View>
     </LinearGradient>
-  );
-}
-
-function MetricCard({
-  label,
-  value,
-  subtitle,
-  icon: Icon,
-  accent,
-  compact = false,
-}: Metric & { compact?: boolean }) {
-  return (
-    <View style={[styles.metricCard, compact && styles.metricCardCompact]}>
-      <LinearGradient
-        colors={[`${accent[0]}2E`, `${accent[1]}14`]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={styles.metricTopRow}>
-        <View style={styles.metricIconWrap}>
-          <Icon size={14} color="#d7e7ff" />
-        </View>
-        <ThemedText style={[styles.metricLabel, compact && styles.metricLabelCompact]}>
-          {label}
-        </ThemedText>
-      </View>
-      <ThemedText style={[styles.metricValue, compact && styles.metricValueCompact]}>
-        {value}
-      </ThemedText>
-      <ThemedText style={[styles.metricSubtitle, compact && styles.metricSubtitleCompact]}>
-        {subtitle}
-      </ThemedText>
-    </View>
   );
 }
 
@@ -218,6 +180,26 @@ export default function NetworkingDashboard({
     return "there";
   }, [profile?.full_name, user?.email]);
 
+  const normalizedWebsiteUrl = useMemo(
+    () => normalizeHttpUrl(profile?.website_url),
+    [profile?.website_url],
+  );
+
+  const aiWebsiteUrl = useMemo(
+    () => (profile?.username ? `https://${profile.username}.acedigital.space` : null),
+    [profile?.username],
+  );
+
+  const siteUrl = useMemo(() => {
+    if (normalizedWebsiteUrl?.includes("acedigital.space")) return normalizedWebsiteUrl;
+    return aiWebsiteUrl || normalizedWebsiteUrl;
+  }, [aiWebsiteUrl, normalizedWebsiteUrl]);
+
+  const siteHost = useMemo(
+    () => siteUrl?.replace(/^https?:\/\//, "").replace(/\/$/, "") || null,
+    [siteUrl],
+  );
+
   const qrValue = useMemo(() => {
     const id = profile?.id || user?.id;
     if (!id) return "https://nex.ai/profile";
@@ -256,36 +238,6 @@ export default function NetworkingDashboard({
       },
     ],
     [navigation, rootNavigation],
-  );
-
-  const metrics = useMemo<Metric[]>(
-    () => [
-      {
-        label: "Conex",
-        value: profile?.connection_count ?? recentConnections.length,
-        subtitle:
-          recentConnections.length > 0
-            ? `+${recentConnections.length} recently`
-            : "Start connecting",
-        icon: Building2,
-        accent: ["#65b1ff", "#35e0bf"],
-      },
-      {
-        label: "Upcoming",
-        value: upcomingEvents.length,
-        subtitle: upcomingEvents.length ? "Events scheduled" : "No events yet",
-        icon: Calendar,
-        accent: ["#ff8a5b", "#65b1ff"],
-      },
-      {
-        label: "Alerts",
-        value: unreadNotifications,
-        subtitle: unreadNotifications ? "Needs your review" : "All clear",
-        icon: Bell,
-        accent: ["#35e0bf", "#65b1ff"],
-      },
-    ],
-    [profile?.connection_count, recentConnections.length, upcomingEvents.length, unreadNotifications],
   );
 
   const fetchUpcomingEvents = useCallback(async () => {
@@ -425,6 +377,18 @@ export default function NetworkingDashboard({
     }
   }, []);
 
+  const openWebsite = useCallback(async () => {
+    if (!siteUrl) return;
+
+    try {
+      const canOpen = await Linking.canOpenURL(siteUrl);
+      if (!canOpen) return;
+      await Linking.openURL(siteUrl);
+    } catch {
+      // no-op
+    }
+  }, [siteUrl]);
+
   const flipCard = useCallback(async () => {
     await triggerHaptic();
 
@@ -479,7 +443,7 @@ export default function NetworkingDashboard({
     return (
       <Animated.View
         entering={FadeIn.duration(620).springify()}
-        style={styles.profileCardShell}
+        style={[styles.profileCardShell, isCompact && styles.profileCardShellCompact]}
       >
         <Pressable onPress={flipCard} style={styles.profileCardContainer}>
           <Animated.View
@@ -533,38 +497,60 @@ export default function NetworkingDashboard({
                   <BrandMark />
                   <View>
                     <ThemedText style={styles.cardBrandTitle}>NEX AI</ThemedText>
-                    <ThemedText style={styles.cardBrandSubtitle}>Identity Card</ThemedText>
+                    <ThemedText style={styles.cardBrandSubtitle}>Contact Card</ThemedText>
                   </View>
                 </View>
               </View>
 
               <View style={styles.profileTextBlock}>
-                <ThemedText numberOfLines={1} style={styles.profileName}>
+                <ThemedText numberOfLines={1} style={[styles.profileName, isCompact && styles.profileNameCompact]}>
                   {profile?.full_name || "Your Name"}
                 </ThemedText>
-                <ThemedText style={styles.profileRole} numberOfLines={2}>
+                <ThemedText style={[styles.profileRole, isCompact && styles.profileRoleCompact]} numberOfLines={1}>
                   {profile?.job_title || profile?.headline || "Role not set"}
                 </ThemedText>
-                <View style={styles.profileTagsRow}>
-                  {profile?.company_name ? (
-                    <View style={styles.profileTag}>
-                      <ThemedText numberOfLines={1} style={styles.profileTagText}>
-                        {profile.company_name}
-                      </ThemedText>
-                    </View>
-                  ) : null}
-                  <View style={[styles.profileTag, styles.profileTagSubtle]}>
-                    <ThemedText style={styles.profileTagText}>Tap to flip</ThemedText>
-                  </View>
+                {profile?.company_name ? (
+                  <ThemedText style={styles.profileCompanyText} numberOfLines={1}>
+                    {profile.company_name}
+                  </ThemedText>
+                ) : null}
+              </View>
+
+              <View style={styles.contactStatsRow}>
+                <View style={styles.contactStat}>
+                  <ThemedText style={styles.contactStatLabel}>Connections</ThemedText>
+                  <ThemedText style={styles.contactStatValue}>
+                    {profile?.connection_count ?? recentConnections.length}
+                  </ThemedText>
+                </View>
+                <View style={styles.contactStat}>
+                  <ThemedText style={styles.contactStatLabel}>Upcoming</ThemedText>
+                  <ThemedText style={styles.contactStatValue}>{upcomingEvents.length}</ThemedText>
                 </View>
               </View>
 
               <View style={styles.profileBottomRow}>
-                <View style={styles.locationRow}>
-                  <MapPin size={14} color="rgba(235,245,255,0.85)" />
-                  <ThemedText style={styles.locationText} numberOfLines={1}>
-                    {profile?.city || profile?.country || "Set your location"}
-                  </ThemedText>
+                <View style={styles.profileMetaColumn}>
+                  <View style={styles.locationRow}>
+                    <MapPin size={14} color="rgba(235,245,255,0.85)" />
+                    <ThemedText style={styles.locationText} numberOfLines={1}>
+                      {profile?.city || profile?.country || "Set your location"}
+                    </ThemedText>
+                  </View>
+                  {siteHost ? (
+                    <Pressable
+                      style={styles.profileSiteChip}
+                      onPress={(event) => {
+                        event.stopPropagation();
+                        openWebsite();
+                      }}
+                    >
+                      <Link2 size={12} color="#A8D8FF" />
+                      <ThemedText style={styles.profileSiteText} numberOfLines={1}>
+                        {siteHost}
+                      </ThemedText>
+                    </Pressable>
+                  ) : null}
                 </View>
 
                 <Pressable
@@ -693,53 +679,15 @@ export default function NetworkingDashboard({
           </View>
 
           <ThemedText style={styles.heroGreeting}>{greeting}, {firstName}</ThemedText>
-          <ThemedText style={[styles.heroTitle, isCompact && styles.heroTitleCompact]}>
-            Your intelligent networking home.
+          <ThemedText style={styles.heroCompactTitle} numberOfLines={1}>
+            Command Center Ready
           </ThemedText>
-          <ThemedText style={[styles.heroDescription, isCompact && styles.heroDescriptionCompact]}>
-            Launch connections, events, and profile sharing from one calm dashboard built for high-output days.
+          <ThemedText style={styles.heroCompactDescription} numberOfLines={2}>
+            All networking tools are available below in your contact card and quick launch.
           </ThemedText>
-
-          <View style={[styles.heroButtonRow, isCompact && styles.heroButtonRowCompact]}>
-            <Pressable
-              style={styles.heroPrimaryButton}
-              onPress={() => {
-                triggerHaptic();
-                navigation.navigate("Scanner");
-              }}
-            >
-              <QrCode size={16} color="#042021" />
-              <ThemedText style={styles.heroPrimaryText}>Scan Now</ThemedText>
-            </Pressable>
-
-            <Pressable
-              style={styles.heroSecondaryButton}
-              onPress={() => {
-                triggerHaptic();
-                rootNavigation?.navigate("MyCard");
-              }}
-            >
-              <Share2 size={16} color="#eaf4ff" />
-              <ThemedText style={styles.heroSecondaryText}>My Card</ThemedText>
-            </Pressable>
-          </View>
         </Animated.View>
 
         {renderProfileCard()}
-
-        <View style={[styles.metricsRow, isCompact && styles.metricsRowCompact]}>
-          {metrics.map((metric) => (
-            <MetricCard
-              key={metric.label}
-              label={metric.label}
-              value={metric.value}
-              subtitle={metric.subtitle}
-              icon={metric.icon}
-              accent={metric.accent}
-              compact={isCompact}
-            />
-          ))}
-        </View>
 
         <View style={styles.sectionHeaderRow}>
           <View>
@@ -1061,12 +1009,12 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.18)",
     backgroundColor: "rgba(9,24,44,0.78)",
     overflow: "hidden",
-    padding: 18,
-    gap: 8,
+    padding: 14,
+    gap: 6,
   },
   heroCardCompact: {
-    borderRadius: 22,
-    padding: 16,
+    borderRadius: 20,
+    padding: 12,
   },
   heroBadge: {
     alignSelf: "flex-start",
@@ -1088,75 +1036,22 @@ const styles = StyleSheet.create({
   },
   heroGreeting: {
     color: "#dbe9f8",
-    fontSize: 14,
-    fontWeight: "600",
-    marginTop: 4,
-  },
-  heroTitle: {
-    color: "#f4f9ff",
-    fontSize: 30,
-    fontWeight: "800",
-    letterSpacing: -0.6,
-    lineHeight: 34,
-  },
-  heroTitleCompact: {
-    fontSize: 26,
-    lineHeight: 30,
-  },
-  heroDescription: {
-    color: "#b7cae0",
-    fontSize: 14,
-    lineHeight: 21,
-    marginTop: 2,
-    marginRight: 8,
-  },
-  heroDescriptionCompact: {
     fontSize: 13,
-    lineHeight: 19,
-    marginRight: 2,
+    fontWeight: "600",
+    marginTop: 2,
   },
-  heroButtonRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginTop: 8,
-  },
-  heroButtonRowCompact: {
-    gap: 8,
-  },
-  heroPrimaryButton: {
-    flex: 1,
-    minWidth: 130,
-    minHeight: 46,
-    borderRadius: BorderRadius.full,
-    backgroundColor: "#35e0bf",
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 7,
-  },
-  heroPrimaryText: {
-    color: "#042021",
-    fontSize: 14,
+  heroCompactTitle: {
+    color: "#f4f9ff",
+    fontSize: 18,
     fontWeight: "800",
+    letterSpacing: -0.2,
   },
-  heroSecondaryButton: {
-    flex: 1,
-    minWidth: 130,
-    minHeight: 46,
-    borderRadius: BorderRadius.full,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.24)",
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 7,
-    backgroundColor: "rgba(255,255,255,0.08)",
-  },
-  heroSecondaryText: {
-    color: "#eaf4ff",
-    fontSize: 14,
-    fontWeight: "700",
+  heroCompactDescription: {
+    color: "#b7cae0",
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 1,
+    marginRight: 2,
   },
 
   profileCardShell: {
@@ -1167,6 +1062,9 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.35,
     shadowRadius: 14,
     elevation: 12,
+  },
+  profileCardShellCompact: {
+    aspectRatio: 1.08,
   },
   profileCardContainer: {
     width: "100%",
@@ -1196,9 +1094,9 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
   },
   profileAvatar: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 84,
+    height: 84,
+    borderRadius: 42,
     borderWidth: 2,
     borderColor: "rgba(255,255,255,0.9)",
   },
@@ -1209,7 +1107,7 @@ const styles = StyleSheet.create({
   },
   profileAvatarText: {
     color: "#fff",
-    fontSize: 20,
+    fontSize: 26,
     fontWeight: "700",
   },
   liveChip: {
@@ -1250,7 +1148,7 @@ const styles = StyleSheet.create({
   },
 
   profileTextBlock: {
-    gap: 5,
+    gap: 3,
   },
   profileName: {
     color: "#fff",
@@ -1258,38 +1156,59 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: -0.5,
   },
+  profileNameCompact: {
+    fontSize: 24,
+  },
   profileRole: {
     color: "rgba(255,255,255,0.88)",
     fontSize: 14,
     lineHeight: 19,
   },
-  profileTagsRow: {
+  profileRoleCompact: {
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  profileCompanyText: {
+    color: "rgba(231,242,255,0.8)",
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  contactStatsRow: {
     flexDirection: "row",
-    alignItems: "center",
     gap: 8,
-    marginTop: 6,
   },
-  profileTag: {
-    borderRadius: 999,
-    backgroundColor: "rgba(255,255,255,0.14)",
+  contactStat: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.18)",
+    backgroundColor: "rgba(255,255,255,0.07)",
     paddingHorizontal: 10,
-    paddingVertical: 6,
-    maxWidth: "70%",
+    paddingVertical: 8,
   },
-  profileTagSubtle: {
-    backgroundColor: "rgba(53,224,191,0.2)",
-  },
-  profileTagText: {
-    color: "#edf6ff",
-    fontSize: 11,
+  contactStatLabel: {
+    color: "#9eb9d7",
+    fontSize: 10,
+    textTransform: "uppercase",
+    letterSpacing: 0.7,
     fontWeight: "700",
   },
-
+  contactStatValue: {
+    color: "#ffffff",
+    fontSize: 20,
+    fontWeight: "800",
+    marginTop: 2,
+  },
   profileBottomRow: {
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
+  },
+  profileMetaColumn: {
+    flex: 1,
+    minWidth: 0,
+    gap: 7,
   },
   locationRow: {
     flexDirection: "row",
@@ -1300,6 +1219,25 @@ const styles = StyleSheet.create({
   locationText: {
     color: "rgba(235,245,255,0.82)",
     fontSize: 12,
+    flexShrink: 1,
+  },
+  profileSiteChip: {
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: "rgba(139, 206, 255, 0.32)",
+    backgroundColor: "rgba(80, 157, 220, 0.14)",
+  },
+  profileSiteText: {
+    color: "#d8ecff",
+    fontSize: 11,
+    fontWeight: "700",
     flexShrink: 1,
   },
   viewCardButton: {
@@ -1351,70 +1289,6 @@ const styles = StyleSheet.create({
   qrFooterText: {
     color: "rgba(236,244,255,0.84)",
     fontSize: 11,
-  },
-
-  metricsRow: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  metricsRowCompact: {
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  metricCard: {
-    flex: 1,
-    overflow: "hidden",
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
-    backgroundColor: "rgba(10,24,45,0.66)",
-    padding: 12,
-    minHeight: 106,
-  },
-  metricCardCompact: {
-    flexBasis: "48%",
-    minWidth: "48%",
-    minHeight: 98,
-  },
-  metricTopRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  metricIconWrap: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(255,255,255,0.1)",
-  },
-  metricLabel: {
-    color: "#adc1d9",
-    fontSize: 10,
-    textTransform: "uppercase",
-    letterSpacing: 0.7,
-    fontWeight: "700",
-  },
-  metricLabelCompact: {
-    fontSize: 9,
-  },
-  metricValue: {
-    marginTop: 6,
-    color: "#ffffff",
-    fontSize: 22,
-    fontWeight: "800",
-  },
-  metricValueCompact: {
-    fontSize: 20,
-  },
-  metricSubtitle: {
-    color: "#9db3cb",
-    fontSize: 11,
-    marginTop: 2,
-  },
-  metricSubtitleCompact: {
-    fontSize: 10,
   },
 
   sectionHeaderRow: {

@@ -3,13 +3,13 @@ import {
   StyleSheet,
   View,
   Pressable,
-  Dimensions,
   Image,
   RefreshControl,
   Share,
   Linking,
   FlatList,
   Alert,
+  useWindowDimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -37,10 +37,8 @@ import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { getOptimizedImageUrl, normalizeHttpUrl } from "@/lib/utils";
 
-const { width } = Dimensions.get("window");
 const COLUMN_COUNT = 3;
 const GRID_GAP = 2;
-const IMAGE_SIZE = (width - GRID_GAP * (COLUMN_COUNT - 1)) / COLUMN_COUNT;
 
 type Project = {
   id: string;
@@ -53,6 +51,7 @@ type ProfileData = {
   full_name?: string | null;
   email?: string | null;
   avatar_url?: string | null;
+  headline?: string | null;
   job_title?: string | null;
   bio?: string | null;
   website_url?: string | null;
@@ -69,8 +68,14 @@ interface MyProfileScreenProps {
 
 export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const { user, signOut } = useAuth();
   const [isMenuVisible, setIsMenuVisible] = useState(false);
+  const compact = width < 390;
+  const imageSize = useMemo(
+    () => (width - GRID_GAP * (COLUMN_COUNT - 1)) / COLUMN_COUNT,
+    [width],
+  );
 
   const { data: profile, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["my-profile", user?.id],
@@ -139,6 +144,26 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
     [profile?.website_url],
   );
 
+  const aiWebsiteUrl = useMemo(
+    () => (profile?.username ? `https://${profile.username}.acedigital.space` : null),
+    [profile?.username],
+  );
+
+  const customWebsiteUrl = useMemo(() => {
+    if (!websiteUrl) return null;
+
+    if (!aiWebsiteUrl) return websiteUrl;
+
+    const normalizeComparable = (value: string) =>
+      value.replace(/^https?:\/\//, "").replace(/\/$/, "").toLowerCase();
+
+    if (normalizeComparable(websiteUrl) === normalizeComparable(aiWebsiteUrl)) {
+      return null;
+    }
+
+    return websiteUrl;
+  }, [websiteUrl, aiWebsiteUrl]);
+
   const profileLink = useMemo(() => {
     if (profile?.username) return `https://nex.ai/${profile.username}`;
     return `https://nex.ai/profile/${user?.id || "me"}`;
@@ -164,19 +189,19 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
     }
   };
 
-  const handleWebsitePress = async () => {
-    if (!websiteUrl) {
+  const handleOpenLink = async (url: string | null | undefined) => {
+    if (!url) {
       Alert.alert("Invalid link", "Please update your website URL in profile settings.");
       return;
     }
 
-    const canOpen = await Linking.canOpenURL(websiteUrl);
+    const canOpen = await Linking.canOpenURL(url);
     if (!canOpen) {
       Alert.alert("Invalid link", "This link cannot be opened on this device.");
       return;
     }
 
-    await Linking.openURL(websiteUrl);
+    await Linking.openURL(url);
   };
 
   const handleMenuOption = async (optionId: string) => {
@@ -225,9 +250,14 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
         <View style={styles.topBar}>
           <View>
             <ThemedText style={styles.eyebrow}>Profile</ThemedText>
-            <ThemedText style={styles.username} numberOfLines={1}>
-              {profile?.username || user?.email?.split("@")[0] || "@you"}
+            <ThemedText style={[styles.username, compact && styles.usernameCompact]} numberOfLines={1}>
+              @{profile?.username || user?.email?.split("@")[0] || "you"}
             </ThemedText>
+            {profile?.username ? (
+              <ThemedText style={styles.domainHint} numberOfLines={1}>
+                {profile.username}.acedigital.space
+              </ThemedText>
+            ) : null}
           </View>
 
           <Pressable onPress={() => setIsMenuVisible(true)} style={styles.menuButton}>
@@ -248,11 +278,11 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
           />
 
           <View style={styles.identityTextWrap}>
-            <ThemedText style={styles.fullName} numberOfLines={1}>
+            <ThemedText style={[styles.fullName, compact && styles.fullNameCompact]} numberOfLines={2}>
               {profile?.full_name || firstName}
             </ThemedText>
             <ThemedText style={styles.roleText} numberOfLines={2}>
-              {profile?.job_title || "Professional"}
+              {profile?.job_title || profile?.headline || "Professional"}
             </ThemedText>
             {(profile?.city || profile?.country) && (
               <ThemedText style={styles.locationText} numberOfLines={1}>
@@ -310,13 +340,35 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
           </Pressable>
         </View>
 
-        {websiteUrl ? (
-          <Pressable style={styles.websiteChip} onPress={handleWebsitePress}>
-            <LinkIcon size={14} color="#8FC4FF" />
-            <ThemedText style={styles.websiteText} numberOfLines={1}>
-              {websiteUrl.replace(/^https?:\/\//, "")}
-            </ThemedText>
-          </Pressable>
+        {aiWebsiteUrl || customWebsiteUrl ? (
+          <View style={styles.linksColumn}>
+            {aiWebsiteUrl ? (
+              <Pressable
+                style={[styles.websiteChip, styles.websiteChipPrimary]}
+                onPress={() => handleOpenLink(aiWebsiteUrl)}
+              >
+                <LinkIcon size={14} color="#9FE0FF" />
+                <View style={styles.websiteTextWrap}>
+                  <ThemedText style={styles.websiteLabel}>AI Website</ThemedText>
+                  <ThemedText style={styles.websiteText} numberOfLines={1}>
+                    {aiWebsiteUrl.replace(/^https?:\/\//, "")}
+                  </ThemedText>
+                </View>
+              </Pressable>
+            ) : null}
+
+            {customWebsiteUrl ? (
+              <Pressable style={styles.websiteChip} onPress={() => handleOpenLink(customWebsiteUrl)}>
+                <LinkIcon size={14} color="#8FC4FF" />
+                <View style={styles.websiteTextWrap}>
+                  <ThemedText style={styles.websiteLabel}>Website</ThemedText>
+                  <ThemedText style={styles.websiteText} numberOfLines={1}>
+                    {customWebsiteUrl.replace(/^https?:\/\//, "")}
+                  </ThemedText>
+                </View>
+              </Pressable>
+            ) : null}
+          </View>
         ) : null}
       </LinearGradient>
 
@@ -334,6 +386,8 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
       style={[
         styles.gridItem,
         {
+          width: imageSize,
+          height: imageSize,
           marginRight: (index + 1) % COLUMN_COUNT === 0 ? 0 : GRID_GAP,
           marginBottom: GRID_GAP,
         },
@@ -375,11 +429,11 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
           <Skeleton width="100%" height={280} borderRadius={24} />
           <Skeleton width="40%" height={20} style={{ marginTop: 20 }} />
           <View style={{ flexDirection: "row", marginTop: 12 }}>
-            <Skeleton width={IMAGE_SIZE} height={IMAGE_SIZE} borderRadius={14} />
+            <Skeleton width={imageSize} height={imageSize} borderRadius={14} />
             <View style={{ width: GRID_GAP }} />
-            <Skeleton width={IMAGE_SIZE} height={IMAGE_SIZE} borderRadius={14} />
+            <Skeleton width={imageSize} height={imageSize} borderRadius={14} />
             <View style={{ width: GRID_GAP }} />
-            <Skeleton width={IMAGE_SIZE} height={IMAGE_SIZE} borderRadius={14} />
+            <Skeleton width={imageSize} height={imageSize} borderRadius={14} />
           </View>
         </View>
       </View>
@@ -458,7 +512,16 @@ const styles = StyleSheet.create({
     fontSize: 21,
     fontWeight: "800",
     color: "#F7FAFF",
-    maxWidth: width * 0.62,
+    maxWidth: "82%",
+  },
+  usernameCompact: {
+    fontSize: 19,
+  },
+  domainHint: {
+    marginTop: 2,
+    fontSize: 11,
+    color: "#8FB9E8",
+    maxWidth: "82%",
   },
   menuButton: {
     width: 38,
@@ -490,12 +553,18 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: "800",
     color: "#FFFFFF",
+    lineHeight: 28,
+  },
+  fullNameCompact: {
+    fontSize: 21,
+    lineHeight: 25,
   },
   roleText: {
     fontSize: 14,
     marginTop: 2,
     color: "#CBD9EC",
     lineHeight: 18,
+    maxWidth: "95%",
   },
   locationText: {
     marginTop: 4,
@@ -536,9 +605,11 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: "row",
     gap: 8,
+    flexWrap: "wrap",
   },
   primaryAction: {
     flex: 1,
+    minWidth: 138,
     borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 12,
@@ -566,13 +637,17 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   iconAction: {
-    width: 42,
+    width: 44,
+    minHeight: 42,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.08)",
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.16)",
+  },
+  linksColumn: {
+    gap: 8,
   },
   websiteChip: {
     flexDirection: "row",
@@ -586,8 +661,21 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     maxWidth: "100%",
   },
-  websiteText: {
+  websiteChipPrimary: {
+    backgroundColor: "rgba(80, 221, 251, 0.14)",
+    borderColor: "rgba(126, 242, 255, 0.35)",
+  },
+  websiteTextWrap: {
     flex: 1,
+  },
+  websiteLabel: {
+    fontSize: 10,
+    color: "#8EBEE4",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+    marginBottom: 1,
+  },
+  websiteText: {
     fontSize: 12,
     color: "#BFD7F3",
   },
@@ -610,8 +698,6 @@ const styles = StyleSheet.create({
     color: "#8FC4FF",
   },
   gridItem: {
-    width: IMAGE_SIZE,
-    height: IMAGE_SIZE,
     borderRadius: 14,
     overflow: "hidden",
   },

@@ -97,28 +97,29 @@ export function useSettings(): UseSettingsReturn {
           .single();
 
         if (data && !error) {
+          const serverData = data as any;
           const serverSettings: Partial<UserSettings> = {
             pushNotifications:
-              data.push_notifications ?? DEFAULT_SETTINGS.pushNotifications,
+              serverData.push_notifications ?? DEFAULT_SETTINGS.pushNotifications,
             connectionRequests:
-              data.connection_requests ?? DEFAULT_SETTINGS.connectionRequests,
-            messages: data.messages ?? DEFAULT_SETTINGS.messages,
+              serverData.connection_requests ?? DEFAULT_SETTINGS.connectionRequests,
+            messages: serverData.messages ?? DEFAULT_SETTINGS.messages,
             eventReminders:
-              data.event_reminders ?? DEFAULT_SETTINGS.eventReminders,
-            weeklyDigest: data.weekly_digest ?? DEFAULT_SETTINGS.weeklyDigest,
+              serverData.event_reminders ?? DEFAULT_SETTINGS.eventReminders,
+            weeklyDigest: serverData.weekly_digest ?? DEFAULT_SETTINGS.weeklyDigest,
             profileVisibility:
-              data.profile_visibility ?? DEFAULT_SETTINGS.profileVisibility,
-            showEmail: data.show_email ?? DEFAULT_SETTINGS.showEmail,
-            showPhone: data.show_phone ?? DEFAULT_SETTINGS.showPhone,
+              serverData.profile_visibility ?? DEFAULT_SETTINGS.profileVisibility,
+            showEmail: serverData.show_email ?? DEFAULT_SETTINGS.showEmail,
+            showPhone: serverData.show_phone ?? DEFAULT_SETTINGS.showPhone,
             requireApproval:
-              data.require_approval ?? DEFAULT_SETTINGS.requireApproval,
+              serverData.require_approval ?? DEFAULT_SETTINGS.requireApproval,
             showOnlineStatus:
-              data.show_online_status ?? DEFAULT_SETTINGS.showOnlineStatus,
+              serverData.show_online_status ?? DEFAULT_SETTINGS.showOnlineStatus,
             hapticFeedback:
-              data.haptic_feedback ?? DEFAULT_SETTINGS.hapticFeedback,
-            soundEffects: data.sound_effects ?? DEFAULT_SETTINGS.soundEffects,
-            darkMode: data.dark_mode ?? DEFAULT_SETTINGS.darkMode,
-            language: data.language ?? DEFAULT_SETTINGS.language,
+              serverData.haptic_feedback ?? DEFAULT_SETTINGS.hapticFeedback,
+            soundEffects: serverData.sound_effects ?? DEFAULT_SETTINGS.soundEffects,
+            darkMode: serverData.dark_mode ?? DEFAULT_SETTINGS.darkMode,
+            language: serverData.language ?? DEFAULT_SETTINGS.language,
           };
 
           const merged = { ...DEFAULT_SETTINGS, ...serverSettings };
@@ -189,7 +190,7 @@ export function useSettings(): UseSettingsReturn {
 
           dbUpdates.updated_at = new Date().toISOString();
 
-          await supabase.from("user_settings").upsert(dbUpdates);
+          await supabase.from("user_settings").upsert(dbUpdates as any);
         }
       } catch (e) {
         console.log("Error updating settings:", e);
@@ -232,7 +233,7 @@ export function useSettings(): UseSettingsReturn {
 
       dbSettings.updated_at = new Date().toISOString();
 
-      await supabase.from("user_settings").upsert(dbSettings);
+      await supabase.from("user_settings").upsert(dbSettings as any);
     } catch (e) {
       console.log("Error syncing settings:", e);
     }

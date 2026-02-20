@@ -88,8 +88,9 @@ if (__DEV__) {
   });
 }
 
-export type Profile = {
-  id: string;
-  vibe: string | null;
-  website_html: string | null;
+export type Profile = Database["public"]["Tables"]["profiles"]["Row"] & {
+  vibe?: string | null;
+  website_html?: string | null;
+  username?: string | null;
+  website_url?: string | null;
 };

@@ -14,7 +14,7 @@ import Animated, {
   useSharedValue,
   withTiming,
 } from "react-native-reanimated";
-import { Compass, QrCode, Users, LucideIcon } from "lucide-react-native";
+import { Compass, QrCode, Users, type LucideIcon } from "lucide-react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
 
@@ -36,12 +36,12 @@ const TAB_CONFIG: Record<string, TabConfig> = {
   Scanner: {
     label: "Scan",
     icon: QrCode,
-    gradient: ["#0369A1", "#14B8A6"],
+    gradient: ["#0EA5E9", "#2DD4BF"],
   },
   MyProfile: {
     label: "Profile",
     icon: Users,
-    gradient: ["#4338CA", "#3B82F6"],
+    gradient: ["#2563EB", "#60A5FA"],
   },
 };
 
@@ -71,7 +71,7 @@ function TabButton({
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     }
 
-    scale.value = withTiming(0.94, { duration: 60 }, () => {
+    scale.value = withTiming(0.95, { duration: 70 }, () => {
       scale.value = withTiming(1, { duration: 130 });
     });
 
@@ -85,16 +85,32 @@ function TabButton({
   if (isScan) {
     return (
       <Animated.View style={[styles.tabItem, animatedStyle]}>
-        <Pressable onPress={handlePress} style={styles.scanHitArea}>
-          <View style={[styles.scanOuterRing, compact && styles.scanOuterRingCompact]}>
+        <Pressable
+          onPress={handlePress}
+          style={[
+            styles.tabPressable,
+            styles.scanPressable,
+            compact && styles.scanPressableCompact,
+            isActive && styles.scanPressableActive,
+          ]}
+        >
+          <View style={[styles.scanGlow, isActive && styles.scanGlowActive]}>
             <LinearGradient
-              colors={config.gradient || ["#2563EB", "#06B6D4"]}
+              colors={config.gradient || ["#0EA5E9", "#2DD4BF"]}
               style={[styles.scanCore, compact && styles.scanCoreCompact]}
             >
-              <Icon size={compact ? 22 : 24} color="#EFF7FF" strokeWidth={2.2} />
+              <Icon size={compact ? 20 : 22} color="#EBFBFF" strokeWidth={2.1} />
             </LinearGradient>
           </View>
-          <ThemedText style={[styles.label, styles.scanLabel, compact && styles.labelCompact]}>
+
+          <ThemedText
+            style={[
+              styles.label,
+              styles.scanLabel,
+              compact && styles.labelCompact,
+              isActive && styles.labelActive,
+            ]}
+          >
             Scan
           </ThemedText>
         </Pressable>
@@ -104,14 +120,15 @@ function TabButton({
 
   return (
     <Animated.View style={[styles.tabItem, animatedStyle]}>
-      <Pressable onPress={handlePress} style={styles.tabPressable}>
-        <View
-          style={[
-            styles.tabBubble,
-            compact && styles.tabBubbleCompact,
-            isActive && styles.tabBubbleActive,
-          ]}
-        >
+      <Pressable
+        onPress={handlePress}
+        style={[
+          styles.tabPressable,
+          styles.defaultPressable,
+          isActive && styles.defaultPressableActive,
+        ]}
+      >
+        <View style={[styles.tabBubble, isActive && styles.tabBubbleActive]}>
           {isProfile ? (
             avatarUrl ? (
               <Image
@@ -135,12 +152,13 @@ function TabButton({
             )
           ) : (
             <Icon
-              size={20}
-              color={isActive ? "#DDEFFF" : "#88A8CC"}
-              strokeWidth={isActive ? 2.2 : 1.9}
+              size={compact ? 18 : 19}
+              color={isActive ? "#DFF1FF" : "#87AACC"}
+              strokeWidth={isActive ? 2.3 : 2}
             />
           )}
         </View>
+
         <ThemedText
           style={[
             styles.label,
@@ -167,10 +185,10 @@ export default function AnimatedBottomNav({ state, navigation }: BottomTabBarPro
     "U";
 
   return (
-    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom - 4, 8) }]}>
+    <View style={[styles.wrapper, { paddingBottom: Math.max(insets.bottom - 2, 8) }]}>
       <View style={[styles.container, compact && styles.containerCompact]}>
         <LinearGradient
-          colors={["rgba(5,12,24,0.96)", "rgba(10,25,48,0.96)"]}
+          colors={["rgba(3, 12, 28, 0.97)", "rgba(8, 22, 44, 0.97)"]}
           style={StyleSheet.absoluteFill}
         />
 
@@ -208,28 +226,28 @@ export default function AnimatedBottomNav({ state, navigation }: BottomTabBarPro
 
 const styles = StyleSheet.create({
   wrapper: {
-    paddingHorizontal: 14,
-    paddingTop: 8,
+    paddingHorizontal: 12,
+    paddingTop: 6,
     backgroundColor: "transparent",
   },
   container: {
     width: "100%",
     maxWidth: 520,
     alignSelf: "center",
-    height: 74,
-    borderRadius: 26,
+    height: 72,
+    borderRadius: 24,
     overflow: "visible",
     borderWidth: 1,
-    borderColor: "rgba(172, 210, 255, 0.2)",
+    borderColor: "rgba(152, 199, 248, 0.22)",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 8,
     shadowColor: "#000",
-    shadowOpacity: 0.32,
-    shadowOffset: { width: 0, height: 10 },
-    shadowRadius: 16,
-    elevation: 14,
+    shadowOpacity: 0.26,
+    shadowOffset: { width: 0, height: 8 },
+    shadowRadius: 14,
+    elevation: 12,
   },
   containerCompact: {
     height: 68,
@@ -240,28 +258,32 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   tabPressable: {
+    width: "100%",
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
+    borderRadius: 16,
+    paddingVertical: 5,
+  },
+  defaultPressable: {
+    marginHorizontal: 2,
+  },
+  defaultPressableActive: {
+    backgroundColor: "rgba(56, 124, 208, 0.18)",
   },
   tabBubble: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "rgba(255,255,255,0.03)",
     borderWidth: 1,
     borderColor: "rgba(164, 198, 239, 0.14)",
   },
-  tabBubbleCompact: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-  },
   tabBubbleActive: {
-    backgroundColor: "rgba(44, 114, 199, 0.35)",
-    borderColor: "rgba(190, 223, 255, 0.65)",
+    backgroundColor: "rgba(44, 114, 199, 0.3)",
+    borderColor: "rgba(190, 223, 255, 0.6)",
   },
   label: {
     fontSize: 11,
@@ -276,80 +298,83 @@ const styles = StyleSheet.create({
   labelInactive: {
     color: "#7FA4CC",
   },
-  scanHitArea: {
-    alignItems: "center",
-    justifyContent: "center",
-    marginTop: -22,
+  scanPressable: {
+    marginTop: -10,
+    paddingBottom: 0,
   },
-  scanOuterRing: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: "rgba(173, 228, 255, 0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(208, 236, 255, 0.42)",
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
+  scanPressableCompact: {
+    marginTop: -8,
   },
-  scanOuterRingCompact: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+  scanPressableActive: {
+    backgroundColor: "rgba(36, 126, 150, 0.12)",
   },
-  scanCore: {
+  scanGlow: {
     width: 52,
     height: 52,
     borderRadius: 26,
+    backgroundColor: "rgba(86, 220, 244, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(186, 245, 255, 0.35)",
     alignItems: "center",
     justifyContent: "center",
-    shadowColor: "#0EA5E9",
-    shadowOpacity: 0.4,
+  },
+  scanGlowActive: {
+    borderColor: "rgba(204, 251, 255, 0.62)",
+    backgroundColor: "rgba(86, 220, 244, 0.2)",
+  },
+  scanCore: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#22d3ee",
+    shadowOpacity: 0.35,
     shadowOffset: { width: 0, height: 6 },
-    shadowRadius: 12,
-    elevation: 8,
+    shadowRadius: 10,
+    elevation: 7,
   },
   scanCoreCompact: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
   },
   scanLabel: {
-    color: "#DDF3FF",
+    color: "#CFF7FF",
   },
   avatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     borderWidth: 1.5,
     borderColor: "rgba(255,255,255,0.3)",
   },
   avatarCompact: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
   },
   avatarActive: {
     borderColor: "#DFF0FF",
   },
   avatarFallback: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: "rgba(255,255,255,0.12)",
     alignItems: "center",
     justifyContent: "center",
   },
   avatarFallbackCompact: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
   },
   avatarFallbackActive: {
     backgroundColor: "rgba(146, 203, 255, 0.45)",
   },
   avatarInitial: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "800",
     color: "#EAF5FF",
   },
