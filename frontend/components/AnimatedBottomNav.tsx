@@ -27,6 +27,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Colors } from "@/constants/theme";
 import { ThemedText } from "./ThemedText";
 import { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { useAuthContext } from "@/context/AuthContext";
 
 const TABS_CONFIG: Record<string, { label: string; icon: LucideIcon }> = {
   Dashboard: { label: "Home", icon: Network },
@@ -83,7 +84,7 @@ function TabButton({
           // Center scan button
           <View style={[styles.scanButton, isActive && styles.scanButtonActive]}>
             <LinearGradient
-              colors={["#6366f1", "#a855f7"]}
+              colors={["#2563eb", "#0ea5e9"]}
               style={styles.scanButtonGradient}
             >
               <Icon size={24} color="#FFFFFF" strokeWidth={2} />
@@ -122,8 +123,6 @@ function TabButton({
     </Animated.View>
   );
 }
-
-import { useAuthContext } from "@/context/AuthContext";
 
 export function AnimatedBottomNav({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
@@ -179,10 +178,10 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    backgroundColor: "rgba(11, 31, 59, 0.98)",
+    backgroundColor: "rgba(7, 16, 33, 0.96)",
     zIndex: 100,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255, 255, 255, 0.05)",
+    borderTopColor: "rgba(255, 255, 255, 0.08)",
   },
   topBorder: {
     height: 0, // Handled by container borderTop
@@ -191,8 +190,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
-    paddingVertical: 10,
-    paddingHorizontal: 8,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
   },
   tabButton: {
     flex: 1,
@@ -222,11 +221,13 @@ const styles = StyleSheet.create({
     borderRadius: 26,
     marginTop: -20,
     overflow: "hidden",
-    shadowColor: "#6366f1",
+    shadowColor: "#1d4ed8",
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.35,
     shadowRadius: 8,
     elevation: 5,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.14)",
   },
   scanButtonActive: {},
   scanButtonGradient: {

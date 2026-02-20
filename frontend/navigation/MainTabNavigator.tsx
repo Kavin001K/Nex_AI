@@ -13,6 +13,9 @@ export default function MainTabNavigator() {
             tabBar={(props) => <AnimatedBottomNav {...props} />}
             screenOptions={{
                 headerShown: false,
+                lazy: true,
+                freezeOnBlur: true,
+                popToTopOnBlur: true,
             }}
         >
             <Tab.Screen name="Dashboard" component={NetworkingDashboard} />

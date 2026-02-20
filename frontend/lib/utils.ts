@@ -6,3 +6,23 @@ export const getOptimizedImageUrl = (url: string | null, width = 200) => {
     }
     return url;
 };
+
+export const normalizeHttpUrl = (url: string | null | undefined) => {
+    if (!url) return null;
+    const trimmed = url.trim();
+    if (!trimmed) return null;
+
+    const withProtocol = /^https?:\/\//i.test(trimmed)
+        ? trimmed
+        : `https://${trimmed}`;
+
+    try {
+        const parsed = new URL(withProtocol);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+            return null;
+        }
+        return parsed.toString();
+    } catch {
+        return null;
+    }
+};

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useMemo } from "react";
+import React, { useState, useCallback, useMemo, useRef } from "react";
 import {
   StyleSheet,
   View,
@@ -11,7 +11,14 @@ import {
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
-import Animated, { FadeIn } from "react-native-reanimated";
+import Animated, {
+  Extrapolation,
+  FadeIn,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MapPin,
@@ -72,6 +79,8 @@ export default function NetworkingDashboard({
   const rootNavigation = navigation.getParent();
   const queryClient = useQueryClient();
   const [isCardBack, setIsCardBack] = useState(false);
+  const hasLoadedOnce = useRef(false);
+  const cardFlipProgress = useSharedValue(0);
   // Allow profile to be null initially or from query
   const { data: profile, refetch: refetchProfile } = useQuery({
     queryKey: ['profile', user?.id],
@@ -143,31 +152,7 @@ export default function NetworkingDashboard({
     return `https://nex.ai/profile/${id}`;
   }, [profile?.id, user?.id]);
 
-  useFocusEffect(
-    useCallback(() => {
-      if (user) {
-        fetchAllData();
-        refetchProfile();
-      }
-    }, [user, refetchProfile]),
-  );
-
-  const fetchAllData = async () => {
-    setIsLoading(true);
-    // Profile is handled by useQuery, we just need to invalidate or refetch if needed,
-    // but useQuery with proper keys handles it. 
-    // We can manually refetch others.
-    await Promise.all([
-      fetchUpcomingEvents(),
-      fetchUnreadNotifications(),
-      fetchRecentConnections(),
-      queryClient.invalidateQueries({ queryKey: ['profile', user?.id] }) // Force refresh profile
-    ]);
-    setIsLoading(false);
-  };
-
-
-  const fetchUpcomingEvents = async () => {
+  const fetchUpcomingEvents = useCallback(async () => {
     try {
       const now = new Date();
 
@@ -191,9 +176,9 @@ export default function NetworkingDashboard({
     } catch (e) {
       console.log("Error fetching upcoming events:", e);
     }
-  };
+  }, []);
 
-  const fetchUnreadNotifications = async () => {
+  const fetchUnreadNotifications = useCallback(async () => {
     if (!user) return;
     try {
       const { count } = await supabase
@@ -205,13 +190,13 @@ export default function NetworkingDashboard({
     } catch (e) {
       console.log("Error fetching notifications:", e);
     }
-  };
+  }, [user]);
 
-  const fetchRecentConnections = async () => {
+  const fetchRecentConnections = useCallback(async () => {
     if (!user) return;
     try {
       const { data, error } = await supabase
-        .from('connections')
+        .from("connections")
         .select(`
                 connected_user_id,
                 created_at,
@@ -225,25 +210,58 @@ export default function NetworkingDashboard({
                     connection_count
                 )
             `)
-        .eq('user_id', user.id)
-        .eq('status', 'accepted')
-        .order('created_at', { ascending: false })
+        .eq("user_id", user.id)
+        .eq("status", "accepted")
+        .order("created_at", { ascending: false })
         .limit(10); // Limit to recent 10
 
       if (error) throw error;
 
       // Transform data
-      const formatted = data?.map((item: any) => item.profiles).filter(Boolean) || [];
+      const formatted =
+        data?.map((item: any) => item.profiles).filter(Boolean) || [];
       setRecentConnections(formatted);
-
     } catch (e) {
       console.log("Error fetching recent connections:", e);
     }
-  };
+  }, [user]);
+
+  const fetchAllData = useCallback(
+    async (showLoader = false) => {
+      if (showLoader) setIsLoading(true);
+
+      await Promise.allSettled([
+        fetchUpcomingEvents(),
+        fetchUnreadNotifications(),
+        fetchRecentConnections(),
+        queryClient.invalidateQueries({ queryKey: ["profile", user?.id] }),
+        refetchProfile(),
+      ]);
+
+      if (showLoader) setIsLoading(false);
+    },
+    [
+      fetchUpcomingEvents,
+      fetchUnreadNotifications,
+      fetchRecentConnections,
+      queryClient,
+      refetchProfile,
+      user?.id,
+    ],
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!user) return;
+      const showLoader = !hasLoadedOnce.current;
+      hasLoadedOnce.current = true;
+      fetchAllData(showLoader);
+    }, [user, fetchAllData]),
+  );
 
   const onRefresh = async () => {
     setIsRefreshing(true);
-    await fetchAllData();
+    await fetchAllData(false);
     setIsRefreshing(false);
   };
 
@@ -251,53 +269,69 @@ export default function NetworkingDashboard({
     if (Platform.OS === "web") return;
     try {
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch { }
+    } catch {}
   };
 
-  // ============================================
-  // FLIP CARD LOGIC
-  // ============================================
-  // ============================================
-  // PROFILE CARD (Static - Navigates to Detail)
-  // ============================================
+  const flipCard = useCallback(async () => {
+    if (Platform.OS !== "web") {
+      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+
+    const next = !isCardBack;
+    setIsCardBack(next);
+    cardFlipProgress.value = withTiming(next ? 1 : 0, { duration: 420 });
+  }, [isCardBack, cardFlipProgress]);
+
+  const frontCardAnimatedStyle = useAnimatedStyle(() => {
+    const rotateY = interpolate(
+      cardFlipProgress.value,
+      [0, 1],
+      [0, 180],
+      Extrapolation.CLAMP,
+    );
+    const opacity = interpolate(
+      cardFlipProgress.value,
+      [0, 0.5, 1],
+      [1, 0, 0],
+      Extrapolation.CLAMP,
+    );
+
+    return {
+      transform: [{ perspective: 1200 }, { rotateY: `${rotateY}deg` }],
+      opacity,
+    };
+  });
+
+  const backCardAnimatedStyle = useAnimatedStyle(() => {
+    const rotateY = interpolate(
+      cardFlipProgress.value,
+      [0, 1],
+      [180, 360],
+      Extrapolation.CLAMP,
+    );
+    const opacity = interpolate(
+      cardFlipProgress.value,
+      [0, 0.5, 1],
+      [0, 0, 1],
+      Extrapolation.CLAMP,
+    );
+
+    return {
+      transform: [{ perspective: 1200 }, { rotateY: `${rotateY}deg` }],
+      opacity,
+    };
+  });
+
   const renderProfileCard = () => (
     <Animated.View
       entering={FadeIn.duration(600).springify()}
       style={styles.profileCardWrapper}
     >
-      <Pressable
-        style={styles.profileCard}
-        onPress={async () => {
-          if (Platform.OS !== "web") await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-          setIsCardBack((prev) => !prev);
-        }}
-      >
-        {isCardBack ? (
-          <LinearGradient
-            colors={["#0b1f3b", "#142f5e", "#0b1f3b"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.profileCardGradient}
-          >
-            <View style={styles.cardBackHeader}>
-              <ThemedText style={styles.cardBackTitle}>Share instantly</ThemedText>
-              <ThemedText style={styles.cardBackSubtitle}>
-                Scan to connect with {profile?.full_name?.split(" ")[0] || "me"}
-              </ThemedText>
-            </View>
-            <View style={styles.qrContainer}>
-              <QRCode
-                value={qrValue}
-                size={160}
-                backgroundColor="transparent"
-                color="#FFFFFF"
-              />
-            </View>
-            <View style={styles.cardBackFooter}>
-              <ThemedText style={styles.qrHint}>Tip: flip back to view details</ThemedText>
-            </View>
-          </LinearGradient>
-        ) : (
+      <Pressable style={styles.profileCard} onPress={flipCard}>
+        <Animated.View
+          style={[styles.cardFace, frontCardAnimatedStyle]}
+          pointerEvents={isCardBack ? "none" : "auto"}
+        >
           <LinearGradient
             colors={currentTheme.colors as any}
             start={{ x: 0, y: 0 }}
@@ -314,7 +348,11 @@ export default function NetworkingDashboard({
                 <View style={styles.avatarContainer}>
                   {profile?.avatar_url && !avatarError ? (
                     <Image
-                      source={{ uri: getOptimizedImageUrl(profile.avatar_url, 220) || undefined }}
+                      source={{
+                        uri:
+                          getOptimizedImageUrl(profile.avatar_url, 220) ||
+                          undefined,
+                      }}
                       style={styles.cardAvatar}
                       onError={() => setAvatarError(true)}
                     />
@@ -328,7 +366,12 @@ export default function NetworkingDashboard({
                 </View>
 
                 <View style={styles.logoBadge}>
-                  <View style={[styles.brandDot, { backgroundColor: currentTheme.accent }]} />
+                  <View
+                    style={[
+                      styles.brandDot,
+                      { backgroundColor: currentTheme.accent },
+                    ]}
+                  />
                   <ThemedText style={styles.brandText}>NEX</ThemedText>
                 </View>
               </View>
@@ -376,10 +419,46 @@ export default function NetworkingDashboard({
                   <ChevronRight size={14} color="#0B1F3B" />
                 </Pressable>
               </View>
-              <ThemedText style={styles.flipHint}>Tap the card to flip & share your QR</ThemedText>
+              <ThemedText style={styles.flipHint}>
+                Tap anywhere on the card to flip and share QR
+              </ThemedText>
             </View>
           </LinearGradient>
-        )}
+        </Animated.View>
+
+        <Animated.View
+          style={[styles.cardFace, backCardAnimatedStyle]}
+          pointerEvents={isCardBack ? "auto" : "none"}
+        >
+          <LinearGradient
+            colors={["#0b1f3b", "#142f5e", "#0b1f3b"]}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={styles.profileCardGradient}
+          >
+            <View style={styles.cardBackContent}>
+              <View style={styles.cardBackHeader}>
+                <ThemedText style={styles.cardBackTitle}>Share instantly</ThemedText>
+                <ThemedText style={styles.cardBackSubtitle}>
+                  Scan to connect with {profile?.full_name?.split(" ")[0] || "me"}
+                </ThemedText>
+              </View>
+              <View style={styles.qrContainer}>
+                <QRCode
+                  value={qrValue}
+                  size={168}
+                  backgroundColor="transparent"
+                  color="#0D1E38"
+                />
+              </View>
+              <View style={styles.cardBackFooter}>
+                <ThemedText style={styles.qrHint}>
+                  Tap again to return to your business card
+                </ThemedText>
+              </View>
+            </View>
+          </LinearGradient>
+        </Animated.View>
       </Pressable>
     </Animated.View>
   );
@@ -652,7 +731,7 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 10,
     width: "100%",
-    aspectRatio: 1.3,
+    aspectRatio: 1.18,
   },
   profileCard: {
     borderRadius: BorderRadius.xl,
@@ -661,9 +740,14 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.14)",
     width: "100%",
     height: "100%",
+    position: "relative",
+  },
+  cardFace: {
+    ...StyleSheet.absoluteFillObject,
+    backfaceVisibility: "hidden",
   },
   profileCardGradient: {
-    padding: 26,
+    padding: 24,
     height: "100%",
     width: "100%",
   },
@@ -775,8 +859,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-end",
+    gap: 10,
   },
   contactInfo: {
+    flex: 1,
+    minWidth: 0,
     gap: 4,
   },
   contactItem: {
@@ -788,11 +875,12 @@ const styles = StyleSheet.create({
     color: "rgba(255,255,255,0.7)",
     fontSize: 12,
     fontWeight: "400",
-    },
+    flexShrink: 1,
+  },
   flipHint: {
     color: "rgba(255,255,255,0.7)",
-    fontSize: 12,
-    marginTop: 10,
+    fontSize: 11,
+    marginTop: 8,
     textAlign: "right",
   },
   tapHintBadge: {
@@ -824,6 +912,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowOffset: { width: 0, height: 4 },
     shadowRadius: 6,
+    flexShrink: 0,
   },
   viewCardText: {
     color: "#0B1F3B",
@@ -833,6 +922,11 @@ const styles = StyleSheet.create({
   cardBackHeader: {
     alignItems: "flex-start",
     gap: 4,
+  },
+  cardBackContent: {
+    flex: 1,
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   cardBackTitle: {
     color: "#E8EDF5",
@@ -845,9 +939,9 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   qrContainer: {
-    width: 200,
-    height: 200,
-    borderRadius: 20,
+    width: 212,
+    height: 212,
+    borderRadius: 24,
     backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
@@ -858,11 +952,11 @@ const styles = StyleSheet.create({
   },
   cardBackFooter: {
     alignItems: "center",
-    paddingTop: 8,
+    paddingTop: 2,
   },
   qrHint: {
     color: "rgba(255,255,255,0.75)",
-    fontSize: 12,
+    fontSize: 11,
   },
   qrShell: {
     flex: 1,
@@ -879,6 +973,7 @@ const styles = StyleSheet.create({
   metricsRow: {
     flexDirection: "row",
     gap: 12,
+    alignItems: "stretch",
   },
   actionsRow: {
     paddingVertical: Spacing.sm,

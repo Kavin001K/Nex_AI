@@ -58,6 +58,41 @@ class PushNotificationService {
   private responseListener: Notifications.Subscription | null = null;
   private navigationRef: any = null;
 
+  private hasRouteInState(state: any, routeName: string): boolean {
+    if (!state?.routes?.length) return false;
+
+    for (const route of state.routes) {
+      if (route?.name === routeName) return true;
+      if (route?.state && this.hasRouteInState(route.state, routeName)) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  private safeNavigate(routeName: string, params?: Record<string, any>): void {
+    const nav = this.navigationRef?.current;
+    if (!nav) return;
+
+    const rootState = nav.getRootState?.();
+    const hasRoute = rootState
+      ? this.hasRouteInState(rootState, routeName)
+      : true;
+
+    if (!hasRoute) {
+      nav.navigate("Notifications");
+      return;
+    }
+
+    if (params) {
+      nav.navigate(routeName, params);
+      return;
+    }
+
+    nav.navigate(routeName);
+  }
+
   /**
    * Initialize the notification service
    * Call this on app startup
@@ -161,7 +196,7 @@ class PushNotificationService {
       const deviceType = Platform.OS;
       const deviceName = Device.modelName || "Unknown Device";
 
-      const { data, error } = await supabase.rpc("register_push_token", {
+      const { error } = await supabase.rpc("register_push_token", {
         p_token: token,
         p_device_type: deviceType,
         p_device_name: deviceName,
@@ -229,29 +264,33 @@ class PushNotificationService {
       case "event_reminder":
       case "registration_update":
         if (data.eventId) {
-          this.navigationRef.current.navigate("EventDetail", {
+          this.safeNavigate("EventDetail", {
             eventId: data.eventId,
           });
+        } else {
+          this.safeNavigate("Events");
         }
         break;
 
       case "chat_message":
-        if (data.chatId) {
-          this.navigationRef.current.navigate("ChatRoom", {
-            chatId: data.chatId,
-          });
-        }
+        this.safeNavigate("Notifications");
         break;
 
       case "connection_request":
       case "connection_accepted":
-        this.navigationRef.current.navigate("Connections");
+        if (data.connectionId) {
+          this.safeNavigate("ConnectionDetail", { id: data.connectionId });
+        } else {
+          this.safeNavigate("NetworkTree");
+        }
         break;
 
       default:
         // Navigate to a specific screen if provided
         if (data.screen) {
-          this.navigationRef.current.navigate(data.screen);
+          this.safeNavigate(data.screen, data.params);
+        } else {
+          this.safeNavigate("Notifications");
         }
     }
   }
@@ -345,8 +384,6 @@ class PushNotificationService {
     data?: PushNotificationData,
     triggerSeconds?: number,
   ): Promise<string> {
-    const trigger = triggerSeconds ? { seconds: triggerSeconds } : null;
-
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title,

@@ -22,7 +22,6 @@ import { ThemedText } from "@/components/ThemedText";
 import AuthScreen from "@/screens/AuthScreen";
 import OnboardingScreen from "@/screens/OnboardingScreen";
 import ProfileSetupScreen from "@/screens/ProfileSetupScreen";
-import NetworkingDashboard from "@/screens/NetworkingDashboard";
 import MyCardScreen from "@/screens/MyCardScreen";
 import ScannerScreen from "@/screens/ScannerScreen";
 // import ConnectionsScreen from "@/screens/ConnectionsScreen"; // Removed
@@ -34,6 +33,7 @@ import EventsScreen from "@/screens/EventsScreen";
 import NotificationsScreen from "@/screens/NotificationsScreen";
 import SettingsScreen from "@/screens/SettingsScreen";
 import NetworkTreeScreen from "@/screens/NetworkTreeScreen";
+import AppTourScreen from "@/screens/AppTourScreen";
 import HelpCenterScreen from "@/screens/HelpCenterScreen";
 import PrivacyPolicyScreen from "@/screens/PrivacyPolicyScreen";
 import TermsOfServiceScreen from "@/screens/TermsOfServiceScreen";
@@ -77,6 +77,7 @@ export type RootStackParamList = {
   Settings: undefined;
   // EditProfile removed
   NetworkTree: undefined;
+  AppTour: undefined;
   HelpCenter: undefined;
   PrivacyPolicy: undefined;
   TermsOfService: undefined;
@@ -216,6 +217,14 @@ function AuthenticatedNavigator() {
       <Stack.Screen name="Settings" component={SettingsScreen} />
       {/* EditProfile removed - consolidated into ProfileManagement */}
       <Stack.Screen name="NetworkTree" component={NetworkTreeScreen} />
+      <Stack.Screen
+        name="AppTour"
+        component={AppTourScreen}
+        options={{
+          presentation: "modal",
+          animation: "slide_from_right",
+        }}
+      />
       <Stack.Screen name="HelpCenter" component={HelpCenterScreen} />
       <Stack.Screen name="PrivacyPolicy" component={PrivacyPolicyScreen} />
       <Stack.Screen name="TermsOfService" component={TermsOfServiceScreen} />
@@ -290,7 +299,7 @@ export default function RootStackNavigator() {
       try {
         const seen = await AsyncStorage.getItem(ONBOARDING_COMPLETE_KEY);
         setHasSeenOnboarding(seen === "true");
-      } catch (e) {
+      } catch {
         setHasSeenOnboarding(true);
       }
     };

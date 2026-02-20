@@ -14,7 +14,6 @@ import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
-// import * as XLSX from "xlsx"; // Removed for lazy loading
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -297,230 +296,7 @@ export default function EventAnalyticsDashboard({
     }
   };
 
-  // Generate Excel workbook with multiple sheets
-  const generateExcelWorkbook = async () => {
-    if (!analytics) return null;
-
-    // Dynamically import xlsx
-    const XLSX = await import("xlsx");
-
-    // Create workbook
-    const wb = XLSX.utils.book_new();
-
-    // ============ SHEET 1: EVENT SUMMARY ============
-    const summaryData = [
-      ["NEX AI - EVENT ANALYTICS REPORT"],
-      [""],
-      ["EVENT INFORMATION"],
-      ["Event Name", analytics.title],
-      ["Status", analytics.event_status.toUpperCase()],
-      ["Report Generated", new Date().toLocaleString()],
-      [""],
-      ["REGISTRATION SUMMARY"],
-      ["Metric", "Count"],
-      ["Total Registrations", analytics.registrations.total],
-      ["Confirmed", analytics.registrations.confirmed],
-      ["Pending", analytics.registrations.pending],
-      ["Cancelled", analytics.registrations.cancelled],
-      [""],
-      ["ATTENDANCE ANALYTICS"],
-      ["Metric", "Value"],
-      ["Total Checked In", analytics.attendance.checked_in],
-      ["Total Checked Out", analytics.attendance.checked_out],
-      ["Attendance Rate", `${analytics.attendance.attendance_rate}%`],
-      [""],
-      ["CAPACITY OVERVIEW"],
-      ["Metric", "Value"],
-      ["Maximum Capacity", analytics.capacity.max || "Unlimited"],
-      ["Current Registrations", analytics.capacity.current],
-      [
-        "Capacity Used",
-        analytics.capacity.percentage
-          ? `${analytics.capacity.percentage}%`
-          : "N/A",
-      ],
-      ["Is Full", analytics.capacity.is_full ? "Yes" : "No"],
-      [""],
-      ["REVENUE SUMMARY"],
-      ["Metric", "Value"],
-      ["Total Revenue", formatCurrency(analytics.revenue.total)],
-      [
-        "Average per Registration",
-        formatCurrency(analytics.revenue.avg_per_registration),
-      ],
-      [""],
-    ];
-
-    // Add staff info if available
-    if (analytics.staff) {
-      summaryData.push(
-        ["STAFF BREAKDOWN"],
-        ["Role", "Count"],
-        ["Organizers", analytics.staff.organizers],
-        ["Coordinators", analytics.staff.coordinators],
-        ["Volunteers", analytics.staff.volunteers],
-        ["Total Staff", analytics.staff.total],
-      );
-    }
-
-    const summarySheet = XLSX.utils.aoa_to_sheet(summaryData);
-
-    // Set column widths for summary sheet
-    summarySheet["!cols"] = [
-      { wch: 25 }, // Column A
-      { wch: 30 }, // Column B
-    ];
-
-    XLSX.utils.book_append_sheet(wb, summarySheet, "Event Summary");
-
-    // ============ SHEET 2: ATTENDEES LIST ============
-    const attendeeHeaders = [
-      "S.No",
-      "Name",
-      "Email",
-      "Ticket Type",
-      "Registration Date",
-      "Check-in Time",
-      "Check-out Time",
-      "Status",
-      "Attendance",
-    ];
-
-    const attendeeRows = attendees.map((attendee, index) => [
-      index + 1,
-      attendee.name,
-      attendee.email,
-      attendee.ticket_type,
-      formatDate(attendee.registration_date),
-      attendee.check_in_time
-        ? formatDate(attendee.check_in_time)
-        : "Not checked in",
-      attendee.check_out_time ? formatDate(attendee.check_out_time) : "N/A",
-      attendee.status.charAt(0).toUpperCase() + attendee.status.slice(1),
-      attendee.check_in_time ? "✓ Present" : "✗ Absent",
-    ]);
-
-    const attendeesData = [attendeeHeaders, ...attendeeRows];
-    const attendeesSheet = XLSX.utils.aoa_to_sheet(attendeesData);
-
-    // Set column widths for attendees sheet
-    attendeesSheet["!cols"] = [
-      { wch: 6 }, // S.No
-      { wch: 25 }, // Name
-      { wch: 30 }, // Email
-      { wch: 15 }, // Ticket Type
-      { wch: 22 }, // Registration Date
-      { wch: 22 }, // Check-in Time
-      { wch: 22 }, // Check-out Time
-      { wch: 12 }, // Status
-      { wch: 12 }, // Attendance
-    ];
-
-    XLSX.utils.book_append_sheet(wb, attendeesSheet, "Attendees");
-
-    // ============ SHEET 3: REGISTRATION TREND ============
-    if (
-      analytics.registration_trend &&
-      analytics.registration_trend.length > 0
-    ) {
-      const trendHeaders = ["Date", "Registrations", "Cumulative"];
-      let cumulative = 0;
-      const trendRows = analytics.registration_trend.map((item) => {
-        cumulative += item.count;
-        return [
-          new Date(item.date).toLocaleDateString(),
-          item.count,
-          cumulative,
-        ];
-      });
-
-      const trendData = [
-        ["REGISTRATION TREND ANALYSIS"],
-        [""],
-        trendHeaders,
-        ...trendRows,
-        [""],
-        ["TREND SUMMARY"],
-        ["Total Days Tracked", analytics.registration_trend.length],
-        [
-          "Average Daily Registrations",
-          (
-            analytics.registrations.total /
-            Math.max(analytics.registration_trend.length, 1)
-          ).toFixed(1),
-        ],
-        [
-          "Peak Day Registrations",
-          Math.max(...analytics.registration_trend.map((t) => t.count)),
-        ],
-      ];
-
-      const trendSheet = XLSX.utils.aoa_to_sheet(trendData);
-      trendSheet["!cols"] = [{ wch: 20 }, { wch: 15 }, { wch: 15 }];
-
-      XLSX.utils.book_append_sheet(wb, trendSheet, "Registration Trend");
-    }
-
-    // ============ SHEET 4: QUICK STATS ============
-    const checkedIn = attendees.filter((a) => a.check_in_time).length;
-    const notCheckedIn = attendees.length - checkedIn;
-    const confirmedCount = attendees.filter(
-      (a) => a.status === "confirmed",
-    ).length;
-    const pendingCount = attendees.filter((a) => a.status === "pending").length;
-
-    const statsData = [
-      ["QUICK STATISTICS"],
-      [""],
-      ["CHECK-IN STATUS"],
-      ["Status", "Count", "Percentage"],
-      [
-        "Checked In",
-        checkedIn,
-        `${((checkedIn / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`,
-      ],
-      [
-        "Not Checked In",
-        notCheckedIn,
-        `${((notCheckedIn / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`,
-      ],
-      [""],
-      ["REGISTRATION STATUS"],
-      ["Status", "Count", "Percentage"],
-      [
-        "Confirmed",
-        confirmedCount,
-        `${((confirmedCount / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`,
-      ],
-      [
-        "Pending",
-        pendingCount,
-        `${((pendingCount / Math.max(attendees.length, 1)) * 100).toFixed(1)}%`,
-      ],
-      [""],
-      ["TICKET TYPE BREAKDOWN"],
-      ["Ticket Type", "Count"],
-    ];
-
-    // Group by ticket type
-    const ticketTypes: { [key: string]: number } = {};
-    attendees.forEach((a) => {
-      ticketTypes[a.ticket_type] = (ticketTypes[a.ticket_type] || 0) + 1;
-    });
-
-    Object.entries(ticketTypes).forEach(([type, count]) => {
-      statsData.push([type, count]);
-    });
-
-    const statsSheet = XLSX.utils.aoa_to_sheet(statsData);
-    statsSheet["!cols"] = [{ wch: 20 }, { wch: 12 }, { wch: 15 }];
-
-    XLSX.utils.book_append_sheet(wb, statsSheet, "Statistics");
-
-    return wb;
-  };
-
-  // Export to Excel (.xlsx)
+  // Export report as CSV
   const exportToExcel = async () => {
     if (!analytics) {
       Alert.alert("Error", "No analytics data available");
@@ -839,7 +615,7 @@ export default function EventAnalyticsDashboard({
                   Export Attendance Data
                 </ThemedText>
                 <ThemedText style={styles.exportSubtitle}>
-                  Download Excel report with analytics
+                  Download CSV report with analytics
                 </ThemedText>
               </View>
             </View>
@@ -891,7 +667,7 @@ export default function EventAnalyticsDashboard({
                   <>
                     <Download size={20} color="#FFFFFF" />
                     <ThemedText style={styles.exportButtonText}>
-                      Export to Excel
+                      Export CSV
                     </ThemedText>
                   </>
                 )}

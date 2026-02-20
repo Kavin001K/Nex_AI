@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# Root dependencies
+node_modules/
+
+# Frontend local build/runtime state
+frontend/.expo/
+frontend/dist/
+frontend/web-build/
+frontend/.env
+frontend/.env.local
+frontend/.env.*.local
+
+# Backend local secrets
+backend/.env
+backend/.env.local
+backend/.env.*.local

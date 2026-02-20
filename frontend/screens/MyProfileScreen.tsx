@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import {
   StyleSheet,
   View,
@@ -9,6 +9,7 @@ import {
   Share,
   Linking,
   FlatList,
+  Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
@@ -18,24 +19,49 @@ import { useQuery } from "@tanstack/react-query";
 import { useFocusEffect } from "@react-navigation/native";
 import {
   Menu,
-  Grid,
   Link as LinkIcon,
   Briefcase,
+  Users,
+  Eye,
+  PencilLine,
+  IdCard,
+  Copy,
 } from "lucide-react-native";
-import * as Clipboard from 'expo-clipboard';
-import { Alert } from "react-native";
-import { ProfileMenuModal } from "@/components/ProfileMenuModal";
+import * as Clipboard from "expo-clipboard";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
+import { ProfileMenuModal } from "@/components/ProfileMenuModal";
 import { ThemedText } from "@/components/ThemedText";
+import { Skeleton } from "@/components/AnimatedLoading";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
-import { Skeleton } from "@/components/AnimatedLoading";
-import { getOptimizedImageUrl } from "@/lib/utils";
+import { getOptimizedImageUrl, normalizeHttpUrl } from "@/lib/utils";
 
 const { width } = Dimensions.get("window");
 const COLUMN_COUNT = 3;
-const IMAGE_SIZE = width / COLUMN_COUNT;
+const GRID_GAP = 2;
+const IMAGE_SIZE = (width - GRID_GAP * (COLUMN_COUNT - 1)) / COLUMN_COUNT;
+
+type Project = {
+  id: string;
+  image_url: string | null;
+};
+
+type ProfileData = {
+  id?: string;
+  username?: string | null;
+  full_name?: string | null;
+  email?: string | null;
+  avatar_url?: string | null;
+  job_title?: string | null;
+  bio?: string | null;
+  website_url?: string | null;
+  city?: string | null;
+  country?: string | null;
+  projects?: Project[];
+  connectionsCount?: number;
+  viewsCount?: number;
+};
 
 interface MyProfileScreenProps {
   navigation: NativeStackNavigationProp<any>;
@@ -46,185 +72,315 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
   const { user, signOut } = useAuth();
   const [isMenuVisible, setIsMenuVisible] = useState(false);
 
-  // Fetch Profile Data
   const { data: profile, isLoading, refetch, isRefetching } = useQuery({
     queryKey: ["my-profile", user?.id],
     queryFn: async () => {
       if (!user) return null;
 
-      const { data } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+      const profilePromise = supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", user.id)
+        .single();
 
-      const { count: connections } = await supabase
+      const connectionsPromise = supabase
         .from("connections")
         .select("*", { count: "exact", head: true })
         .eq("user_id", user.id);
 
-      // Try to fetch profile views if table exists
-      let views = 0;
+      const projectsPromise = supabase
+        .from("portfolio_projects")
+        .select("id,image_url")
+        .eq("user_id", user.id)
+        .order("created_at", { ascending: false });
+
+      const [profileResult, connectionsResult, projectsResult] = await Promise.all([
+        profilePromise,
+        connectionsPromise,
+        projectsPromise,
+      ]);
+
+      let viewsCount = 0;
       try {
         const { count } = await supabase
           .from("profile_views" as any)
           .select("*", { count: "exact", head: true })
           .eq("profile_id", user.id);
-        views = count || 0;
-      } catch (e) { }
-
-      const { data: projects } = await supabase
-        .from("portfolio_projects")
-        .select("*")
-        .eq("user_id", user.id)
-        .order("created_at", { ascending: false });
+        viewsCount = count || 0;
+      } catch {
+        viewsCount = 0;
+      }
 
       return {
-        ...data,
-        connectionsCount: connections || 0,
-        viewsCount: views,
-        projects: projects || []
-      };
+        ...(profileResult.data || {}),
+        email: profileResult.data?.email || user.email || null,
+        connectionsCount: connectionsResult.count || 0,
+        viewsCount,
+        projects: projectsResult.data || [],
+      } as ProfileData;
     },
-    enabled: !!user
+    enabled: !!user,
   });
 
   useFocusEffect(
     useCallback(() => {
       if (user) refetch();
-    }, [user, refetch])
+    }, [user, refetch]),
   );
 
+  const firstName = useMemo(() => {
+    if (profile?.full_name?.trim()) return profile.full_name.split(" ")[0];
+    if (user?.email) return user.email.split("@")[0];
+    return "You";
+  }, [profile?.full_name, user?.email]);
+
+  const websiteUrl = useMemo(
+    () => normalizeHttpUrl(profile?.website_url),
+    [profile?.website_url],
+  );
+
+  const profileLink = useMemo(() => {
+    if (profile?.username) return `https://nex.ai/${profile.username}`;
+    return `https://nex.ai/profile/${user?.id || "me"}`;
+  }, [profile?.username, user?.id]);
+
   const handleShare = async () => {
-    try { await Share.share({ message: `Check out my profile on Nex AI! \n\n ${profile?.full_name}'s networking profile.` }); } catch (e) { }
+    try {
+      await Share.share({
+        message: `Connect with ${profile?.full_name || firstName} on Nex AI\n${profileLink}`,
+      });
+    } catch {
+      Alert.alert("Share failed", "Unable to share your profile right now.");
+    }
+  };
+
+  const handleCopyProfileLink = async () => {
+    try {
+      await Clipboard.setStringAsync(profileLink);
+      await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert("Copied", "Your profile link is ready to share.");
+    } catch {
+      Alert.alert("Copy failed", "Could not copy the profile link.");
+    }
+  };
+
+  const handleWebsitePress = async () => {
+    if (!websiteUrl) {
+      Alert.alert("Invalid link", "Please update your website URL in profile settings.");
+      return;
+    }
+
+    const canOpen = await Linking.canOpenURL(websiteUrl);
+    if (!canOpen) {
+      Alert.alert("Invalid link", "This link cannot be opened on this device.");
+      return;
+    }
+
+    await Linking.openURL(websiteUrl);
   };
 
   const handleMenuOption = async (optionId: string) => {
     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
     switch (optionId) {
-      case 'settings': navigation.navigate('Settings'); break;
-      case 'profile_settings': navigation.navigate('ProfileManagement'); break;
-      case 'add_event': navigation.navigate('CreateEvent'); break;
-      case 'share': handleShare(); break;
-      case 'edit': navigation.navigate('ProfileManagement'); break;
-      case 'mycard': navigation.navigate('MyCard'); break;
-      case 'logout':
+      case "settings":
+        navigation.navigate("Settings");
+        break;
+      case "profile_settings":
+      case "edit":
+        navigation.navigate("ProfileManagement");
+        break;
+      case "add_event":
+        navigation.navigate("CreateEvent");
+        break;
+      case "share":
+        handleShare();
+        break;
+      case "mycard":
+        navigation.navigate("MyCard");
+        break;
+      case "logout":
         Alert.alert("Sign Out", "Are you sure you want to sign out?", [
           { text: "Cancel", style: "cancel" },
-          { text: "Sign Out", style: "destructive", onPress: async () => await signOut() }
+          {
+            text: "Sign Out",
+            style: "destructive",
+            onPress: async () => {
+              await signOut();
+            },
+          },
         ]);
+        break;
+      default:
         break;
     }
   };
 
   const renderHeader = () => (
     <View style={styles.headerContainer}>
-      {/* Top Bar */}
-      <View style={[styles.topBar, { marginTop: insets.top }]}>
-        <View style={styles.usernameContainer}>
-          <ThemedText style={styles.username}>{profile?.username || user?.email?.split('@')[0]}</ThemedText>
-        </View>
-        <View style={styles.topIcons}>
-          <Pressable onPress={() => setIsMenuVisible(true)} style={styles.iconButton}>
-            <Menu size={26} color="#FFF" />
+      <LinearGradient
+        colors={["#0D203D", "#0A152A", "#071021"]}
+        style={[styles.heroCard, { paddingTop: insets.top + 12 }]}
+      >
+        <View style={styles.topBar}>
+          <View>
+            <ThemedText style={styles.eyebrow}>Profile</ThemedText>
+            <ThemedText style={styles.username} numberOfLines={1}>
+              {profile?.username || user?.email?.split("@")[0] || "@you"}
+            </ThemedText>
+          </View>
+
+          <Pressable onPress={() => setIsMenuVisible(true)} style={styles.menuButton}>
+            <Menu size={22} color="#E5ECF6" />
           </Pressable>
         </View>
-      </View>
 
-      {/* Profile Info Row */}
-      <View style={styles.profileInfoRow}>
-        {/* Avatar */}
-        <View style={styles.avatarContainer}>
+        <View style={styles.identityRow}>
           <Image
-            source={{ uri: profile?.avatar_url || `https://ui-avatars.com/api/?name=${encodeURIComponent(profile?.full_name || 'User')}&background=random` }}
+            source={{
+              uri:
+                getOptimizedImageUrl(profile?.avatar_url || null, 240) ||
+                `https://ui-avatars.com/api/?name=${encodeURIComponent(
+                  profile?.full_name || "User",
+                )}&background=1f2937&color=ffffff`,
+            }}
             style={styles.avatar}
           />
+
+          <View style={styles.identityTextWrap}>
+            <ThemedText style={styles.fullName} numberOfLines={1}>
+              {profile?.full_name || firstName}
+            </ThemedText>
+            <ThemedText style={styles.roleText} numberOfLines={2}>
+              {profile?.job_title || "Professional"}
+            </ThemedText>
+            {(profile?.city || profile?.country) && (
+              <ThemedText style={styles.locationText} numberOfLines={1}>
+                {profile?.city || profile?.country}
+              </ThemedText>
+            )}
+          </View>
         </View>
 
-        {/* Stats */}
-        <View style={styles.statsContainer}>
-          <View style={styles.statItem}>
-            <ThemedText style={styles.statNumber}>{profile?.projects?.length || 0}</ThemedText>
+        {profile?.bio ? (
+          <ThemedText style={styles.bioText} numberOfLines={3}>
+            {profile.bio}
+          </ThemedText>
+        ) : null}
+
+        <View style={styles.statsRow}>
+          <View style={styles.statCard}>
+            <Briefcase size={14} color="#8FC4FF" />
+            <ThemedText style={styles.statValue}>{profile?.projects?.length || 0}</ThemedText>
             <ThemedText style={styles.statLabel}>Works</ThemedText>
           </View>
-          <Pressable style={styles.statItem} onPress={() => navigation.navigate("NetworkTree")}>
-            <ThemedText style={styles.statNumber}>{profile?.connectionsCount || 0}</ThemedText>
+
+          <Pressable style={styles.statCard} onPress={() => navigation.navigate("NetworkTree")}>
+            <Users size={14} color="#8FC4FF" />
+            <ThemedText style={styles.statValue}>{profile?.connectionsCount || 0}</ThemedText>
             <ThemedText style={styles.statLabel}>Network</ThemedText>
           </Pressable>
-          <View style={styles.statItem}>
-            <ThemedText style={styles.statNumber}>{profile?.viewsCount || 0}</ThemedText>
+
+          <View style={styles.statCard}>
+            <Eye size={14} color="#8FC4FF" />
+            <ThemedText style={styles.statValue}>{profile?.viewsCount || 0}</ThemedText>
             <ThemedText style={styles.statLabel}>Views</ThemedText>
           </View>
         </View>
-      </View>
 
-      {/* Bio Section */}
-      <View style={styles.bioSection}>
-        <ThemedText style={styles.fullName}>{profile?.full_name}</ThemedText>
-        <ThemedText style={styles.category}>{profile?.job_title || "Digital Creator"}</ThemedText>
-        {profile?.bio && <ThemedText style={styles.bioText} numberOfLines={3}>{profile.bio}</ThemedText>}
-
-        {profile?.website_url && (
-          <Pressable onPress={() => profile.website_url && Linking.openURL(profile.website_url)} style={styles.linkContainer}>
-            <LinkIcon size={14} color="#E0E0E0" style={{ transform: [{ rotate: '-45deg' }] }} />
-            <ThemedText style={styles.linkText} numberOfLines={1}>{profile.website_url.replace(/^https?:\/\//, '')}</ThemedText>
+        <View style={styles.actionsRow}>
+          <Pressable
+            style={[styles.primaryAction, styles.actionFilled]}
+            onPress={() => navigation.navigate("ProfileManagement")}
+          >
+            <PencilLine size={16} color="#081321" />
+            <ThemedText style={styles.actionFilledText}>Edit Profile</ThemedText>
           </Pressable>
-        )}
-      </View>
 
-      {/* Action Buttons */}
-      <View style={styles.actionButtonsRow}>
-        <Pressable style={styles.actionButton} onPress={() => navigation.navigate("ProfileManagement")}>
-          <ThemedText style={styles.actionButtonText}>Edit profile</ThemedText>
-        </Pressable>
-        <Pressable style={styles.actionButton} onPress={handleShare}>
-          <ThemedText style={styles.actionButtonText}>Share profile</ThemedText>
-        </Pressable>
-        <Pressable style={styles.iconActionButton} onPress={() => navigation.navigate("MyCard")}>
-          <Grid size={20} color="#FFF" />
-          {/* Using Grid icon as placeholder for suggestion/mycard */}
-        </Pressable>
-      </View>
+          <Pressable
+            style={[styles.primaryAction, styles.actionOutlined]}
+            onPress={() => navigation.navigate("MyCard")}
+          >
+            <IdCard size={16} color="#EAF1FA" />
+            <ThemedText style={styles.actionOutlinedText}>My Card</ThemedText>
+          </Pressable>
 
-      {/* Tab Bar */}
-      <View style={styles.tabBar}>
-        <View style={styles.activeTab}>
-          <Grid size={24} color="#FFF" />
+          <Pressable style={styles.iconAction} onPress={handleCopyProfileLink}>
+            <Copy size={16} color="#EAF1FA" />
+          </Pressable>
         </View>
-        {/* Future tabs: Tagged, Saved, etc. */}
+
+        {websiteUrl ? (
+          <Pressable style={styles.websiteChip} onPress={handleWebsitePress}>
+            <LinkIcon size={14} color="#8FC4FF" />
+            <ThemedText style={styles.websiteText} numberOfLines={1}>
+              {websiteUrl.replace(/^https?:\/\//, "")}
+            </ThemedText>
+          </Pressable>
+        ) : null}
+      </LinearGradient>
+
+      <View style={styles.sectionHeader}>
+        <ThemedText style={styles.sectionTitle}>Portfolio</ThemedText>
+        <Pressable onPress={handleShare}>
+          <ThemedText style={styles.sectionAction}>Share</ThemedText>
+        </Pressable>
       </View>
     </View>
   );
 
-  const renderWorkItem = ({ item }: { item: any }) => (
+  const renderWorkItem = ({ item, index }: { item: Project; index: number }) => (
     <Pressable
-      style={styles.gridItem}
+      style={[
+        styles.gridItem,
+        {
+          marginRight: (index + 1) % COLUMN_COUNT === 0 ? 0 : GRID_GAP,
+          marginBottom: GRID_GAP,
+        },
+      ]}
       onPress={() => navigation.navigate("WorkDetail", { item })}
     >
       {item.image_url ? (
-        <Image source={{ uri: item.image_url }} style={styles.gridImage} />
+        <Image
+          source={{ uri: getOptimizedImageUrl(item.image_url, 600) || undefined }}
+          style={styles.gridImage}
+        />
       ) : (
-        <View style={[styles.gridImage, styles.gridPlaceholder]}>
-          <Briefcase size={24} color="#666" />
-        </View>
+        <LinearGradient colors={["#0F172A", "#111827"]} style={styles.gridPlaceholder}>
+          <Briefcase size={24} color="#6B7280" />
+        </LinearGradient>
       )}
     </Pressable>
   );
 
   const renderEmptyState = () => (
-    <View style={styles.emptyState}>
+    <Animated.View entering={FadeInDown.duration(350)} style={styles.emptyState}>
       <View style={styles.emptyIconContainer}>
-        <Briefcase size={48} color="#FFF" />
+        <Briefcase size={42} color="#D8E4F3" />
       </View>
-      <ThemedText style={styles.emptyTitle}>Share your first work</ThemedText>
-      <ThemedText style={styles.emptySubtitle}>Showcase your projects to your network.</ThemedText>
+      <ThemedText style={styles.emptyTitle}>No work added yet</ThemedText>
+      <ThemedText style={styles.emptySubtitle}>
+        Add projects to make your profile stand out during networking.
+      </ThemedText>
       <Pressable style={styles.createFirstBtn} onPress={() => navigation.navigate("AddWork")}>
-        <ThemedText style={styles.createFirstBtnText}>Create work</ThemedText>
+        <ThemedText style={styles.createFirstBtnText}>Add your first work</ThemedText>
       </Pressable>
-    </View>
+    </Animated.View>
   );
 
   if (isLoading) {
     return (
       <View style={styles.container}>
-        <View style={{ marginTop: 60, padding: 20 }}>
-          <Skeleton width={80} height={80} borderRadius={40} />
+        <View style={{ marginTop: insets.top + 24, paddingHorizontal: 20 }}>
+          <Skeleton width="100%" height={280} borderRadius={24} />
+          <Skeleton width="40%" height={20} style={{ marginTop: 20 }} />
+          <View style={{ flexDirection: "row", marginTop: 12 }}>
+            <Skeleton width={IMAGE_SIZE} height={IMAGE_SIZE} borderRadius={14} />
+            <View style={{ width: GRID_GAP }} />
+            <Skeleton width={IMAGE_SIZE} height={IMAGE_SIZE} borderRadius={14} />
+            <View style={{ width: GRID_GAP }} />
+            <Skeleton width={IMAGE_SIZE} height={IMAGE_SIZE} borderRadius={14} />
+          </View>
         </View>
       </View>
     );
@@ -239,9 +395,20 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
         keyExtractor={(item) => item.id}
         numColumns={COLUMN_COUNT}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={styles.contentContainer}
         ListEmptyComponent={renderEmptyState}
-        refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} tintColor="#FFF" />}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefetching}
+            onRefresh={refetch}
+            tintColor="#9EC9FF"
+          />
+        }
+        removeClippedSubviews
+        initialNumToRender={9}
+        windowSize={7}
+        maxToRenderPerBatch={12}
+        updateCellsBatchingPeriod={40}
       />
 
       <ProfileMenuModal
@@ -256,200 +423,248 @@ export default function MyProfileScreen({ navigation }: MyProfileScreenProps) {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#000', // Pitch black for OLED look (Insta dark mode)
+    backgroundColor: "#05070F",
+  },
+  contentContainer: {
+    paddingBottom: 120,
   },
   headerContainer: {
-    paddingBottom: 0,
+    paddingBottom: 16,
+  },
+  heroCard: {
+    marginHorizontal: 16,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    gap: 14,
   },
   topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    height: 44,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
-  usernameContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  eyebrow: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#8CA5C7",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   },
   username: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#FFF',
+    marginTop: 2,
+    fontSize: 21,
+    fontWeight: "800",
+    color: "#F7FAFF",
+    maxWidth: width * 0.62,
   },
-  topIcons: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 24,
+  menuButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.1)",
   },
-  iconButton: {
-    padding: 2,
-  },
-
-  // Profile Row
-  profileInfoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    marginTop: 12,
-  },
-  avatarContainer: {
-    position: 'relative',
-    marginRight: 24,
+  identityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
   },
   avatar: {
-    width: 86,
-    height: 86,
-    borderRadius: 43,
-    borderWidth: 1.5,
-    borderColor: '#333', // Subtle border
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    borderWidth: 2,
+    borderColor: "rgba(255,255,255,0.25)",
   },
-  statsContainer: {
+  identityTextWrap: {
     flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingRight: 16,
-  },
-  statItem: {
-    alignItems: 'center',
-  },
-  statNumber: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#FFF',
-  },
-  statLabel: {
-    fontSize: 12,
-    color: '#CFCFCF',
-    marginTop: 1,
-  },
-
-  // Bio
-  bioSection: {
-    paddingHorizontal: 16,
-    marginTop: 12,
+    minWidth: 0,
   },
   fullName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFF',
+    fontSize: 24,
+    fontWeight: "800",
+    color: "#FFFFFF",
   },
-  category: {
+  roleText: {
     fontSize: 14,
-    color: '#A8A8A8', // Grey for category
-    marginVertical: 2,
-  },
-  bioText: {
-    fontSize: 14,
-    color: '#FFF',
+    marginTop: 2,
+    color: "#CBD9EC",
     lineHeight: 18,
   },
-  linkContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  locationText: {
     marginTop: 4,
+    fontSize: 12,
+    color: "#8CA5C7",
   },
-  linkText: {
-    color: '#E0E1DD',
-    fontSize: 14,
-    marginLeft: 4,
-    fontWeight: '500',
+  bioText: {
+    fontSize: 13,
+    color: "#D5E3F6",
+    lineHeight: 18,
   },
-
-  // Buttons
-  actionButtonsRow: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    marginTop: 16,
+  statsRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  statCard: {
+    flex: 1,
+    backgroundColor: "rgba(255,255,255,0.06)",
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    paddingVertical: 12,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    gap: 4,
+  },
+  statValue: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#F8FBFF",
+  },
+  statLabel: {
+    fontSize: 11,
+    color: "#AFC3DE",
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  actionsRow: {
+    flexDirection: "row",
     gap: 8,
   },
-  actionButton: {
+  primaryAction: {
     flex: 1,
-    backgroundColor: '#1E1E1E', // Dark grey button background (Insta style)
-    paddingVertical: 8, // Thinner button
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
   },
-  actionButtonText: {
-    color: '#FFF',
-    fontWeight: '600',
-    fontSize: 14,
+  actionFilled: {
+    backgroundColor: "#8FC4FF",
   },
-  iconActionButton: {
-    width: 34,
-    backgroundColor: '#1E1E1E',
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
+  actionFilledText: {
+    color: "#081321",
+    fontWeight: "700",
+    fontSize: 13,
   },
-
-  // Tab Bar (Icon Grid)
-  tabBar: {
-    flexDirection: 'row',
-    borderTopWidth: 1, // Optional: border above tabs
-    borderTopColor: '#000', // blended or subtle line
+  actionOutlined: {
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.16)",
+  },
+  actionOutlinedText: {
+    color: "#EAF1FA",
+    fontWeight: "700",
+    fontSize: 13,
+  },
+  iconAction: {
+    width: 42,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.16)",
+  },
+  websiteChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(143,196,255,0.12)",
+    borderColor: "rgba(143,196,255,0.32)",
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    maxWidth: "100%",
+  },
+  websiteText: {
+    flex: 1,
+    fontSize: 12,
+    color: "#BFD7F3",
+  },
+  sectionHeader: {
     marginTop: 16,
-    height: 48,
+    marginHorizontal: 16,
+    marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
-  activeTab: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderBottomWidth: 1,
-    borderBottomColor: '#FFF',
+  sectionTitle: {
+    fontSize: 22,
+    fontWeight: "800",
+    color: "#EEF5FF",
   },
-
-  // Grid
+  sectionAction: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#8FC4FF",
+  },
   gridItem: {
     width: IMAGE_SIZE,
     height: IMAGE_SIZE,
-    borderWidth: 1,
-    borderColor: '#000', // Hairline spacing
+    borderRadius: 14,
+    overflow: "hidden",
   },
   gridImage: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   gridPlaceholder: {
-    backgroundColor: '#1E1E1E',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
-
-  // Empty State
   emptyState: {
-    alignItems: 'center',
-    padding: 40,
+    marginHorizontal: 20,
+    marginTop: 20,
+    padding: 24,
+    borderRadius: 20,
+    backgroundColor: "#0B1322",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.08)",
+    alignItems: "center",
   },
   emptyIconContainer: {
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-    borderWidth: 2,
-    borderColor: '#FFF',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
+    width: 86,
+    height: 86,
+    borderRadius: 43,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 14,
   },
   emptyTitle: {
-    fontSize: 22,
-    fontWeight: '700',
-    color: '#FFF',
+    fontSize: 20,
+    fontWeight: "800",
+    color: "#EEF5FF",
     marginBottom: 8,
   },
   emptySubtitle: {
-    fontSize: 14,
-    color: '#0095F6',
-    marginBottom: 20,
+    textAlign: "center",
+    color: "#9AB4D5",
+    fontSize: 13,
+    lineHeight: 19,
+    marginBottom: 16,
   },
   createFirstBtn: {
-    paddingVertical: 8,
+    backgroundColor: "#8FC4FF",
+    borderRadius: 12,
+    paddingVertical: 10,
     paddingHorizontal: 16,
   },
   createFirstBtnText: {
-    color: '#0095F6',
-    fontSize: 15,
-    fontWeight: '600',
+    color: "#081321",
+    fontWeight: "700",
+    fontSize: 13,
   },
 });

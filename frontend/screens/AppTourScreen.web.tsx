@@ -126,7 +126,7 @@ export default function AppTourScreen({ navigation }: AppTourScreenProps) {
     try {
       await AsyncStorage.setItem(APP_TOUR_COMPLETE_KEY, "true");
     } catch {}
-    navigation.replace("Dashboard");
+    navigation.replace("MainTabs", { screen: "Dashboard" });
   };
 
   const handleFinish = async () => {
@@ -135,7 +135,7 @@ export default function AppTourScreen({ navigation }: AppTourScreenProps) {
       await AsyncStorage.setItem(APP_TOUR_COMPLETE_KEY, "true");
     } catch {}
     // Navigate to Dashboard - user has completed the full onboarding flow
-    navigation.replace("Dashboard");
+    navigation.replace("MainTabs", { screen: "Dashboard" });
   };
 
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {

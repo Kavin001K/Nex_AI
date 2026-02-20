@@ -1,9 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   StyleSheet,
   View,
   Pressable,
-  Dimensions,
   Platform,
   RefreshControl,
 } from "react-native";
@@ -37,8 +36,6 @@ import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 
-const { width } = Dimensions.get("window");
-
 interface NotificationsScreenProps {
   navigation: NativeStackNavigationProp<any>;
 }
@@ -52,6 +49,7 @@ interface Notification {
   created_at: string;
   related_user_id: string | null;
   related_event_id: string | null;
+  data?: Record<string, any> | null;
 }
 
 export default function NotificationsScreen({
@@ -61,36 +59,58 @@ export default function NotificationsScreen({
   const { user } = useAuth();
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [pendingStaffInvites, setPendingStaffInvites] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  useEffect(() => {
-    fetchNotifications();
-    fetchPendingStaffInvites();
-  }, [user]);
-
-  const fetchNotifications = async () => {
+  const fetchNotifications = useCallback(async () => {
     if (!user) return;
 
     try {
       const { data, error } = await supabase
         .from("notifications")
-        .select("*")
+        .select(
+          "id,title,body,type,is_read,created_at,data,related_user_id,related_event_id,reference_id,reference_type",
+        )
         .eq("user_id", user.id)
         .order("created_at", { ascending: false })
         .limit(50);
 
       if (error) throw error;
-      setNotifications(data || []);
+      const mapped: Notification[] = (data || []).map((item: any) => {
+        const payload = (item.data || {}) as Record<string, any>;
+        const relatedUserId =
+          item.related_user_id ||
+          (item.reference_type === "user" ? item.reference_id : null) ||
+          payload.userId ||
+          payload.connectionId ||
+          null;
+        const relatedEventId =
+          item.related_event_id ||
+          (item.reference_type === "event" ? item.reference_id : null) ||
+          payload.eventId ||
+          null;
+
+        return {
+          id: item.id,
+          title: item.title || "Notification",
+          message: item.body || payload.message || "Open to view details.",
+          type: item.type || "system",
+          is_read: Boolean(item.is_read),
+          created_at: item.created_at || new Date().toISOString(),
+          related_user_id: relatedUserId,
+          related_event_id: relatedEventId,
+          data: payload,
+        };
+      });
+
+      setNotifications(mapped);
     } catch (e) {
       console.log("Error fetching notifications:", e);
     } finally {
-      setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
+  }, [user]);
 
-  const fetchPendingStaffInvites = async () => {
+  const fetchPendingStaffInvites = useCallback(async () => {
     if (!user) return;
     try {
       const { data } = await supabase.rpc("get_pending_staff_invites");
@@ -100,7 +120,12 @@ export default function NotificationsScreen({
     } catch (e) {
       console.log("Error fetching staff invites:", e);
     }
-  };
+  }, [user]);
+
+  useEffect(() => {
+    fetchNotifications();
+    fetchPendingStaffInvites();
+  }, [fetchNotifications, fetchPendingStaffInvites]);
 
   const triggerHaptic = async () => {
     if (Platform.OS === "web") return;
@@ -183,6 +208,10 @@ export default function NotificationsScreen({
 
   const handleNotificationPress = (notification: Notification) => {
     markAsRead(notification.id);
+    const payload = notification.data || {};
+    const relatedUserId =
+      notification.related_user_id || payload.userId || payload.connectionId;
+    const relatedEventId = notification.related_event_id || payload.eventId;
 
     // Handle different notification types
     if (
@@ -196,20 +225,22 @@ export default function NotificationsScreen({
       navigation.navigate("StaffInvitations");
     } else if (
       notification.type === "staff_response" &&
-      notification.related_event_id
+      relatedEventId
     ) {
       // Staff response - go to event dashboard
       navigation.navigate("EventRoleDashboard", {
-        eventId: notification.related_event_id,
+        eventId: relatedEventId,
       });
-    } else if (notification.related_user_id) {
+    } else if (relatedUserId) {
       navigation.navigate("ConnectionDetail", {
-        id: notification.related_user_id,
+        id: relatedUserId,
       });
-    } else if (notification.related_event_id) {
+    } else if (relatedEventId) {
       navigation.navigate("EventDetail", {
-        eventId: notification.related_event_id,
+        eventId: relatedEventId,
       });
+    } else {
+      navigation.navigate("MainTabs", { screen: "Dashboard" });
     }
   };
 
@@ -279,7 +310,7 @@ export default function NotificationsScreen({
       <BellOff size={64} color="#757575" />
       <ThemedText style={styles.emptyTitle}>No Notifications</ThemedText>
       <ThemedText style={styles.emptyText}>
-        You're all caught up! Check back later.
+        You are all caught up! Check back later.
       </ThemedText>
     </View>
   );

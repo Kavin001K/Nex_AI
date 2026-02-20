@@ -23,7 +23,7 @@ export const MetricTile: React.FC<Props> = ({
     <View style={[styles.container, style]}>
       <View style={styles.row}>
         {icon}
-        <ThemedText style={styles.label} type="small">
+        <ThemedText style={styles.label} type="small" numberOfLines={1}>
           {label}
         </ThemedText>
       </View>
@@ -31,7 +31,7 @@ export const MetricTile: React.FC<Props> = ({
         {value}
       </ThemedText>
       {delta ? (
-        <ThemedText style={styles.delta} type="small">
+        <ThemedText style={styles.delta} type="small" numberOfLines={2}>
           {delta}
         </ThemedText>
       ) : null}
@@ -53,11 +53,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+    minWidth: 0,
   },
   label: {
     color: Colors.dark.textSecondary,
     textTransform: "uppercase",
-    letterSpacing: 1,
+    letterSpacing: 0.6,
+    flex: 1,
+    minWidth: 0,
   },
   value: {
     color: Colors.dark.text,

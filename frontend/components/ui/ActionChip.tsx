@@ -33,7 +33,9 @@ export const ActionChip: React.FC<Props> = ({
         style={StyleSheet.absoluteFill}
       />
       <View style={styles.icon}>{icon}</View>
-      <ThemedText style={styles.label}>{label}</ThemedText>
+      <ThemedText style={styles.label} numberOfLines={1}>
+        {label}
+      </ThemedText>
     </Pressable>
   );
 };
@@ -45,6 +47,7 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.md,
+    minHeight: 56,
     borderRadius: BorderRadius.full,
     backgroundColor: Colors.dark.surface,
     borderWidth: 1,
