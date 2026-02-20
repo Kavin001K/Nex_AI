@@ -105,7 +105,6 @@ export async function addSampleConnections(userId: string): Promise<{
           connected_user_id: profile.id,
           relationship_strength: strength,
           connected_via: "qr_scan",
-          is_favorite: Math.random() > 0.7,
         });
 
         if (!error) {

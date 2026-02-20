@@ -22,7 +22,6 @@ import {
   UserPlus,
   ArrowLeft,
   Filter,
-  Star,
   ArrowUpDown,
   X,
   Check
@@ -44,7 +43,7 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<'all' | 'favorites'>('all');
+  const [activeFilter, setActiveFilter] = useState<'all'>('all');
 
   // --- 1. FETCH ACCEPTED CONNECTIONS ---
   const { data: connections = [], isLoading } = useQuery({
@@ -54,12 +53,10 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
       const { data, error } = await supabase
         .from('connections')
         .select(`
-                  id, relationship_strength, is_favorite, created_at, status,
+                  id, relationship_strength, created_at, status,
                   profile:connected_user_id (id, full_name, avatar_url, job_title, company_name)
               `)
         .eq('user_id', user.id)
-        // If your DB uses status, uncomment next line. For now, assume all in table are connections unless marked otherwise.
-        // .eq('status', 'accepted') 
         .order('created_at', { ascending: false });
 
       if (error) console.error("Error fetching connections:", error);
@@ -71,10 +68,9 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
         role: item.profile?.job_title,
         company: item.profile?.company_name,
         avatar: item.profile?.avatar_url,
-        isFavorite: item.is_favorite,
         strength: item.relationship_strength,
         status: item.status
-      })).filter((c: any) => c.status !== 'pending'); // Client-side filter if needed
+      })).filter((c: any) => c.status !== 'pending');
     },
     enabled: !!user
   });
@@ -137,22 +133,15 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
     queryClient.invalidateQueries({ queryKey: ['connections'] });
   };
 
-  const toggleFavorite = async (connId: string, currentStatus: boolean) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    queryClient.setQueryData(['connections', user?.id], (old: any[]) =>
-      old.map(c => c.id === connId ? { ...c, isFavorite: !currentStatus } : c)
-    );
-    await supabase.from('connections').update({ is_favorite: !currentStatus }).eq('id', connId);
-    queryClient.invalidateQueries({ queryKey: ['connections'] });
-  };
+  // Favorite functionality placeholder - requires adding is_favorite column to connections table
+  // const toggleFavorite = async (connId: string, currentStatus: boolean) => { ... };
 
   const filteredConnections = useMemo(() => {
     return connections.filter((c: any) => {
       const matchesSearch = c.name.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesFilter = activeFilter === 'all' || (activeFilter === 'favorites' && c.isFavorite);
-      return matchesSearch && matchesFilter;
+      return matchesSearch;
     });
-  }, [connections, searchQuery, activeFilter]);
+  }, [connections, searchQuery]);
 
   const renderConnectionCard = ({ item }: { item: any }) => (
     <Pressable
@@ -174,12 +163,11 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
           {item.strength > 70 && <View style={styles.onlineBadge} />}
         </View>
         <Pressable
-          onPress={() => toggleFavorite(item.id, item.isFavorite)}
           style={{ padding: 4 }}
-          accessibilityLabel={item.isFavorite ? "Remove from favorites" : "Add to favorites"}
+          accessibilityLabel="More options"
           accessibilityRole="button"
         >
-          {item.isFavorite ? <Star size={16} color="#fbbf24" fill="#fbbf24" /> : <MoreVertical size={16} color="#52525b" />}
+          <MoreVertical size={16} color="#52525b" />
         </Pressable>
       </View>
 
@@ -267,21 +255,11 @@ export default function ConnectionsScreen({ navigation }: ConnectionsScreenProps
         {/* Filters */}
         <View style={styles.filterRow} accessible={false}>
           <Pressable
-            style={[styles.filterChip, activeFilter === 'all' && styles.activeChip]}
-            onPress={() => setActiveFilter('all')}
+            style={[styles.filterChip, styles.activeChip]}
             accessibilityLabel="Show all connections"
-            accessibilityState={{ selected: activeFilter === 'all' }}
+            accessibilityState={{ selected: true }}
           >
-            <ThemedText style={[styles.chipText, activeFilter === 'all' && { color: '#FFF' }]}>All</ThemedText>
-          </Pressable>
-          <Pressable
-            style={[styles.filterChip, activeFilter === 'favorites' && styles.activeChip]}
-            onPress={() => setActiveFilter('favorites')}
-            accessibilityLabel="Show favorites only"
-            accessibilityState={{ selected: activeFilter === 'favorites' }}
-          >
-            <Star size={12} color={activeFilter === 'favorites' ? "#FFF" : "#a1a1aa"} style={{ marginRight: 4 }} />
-            <ThemedText style={[styles.chipText, activeFilter === 'favorites' && { color: '#FFF' }]}>Favorites</ThemedText>
+            <ThemedText style={[styles.chipText, { color: '#FFF' }]}>All ({connections.length})</ThemedText>
           </Pressable>
         </View>
 

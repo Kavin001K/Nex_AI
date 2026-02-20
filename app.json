@@ -59,7 +59,7 @@
       "react-native-nfc-manager"
     ],
     "experiments": {
-      "reactCompiler": true
+      "reactCompiler": false
     },
     "extra": {
       "supabaseUrl": "https://inzpachglqnwqcwlemeg.supabase.co",

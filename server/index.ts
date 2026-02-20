@@ -19,6 +19,12 @@ function setupCors(app: express.Application) {
   app.use((req, res, next) => {
     const origins = new Set<string>();
 
+    // Local development origins
+    origins.add("http://localhost:8081");
+    origins.add("http://localhost:19006");
+    origins.add("http://localhost:3000");
+    origins.add("http://127.0.0.1:8081");
+
     if (process.env.REPLIT_DEV_DOMAIN) {
       origins.add(`https://${process.env.REPLIT_DEV_DOMAIN}`);
     }
