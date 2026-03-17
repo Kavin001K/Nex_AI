@@ -20,6 +20,8 @@ import { ThemedText } from "@/components/ThemedText";
 
 // Screens
 import AuthScreen from "@/screens/AuthScreen";
+import ForgotPasswordScreen from "@/screens/ForgotPasswordScreen";
+import ResetPasswordScreen from "@/screens/ResetPasswordScreen";
 import OnboardingScreen from "@/screens/OnboardingScreen";
 import ProfileSetupScreen from "@/screens/ProfileSetupScreen";
 import NetworkingDashboard from "@/screens/NetworkingDashboard";
@@ -100,6 +102,8 @@ export type RootStackParamList = {
   ProfileManagement: undefined;
   MainTabs: undefined;
   App: undefined;
+  ForgotPassword: undefined;
+  ResetPassword: undefined;
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -318,6 +322,7 @@ export default function RootStackNavigator() {
             <Stack.Screen name="Onboarding" component={OnboardingScreen} />
           )}
           <Stack.Screen name="Auth" component={AuthScreen} />
+          <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
         </Stack.Group>
       ) : status === "PROFILE_INCOMPLETE" ? (
         <Stack.Screen
@@ -331,6 +336,7 @@ export default function RootStackNavigator() {
       ) : (
         <Stack.Screen name="App" component={AuthenticatedNavigator} />
       )}
+      <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
     </Stack.Navigator>
   );
 }

@@ -43,6 +43,15 @@ function AppContent() {
     initNotifications();
   }, [navigationRef]);
 
+  const linking = {
+    prefixes: ["nexai://"],
+    config: {
+      screens: {
+        ResetPassword: "reset-password",
+      },
+    },
+  };
+
   return (
     <>
       <RealtimeManager />
@@ -51,7 +60,7 @@ function AppContent() {
         <OfflineBanner />
       </View>
 
-      <NavigationContainer ref={navigationRef}>
+      <NavigationContainer ref={navigationRef} linking={linking}>
         <RootStackNavigator />
       </NavigationContainer>
       <StatusBar style="light" />

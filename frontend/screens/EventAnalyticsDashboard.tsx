@@ -167,20 +167,20 @@ export default function EventAnalyticsDashboard({
   };
 
   const loadDashboard = async () => {
-    const { data, error } = await supabase.rpc("get_organizer_dashboard");
+    const { data, error } = await supabase.rpc("get_organizer_dashboard" as any);
 
-    if (!error && data?.success) {
-      setSummary(data.summary);
-      setEvents(data.events || []);
+    if (!error && (data as any)?.success) {
+      setSummary((data as any).summary);
+      setEvents((data as any).events || []);
     }
   };
 
   const loadEventAnalytics = async (id: string) => {
-    const { data, error } = await supabase.rpc("get_event_analytics", {
+    const { data, error } = await supabase.rpc("get_event_analytics" as any, {
       p_event_id: id,
     });
 
-    if (!error && data?.success) {
+    if (!error && (data as any)?.success) {
       // Fetch staff counts
       const { count: volunteerCount } = await supabase
         .from("event_roles")
@@ -201,7 +201,7 @@ export default function EventAnalyticsDashboard({
         .eq("role", "coordinator");
 
       setAnalytics({
-        ...data.analytics,
+        ...(data as any).analytics,
         staff: {
           total:
             (volunteerCount || 0) +
@@ -209,7 +209,7 @@ export default function EventAnalyticsDashboard({
             (coordinatorCount || 0),
           volunteers: volunteerCount || 0,
           organizers: organizerCount || 0,
-          coordinators: coordinatorCount || 0,
+          coordinator: coordinatorCount || 0,
         },
       });
     }
@@ -531,58 +531,99 @@ export default function EventAnalyticsDashboard({
     setIsExporting(true);
 
     try {
-      const lines: string[] = [];
-      const safe = (v: any) => (v === null || v === undefined ? "" : `${v}`);
+      // Generate the workbook
+      const wb = await generateExcelWorkbook();
 
-      lines.push("Metric,Value");
-      lines.push(`Title,"${analytics.title.replace(/\"/g, '""')}"`);
-      lines.push(`Status,${analytics.event_status}`);
-      lines.push(`Registrations,${analytics.registrations.total}`);
-      lines.push(`Confirmed,${analytics.registrations.confirmed}`);
-      lines.push(`Pending,${analytics.registrations.pending}`);
-      lines.push(`Cancelled,${analytics.registrations.cancelled}`);
-      lines.push(`Checked In,${analytics.attendance.checked_in}`);
-      lines.push(`Checked Out,${analytics.attendance.checked_out}`);
-      lines.push(`Attendance Rate,${analytics.attendance.attendance_rate}%`);
-      lines.push(`Capacity,${safe(analytics.capacity.current)}/${safe(analytics.capacity.max)}`);
-      lines.push(`Revenue,${analytics.revenue.total} ${analytics.revenue.currency}`);
-      lines.push("");
-      lines.push("Attendees");
-      lines.push("Name,Email,Ticket,Status,Check In,Check Out");
-      attendees.forEach((a) => {
-        const row = [
-          `"${(a.name || "").replace(/\"/g, '""')}"`,
-          `"${(a.email || "").replace(/\"/g, '""')}"`,
-          `"${(a.ticket_type || "").replace(/\"/g, '""')}"`,
-          a.status || "",
-          a.check_in_time || "",
-          a.check_out_time || "",
-        ].join(",");
-        lines.push(row);
+      if (!wb) {
+        throw new Error("Failed to generate workbook");
+      }
+
+      // Import XLSX again (it's already imported in generateExcelWorkbook but for type safety/clarity)
+      const XLSX = await import("xlsx");
+
+      // Write the workbook as a base64 string
+      const wbout = XLSX.write(wb, {
+        type: "base64",
+        bookType: "xlsx",
       });
 
-      const csv = lines.join("\n");
-      const fileName = `${analytics.title.replace(/[^a-z0-9]/gi, "_")}_Report_${new Date().toISOString().split("T")[0]}.csv`;
-      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      const fileName = `${analytics.title.replace(/[^a-z0-9]/gi, "_")}_Report_${new Date().toISOString().split("T")[0]}.xlsx`;
+      const fileUri = `${(FileSystem as any).cacheDirectory}${fileName}`;
 
-      await FileSystem.writeAsStringAsync(fileUri, csv, {
-        encoding: FileSystem.EncodingType.UTF8,
+      // Write to file system
+      await FileSystem.writeAsStringAsync(fileUri, wbout, {
+        encoding: (FileSystem as any).EncodingType.Base64,
       });
 
       const isAvailable = await Sharing.isAvailableAsync();
       if (isAvailable) {
         await Sharing.shareAsync(fileUri, {
-          mimeType: "text/csv",
+          mimeType:
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           dialogTitle: "Export Event Report",
-          UTI: "public.comma-separated-values-text",
+          UTI: "com.microsoft.excel.xlsx",
         });
-        Alert.alert("Success", "CSV report exported successfully!");
+        Alert.alert("Success", "Excel report exported successfully!");
       } else {
         Alert.alert("Success", `File saved to: ${fileUri}`);
       }
     } catch (error: any) {
       console.log("Export error:", error);
-      Alert.alert("Error", "Failed to export data. Please try again.");
+      Alert.alert("Error", "Failed to export Excel data. Falling back to CSV...");
+
+      // Fallback to CSV if Excel fails
+      try {
+        const lines: string[] = [];
+        const safe = (v: any) => (v === null || v === undefined ? "" : `${v}`);
+
+        lines.push("Metric,Value");
+        lines.push(`Title,"${analytics.title.replace(/\"/g, '""')}"`);
+        lines.push(`Status,${analytics.event_status}`);
+        lines.push(`Registrations,${analytics.registrations.total}`);
+        lines.push(`Confirmed,${analytics.registrations.confirmed}`);
+        lines.push(`Pending,${analytics.registrations.pending}`);
+        lines.push(`Cancelled,${analytics.registrations.cancelled}`);
+        lines.push(`Checked In,${analytics.attendance.checked_in}`);
+        lines.push(`Checked Out,${analytics.attendance.checked_out}`);
+        lines.push(`Attendance Rate,${analytics.attendance.attendance_rate}%`);
+        lines.push(
+          `Capacity,${safe(analytics.capacity.current)}/${safe(analytics.capacity.max)}`,
+        );
+        lines.push(
+          `Revenue,${analytics.revenue.total} ${analytics.revenue.currency}`,
+        );
+        lines.push("");
+        lines.push("Attendees");
+        lines.push("Name,Email,Ticket,Status,Check In,Check Out");
+        attendees.forEach((a) => {
+          const row = [
+            `"${(a.name || "").replace(/\"/g, '""')}"`,
+            `"${(a.email || "").replace(/\"/g, '""')}"`,
+            `"${(a.ticket_type || "").replace(/\"/g, '""')}"`,
+            a.status || "",
+            a.check_in_time || "",
+            a.check_out_time || "",
+          ].join(",");
+          lines.push(row);
+        });
+
+        const csv = lines.join("\n");
+        const csvFileName = `${analytics.title.replace(/[^a-z0-9]/gi, "_")}_Report_${new Date().toISOString().split("T")[0]}.csv`;
+        const csvFileUri = `${(FileSystem as any).cacheDirectory}${csvFileName}`;
+
+        await FileSystem.writeAsStringAsync(csvFileUri, csv, {
+          encoding: (FileSystem as any).EncodingType.UTF8,
+        });
+
+        await Sharing.shareAsync(csvFileUri, {
+          mimeType: "text/csv",
+          dialogTitle: "Export Event Report (CSV Fallback)",
+          UTI: "public.comma-separated-values-text",
+        });
+      } catch (fallbackError) {
+        console.log("Fallback export error:", fallbackError);
+        Alert.alert("Error", "Failed to export data. Please try again.");
+      }
     } finally {
       setIsExporting(false);
     }

@@ -24,6 +24,8 @@ import {
 } from "lucide-react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
+import { decode } from "base64-arraybuffer";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
@@ -276,6 +278,7 @@ function AddButton({ onPress, label }: { onPress: () => void; label: string }) {
 export default function ProfileManagementScreen({ navigation }: { navigation: NativeStackNavigationProp<any> }) {
     const insets = useSafeAreaInsets();
     const { user, refreshProfile } = useAuth();
+    const queryClient = useQueryClient();
     const [activeTab, setActiveTab] = useState("identity");
     const [saving, setSaving] = useState(false);
     const [loading, setLoading] = useState(true);
@@ -384,13 +387,13 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
         try {
             const fileExt = uri.split('.').pop()?.toLowerCase() || (type === "resume" ? "pdf" : "jpg");
             const fileName = `${user.id}/${type}_${Date.now()}.${fileExt}`;
-            const bucket = type === "avatar" || type === "banner" ? "avatars" : "resumes"; // Adjust buckets as needed
+            const bucket = type === "avatar" || type === "banner" ? "avatars" : "resumes";
 
-            // For Expo, we need to read file as blob or base64
-            const response = await fetch(uri);
-            const blob = await response.blob();
+            // Read file and parse as arraybuffer
+            const base64Str = await FileSystem.readAsStringAsync(uri, { encoding: 'base64' });
+            const arrayBuffer = decode(base64Str);
 
-            const { error: uploadError } = await supabase.storage.from(bucket).upload(fileName, blob, { upsert: true, contentType: type === "resume" ? "application/pdf" : `image/${fileExt}` });
+            const { error: uploadError } = await supabase.storage.from(bucket).upload(fileName, arrayBuffer, { upsert: true, contentType: type === "resume" ? "application/pdf" : `image/${fileExt}` });
             if (uploadError) throw uploadError;
 
             const { data: urlData } = supabase.storage.from(bucket).getPublicUrl(fileName);
@@ -400,10 +403,20 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
             const field = type === "avatar" ? "avatar_url" : type === "banner" ? "banner_url" : "resume_url";
             await supabase.from("profiles").update({ [field]: publicUrl }).eq("id", user.id);
 
+            // If it's an avatar, update Supabase user metadata too so the Navbar sees it immediately from the session
+            if (type === "avatar") {
+                await supabase.auth.updateUser({
+                    data: { avatar_url: publicUrl },
+                });
+            }
+
             // Update State
             if (type === "avatar") setAvatarUrl(publicUrl);
             if (type === "banner") setBannerUrl(publicUrl);
             if (type === "resume") setResumeUrl(publicUrl);
+
+            // Force global refresh for other screens reading the react-query data
+            queryClient.invalidateQueries({ queryKey: ["profile", user.id] });
 
             if (refreshProfile) await refreshProfile();
 
@@ -460,8 +473,6 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
     }, [identity, skills]);
 
     // ── Save with Optimistic Updates ──
-    const queryClient = useQueryClient();
-
     const updateProfileMutation = useMutation({
         mutationFn: async (profileUpdate: any) => {
             const { error } = await supabase.from("profiles").update(profileUpdate).eq("id", user!.id);
@@ -530,7 +541,11 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
 
             if (refreshProfile) await refreshProfile();
             await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-            Alert.alert("Saved Successfully", "Your profile intelligence has been updated.");
+            Alert.alert(
+                "Saved Successfully", 
+                "Your profile intelligence has been updated.",
+                [{ text: "OK", onPress: () => navigation.goBack() }]
+            );
         } catch (e: any) {
             Alert.alert("Error", e.message || "Failed to save.");
         } finally { setSaving(false); }
@@ -617,7 +632,7 @@ export default function ProfileManagementScreen({ navigation }: { navigation: Na
             {/* Avatar & Banner Edit */}
             <View style={{ alignItems: "center", marginBottom: 24 }}>
                 <View style={{ width: 100, height: 100, borderRadius: 50, borderWidth: 3, borderColor: C.accent, overflow: "hidden", backgroundColor: C.cardDark }}>
-                    {avatarUrl ? <Image source={{ uri: avatarUrl?.startsWith("http") ? `${avatarUrl}?width=200&height=200&resize=cover` : avatarUrl }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : <User size={50} color={C.textMuted} style={{ margin: 25 }} />}
+                    {avatarUrl ? <Image source={{ uri: avatarUrl?.startsWith("http") ? `${avatarUrl}${avatarUrl.includes("?") ? "&" : "?"}width=200&height=200&resize=cover` : avatarUrl }} style={{ width: "100%", height: "100%" }} contentFit="cover" /> : <User size={50} color={C.textMuted} style={{ margin: 25 }} />}
                 </View>
                 <Pressable onPress={() => pickImage("avatar")} style={{ marginTop: -20, backgroundColor: C.accent, padding: 6, borderRadius: 20, borderWidth: 2, borderColor: C.bg }}>
                     {isUploading && uploadType === "avatar" ? <ActivityIndicator size="small" color={C.white} /> : <Camera size={14} color={C.white} />}

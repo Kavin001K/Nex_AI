@@ -35,6 +35,7 @@ import { ThemedText } from "@/components/ThemedText";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
+import { useNavigation } from "@react-navigation/native";
 
 const { width, height } = Dimensions.get("window");
 
@@ -173,6 +174,7 @@ const AnimatedInput = ({
 
 export default function AuthScreen() {
     const insets = useSafeAreaInsets();
+    const navigation = useNavigation();
     const { signIn, signUp, signInWithGoogle, loading: authLoading } = useAuth();
 
     const [isLogin, setIsLogin] = useState(true);
@@ -350,7 +352,7 @@ export default function AuthScreen() {
                                 <Pressable
                                     onPress={() => {
                                         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                                        Alert.alert("Reset Password", "Coming soon!");
+                                        (navigation as any).navigate("ForgotPassword");
                                     }}
                                     style={{ alignSelf: "flex-end" }}
                                     hitSlop={10}

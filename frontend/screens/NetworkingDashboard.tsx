@@ -7,8 +7,8 @@ import {
   Dimensions,
   Platform,
   RefreshControl,
-  Image,
 } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import Animated, { FadeIn } from "react-native-reanimated";
@@ -21,8 +21,12 @@ import {
   QrCode,
   ChevronRight,
   Bell,
+  Users,
+  Globe,
 } from "lucide-react-native";
+import { AnimatedNodeBackground } from "@/components/AnimatedNodeBackground";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useFocusEffect } from "@react-navigation/native";
 import QRCode from "react-native-qrcode-svg";
@@ -59,6 +63,8 @@ interface Profile {
   professional_category?: string | null;
   email?: string | null;
   card_theme?: string | null;
+  website_url?: string | null;
+  username?: string | null;
 }
 
 // ============================================
@@ -93,7 +99,6 @@ export default function NetworkingDashboard({
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
-  const [avatarError, setAvatarError] = useState(false);
 
   const currentTheme =
     CARD_THEMES.find((t) => t.id === profile?.card_theme) || CARD_THEMES[0];
@@ -138,10 +143,10 @@ export default function NetworkingDashboard({
   );
 
   const qrValue = useMemo(() => {
-    const id = profile?.id || user?.id;
-    if (!id) return "https://nex.ai/profile";
-    return `https://nex.ai/profile/${id}`;
-  }, [profile?.id, user?.id]);
+    const identifier = profile?.username || user?.id;
+    if (!identifier) return "https://nexai.com";
+    return `https://${identifier}.nexai.com`;
+  }, [profile?.username, user?.id]);
 
   useFocusEffect(
     useCallback(() => {
@@ -273,123 +278,171 @@ export default function NetworkingDashboard({
         }}
       >
         {isCardBack ? (
-          <LinearGradient
-            colors={["#0b1f3b", "#142f5e", "#0b1f3b"]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.profileCardGradient}
-          >
-            <View style={styles.cardBackHeader}>
-              <ThemedText style={styles.cardBackTitle}>Share instantly</ThemedText>
-              <ThemedText style={styles.cardBackSubtitle}>
-                Scan to connect with {profile?.full_name?.split(" ")[0] || "me"}
-              </ThemedText>
-            </View>
-            <View style={styles.qrContainer}>
+          <View style={[styles.cardInnerContainer, { backgroundColor: '#0B1F3B', padding: 20, alignItems: 'center', justifyContent: 'center' }]}>
+            {/* Top: Scene to Connect */}
+            <ThemedText style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 16 }}>
+               Scene to Connect
+            </ThemedText>
+
+            {/* Center: QR Code */}
+            <View style={{
+                backgroundColor: '#FFFFFF',
+                borderRadius: 16,
+                padding: 10,
+                shadowColor: '#000',
+                shadowOpacity: 0.1,
+                shadowOffset: { width: 0, height: 4 },
+                shadowRadius: 10,
+                elevation: 3,
+                marginBottom: 16,
+            }}>
               <QRCode
                 value={qrValue}
-                size={160}
+                size={100}
                 backgroundColor="transparent"
-                color="#FFFFFF"
+                color="#000000"
               />
             </View>
-            <View style={styles.cardBackFooter}>
-              <ThemedText style={styles.qrHint}>Tip: flip back to view details</ThemedText>
+
+            {/* URL Link */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 12 }}>
+               <Globe size={14} color="#6A92E4" />
+               <ThemedText style={{ color: 'rgba(255,255,255,0.85)', fontSize: 13, fontWeight: '500' }}>
+                 {`${profile?.username || "user"}.nexai.com`}
+               </ThemedText>
             </View>
-          </LinearGradient>
+
+            {/* Bottom-left: Nex.Ai watermark */}
+            <View style={{ position: 'absolute', bottom: 12, left: 16 }}>
+              <ThemedText style={{ color: 'rgba(255,255,255,0.3)', fontSize: 10, fontWeight: '700', letterSpacing: 0.8 }}>
+                 NEX_AI
+              </ThemedText>
+            </View>
+          </View>
         ) : (
-          <LinearGradient
-            colors={currentTheme.colors as any}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.profileCardGradient}
-          >
-            <LinearGradient
-              colors={["rgba(255,255,255,0.08)", "rgba(0,0,0,0.05)"]}
-              style={StyleSheet.absoluteFill}
-            />
-
-            <View style={styles.cardContentContainer}>
-              <View style={styles.cardTopRow}>
-                <View style={styles.avatarContainer}>
-                  {profile?.avatar_url && !avatarError ? (
-                    <Image
-                      source={{ uri: getOptimizedImageUrl(profile.avatar_url, 220) || undefined }}
-                      style={styles.cardAvatar}
-                      onError={() => setAvatarError(true)}
-                    />
-                  ) : (
-                    <View style={[styles.cardAvatar, styles.cardAvatarPlaceholder]}>
-                      <ThemedText style={styles.avatarInitialsText}>
-                        {profile?.full_name?.charAt(0) || "U"}
-                      </ThemedText>
-                    </View>
-                  )}
-                </View>
-
-                <View style={styles.logoBadge}>
-                  <View style={[styles.brandDot, { backgroundColor: currentTheme.accent }]} />
-                  <ThemedText style={styles.brandText}>NEX</ThemedText>
+          <View style={[styles.cardInnerContainer, { backgroundColor: '#0B1F3B', padding: 16, flexDirection: 'column' }]}>
+            <View style={{ flexDirection: 'row', flex: 1 }}>
+              {/* Left Column: Avatar */}
+              <View style={{ width: '40%' }}>
+                <View style={{ 
+                    borderRadius: 16, 
+                    flex: 1, 
+                    overflow: 'hidden',
+                    alignItems: 'center', 
+                    justifyContent: 'center',
+                    backgroundColor: 'rgba(255,255,255,0.08)',
+                }}>
+                   {profile?.avatar_url ? (
+                      <Image
+                        source={{ uri: getOptimizedImageUrl(profile.avatar_url, 400) || undefined }}
+                        style={{ width: '100%', height: '100%' }}
+                        contentFit="cover"
+                        transition={200}
+                      />
+                    ) : (
+                      <View style={{ width: '100%', height: '100%', backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center' }}>
+                        <ThemedText style={{ fontSize: 32, fontWeight: '800', color: '#FFF' }}>
+                          {profile?.full_name?.charAt(0) || "U"}
+                        </ThemedText>
+                      </View>
+                    )}
                 </View>
               </View>
 
-              <View style={styles.cardIdentity}>
-                <ThemedText style={styles.tradName} numberOfLines={1}>
+              {/* Right Column: Info & Stats */}
+              <View style={{ flex: 1, paddingLeft: 12 }}>
+                <ThemedText style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '800', marginBottom: 2 }} numberOfLines={1}>
                   {profile?.full_name || "Your Name"}
                 </ThemedText>
-                <ThemedText style={styles.tradRole} numberOfLines={2}>
+                
+                <ThemedText style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, fontWeight: '500', marginBottom: 12 }} numberOfLines={1}>
                   {profile?.job_title || profile?.headline || "Title / Role"}
                 </ThemedText>
-                <View style={styles.tagRow}>
-                  {profile?.company_name ? (
-                    <View style={styles.tagPill}>
-                      <ThemedText style={styles.tagText} numberOfLines={1}>
-                        {profile.company_name}
-                      </ThemedText>
-                    </View>
-                  ) : null}
-                  <View style={[styles.tagPill, styles.statusPill]}>
-                    <View style={styles.statusDot} />
-                    <ThemedText style={styles.tagText}>Available</ThemedText>
-                  </View>
+
+
+
+                {/* Stats Row */}
+                <View style={{ flexDirection: 'row', gap: 8, flex: 1, alignItems: 'center' }}>
+                   {/* Conex Stat */}
+                   <View style={{ 
+                       flex: 1, 
+                       backgroundColor: 'rgba(255,255,255,0.08)', 
+                       borderRadius: 10, 
+                       paddingVertical: 10, 
+                       alignItems: 'center',
+                       borderWidth: 1,
+                       borderColor: 'rgba(255,255,255,0.1)',
+                   }}>
+                       <ThemedText style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '800', marginBottom: 0 }}>
+                         {profile?.connection_count ?? recentConnections.length ?? 0}
+                       </ThemedText>
+                       <ThemedText style={{ color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '500' }}>
+                         Conex
+                       </ThemedText>
+                   </View>
+
+                   {/* Events Stat */}
+                   <View style={{ 
+                       flex: 1, 
+                       backgroundColor: 'rgba(255,255,255,0.08)', 
+                       borderRadius: 10, 
+                       paddingVertical: 10, 
+                       alignItems: 'center',
+                       borderWidth: 1,
+                       borderColor: 'rgba(255,255,255,0.1)',
+                   }}>
+                       <ThemedText style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '800', marginBottom: 0 }}>
+                         {upcomingEvents.length}
+                       </ThemedText>
+                       <ThemedText style={{ color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '500' }}>
+                         Events
+                       </ThemedText>
+                   </View>
                 </View>
               </View>
-
-              <View style={styles.cardBottomRow}>
-                <View style={styles.contactInfo}>
-                  <View style={styles.contactItem}>
-                    <MapPin size={14} color="rgba(255,255,255,0.8)" />
-                    <ThemedText style={styles.contactText} numberOfLines={1}>
-                      {profile?.city || profile?.country || "Tap to set location"}
-                    </ThemedText>
-                  </View>
-                </View>
-
-                <Pressable
-                  style={styles.viewCardBtn}
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    rootNavigation?.navigate("MyCard");
-                  }}
-                >
-                  <ThemedText style={styles.viewCardText}>View card</ThemedText>
-                  <ChevronRight size={14} color="#0B1F3B" />
-                </Pressable>
-              </View>
-              <ThemedText style={styles.flipHint}>Tap the card to flip & share your QR</ThemedText>
             </View>
-          </LinearGradient>
+
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', marginTop: 12 }}>
+              {/* Bottom-left: Nex.Ai */}
+              <ThemedText style={{ color: 'rgba(255,255,255,0.4)', fontSize: 11, fontWeight: '700', letterSpacing: 0.8 }}>
+                 NEX_AI
+              </ThemedText>
+
+              {/* Bottom-right: View Card Button */}
+              <Pressable 
+                onPress={async (e) => {
+                  e.stopPropagation();
+                  if (Platform.OS !== "web") {
+                    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                  }
+                  setIsCardBack(true);
+                }}
+                style={({ pressed }) => ({
+                  backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)',
+                  paddingHorizontal: 14,
+                  paddingVertical: 8,
+                  borderRadius: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  transform: [{ scale: pressed ? 0.97 : 1 }]
+                })}
+              >
+                <ThemedText style={{ color: '#FFF', fontSize: 12, fontWeight: '800' }}>View Card</ThemedText>
+                <ChevronRight size={14} color="#FFF" />
+              </Pressable>
+            </View>
+          </View>
+
         )}
       </Pressable>
     </Animated.View>
   );
 
+
   return (
     <View style={styles.container}>
-      <LinearGradient
-        colors={[Colors.dark.background, Colors.dark.backgroundSecondary]}
-        style={StyleSheet.absoluteFill}
-      />
+      <AnimatedNodeBackground />
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={[
@@ -512,6 +565,7 @@ export default function NetworkingDashboard({
                           undefined,
                       }}
                       style={StyleSheet.absoluteFill}
+                      contentFit="cover"
                     />
                   ) : (
                     <LinearGradient
@@ -652,7 +706,7 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 10,
     width: "100%",
-    aspectRatio: 1.3,
+    aspectRatio: 1.58, // Traditional rectangle ratio
   },
   profileCard: {
     borderRadius: BorderRadius.xl,
@@ -667,169 +721,152 @@ const styles = StyleSheet.create({
     height: "100%",
     width: "100%",
   },
-  cardContentContainer: {
+  // ===================================
+  // NEW CARD PROILE STYLES
+  // ===================================
+  cardInnerContainer: {
     flex: 1,
+    overflow: "hidden",
+  },
+  cardContentNew: {
+    flex: 1,
+    padding: 16,
     justifyContent: "space-between",
-    gap: 14,
   },
-  tagRow: {
+  cardTopRowNew: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginTop: 6,
+    gap: 12,
   },
-  tagPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.12)",
+  avatarContainerNew: {
+    shadowColor: "#000",
+    shadowOpacity: 0.3,
+    shadowOffset: { width: 0, height: 4 },
+    shadowRadius: 8,
   },
-  statusPill: {
-    backgroundColor: "rgba(0,194,255,0.15)",
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: "#34D399",
-    marginRight: 6,
-  },
-  tagText: {
-    color: "#E8EDF5",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  cardTopRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-  },
-  logoBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    opacity: 0.9,
-  },
-  brandDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    marginRight: 6,
-  },
-  brandText: {
-    color: "#FFF",
-    fontWeight: "700",
-    fontSize: 12,
-    letterSpacing: 2,
-    fontFamily: Platform.OS === "ios" ? "Courier" : "monospace",
-  },
-  avatarContainer: {},
-  cardAvatar: {
+  cardAvatarNew: {
     width: 64,
     height: 64,
     borderRadius: 32,
     borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.85)",
+    borderColor: "rgba(255,255,255,0.9)",
   },
-  cardAvatarPlaceholder: {
-    backgroundColor: "#334155",
+  cardAvatarPlaceholderNew: {
+    backgroundColor: "#1E293B",
     alignItems: "center",
     justifyContent: "center",
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.8)",
   },
-  avatarInitialsText: {
-    fontSize: 22,
-    fontWeight: "700",
-    color: "#FFF",
-  },
-  cardIdentity: {
-    marginTop: 10,
-  },
-  tradName: {
-    color: "#FFF",
+  avatarInitialsTextNew: {
     fontSize: 24,
     fontWeight: "800",
+    color: "#FFF",
+  },
+  cardTypographyNew: {
+    flex: 1,
+    justifyContent: "center",
+  },
+  nameTextNew: {
+    color: "#FFFFFF",
+    fontSize: 18,
+    fontWeight: "800",
     letterSpacing: -0.5,
-    marginBottom: 4,
+    marginBottom: 2,
     textShadowColor: "rgba(0,0,0,0.5)",
     textShadowOffset: { width: 0, height: 1 },
-    textShadowRadius: 2,
+    textShadowRadius: 3,
   },
-  tradRole: {
-    color: "rgba(255,255,255,0.9)",
-    fontSize: 15,
+  titleTextNew: {
+    color: "rgba(255,255,255,0.75)",
+    fontSize: 12,
     fontWeight: "500",
     marginBottom: 4,
   },
-  tradCompany: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 13,
-    fontWeight: "400",
+  taglineTextNew: {
+    color: "#FFFFFF",
+    fontSize: 15,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+    textShadowColor: "rgba(0,0,0,0.5)",
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 3,
   },
-  cardBottomRow: {
+  statPanelsContainer: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-end",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.1)",
+    borderRadius: 12,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.15)",
+    marginTop: 8,
   },
-  contactInfo: {
+  statPanel: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
     gap: 4,
   },
-  contactItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  contactText: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 12,
-    fontWeight: "400",
-    },
-  flipHint: {
-    color: "rgba(255,255,255,0.7)",
-    fontSize: 12,
-    marginTop: 10,
-    textAlign: "right",
-  },
-  tapHintBadge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
+  statPanelDivider: {
+    width: 1,
+    height: "80%",
     backgroundColor: "rgba(255,255,255,0.15)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
+    marginHorizontal: 8,
   },
-  tapHintText: {
-    color: "#FFF",
-    fontSize: 11,
-    fontWeight: "600",
-    letterSpacing: 0.5,
+  statPanelValue: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "700",
   },
-  viewCardBtn: {
+  statPanelValueView: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+    marginTop: 2,
+    marginBottom: 2,
+  },
+  statPanelLabel: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 10,
+    fontWeight: "500",
+  },
+  cardBottomRowNew: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
+    justifyContent: "space-between",
+    marginTop: 8,
+  },
+  logoTextNew: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    fontSize: 14,
+    opacity: 0.9,
+    letterSpacing: 0.5,
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  urlPillContainer: {
+    flex: 1,
+    alignItems: "center",
+  },
+  urlPillNew: {
+    backgroundColor: "#3B82F6",
+    paddingHorizontal: 16,
+    paddingVertical: 6,
     borderRadius: 999,
-    shadowColor: "#000",
-    shadowOpacity: 0.2,
+    shadowColor: "#3B82F6",
+    shadowOpacity: 0.4,
     shadowOffset: { width: 0, height: 4 },
-    shadowRadius: 6,
+    shadowRadius: 8,
+    elevation: 4,
   },
-  viewCardText: {
-    color: "#0B1F3B",
-    fontWeight: "700",
-    fontSize: 13,
+  urlPillTextNew: {
+    color: "#FFFFFF",
+    fontSize: 12,
+    fontWeight: "600",
+    letterSpacing: 0.3,
   },
+
+  // ===================================
   cardBackHeader: {
     alignItems: "flex-start",
     gap: 4,

@@ -3,7 +3,7 @@ import { Session, User } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-type AuthStatus = "IDLE" | "CHECKING" | "AUTHENTICATED" | "UNAUTHENTICATED";
+type AuthStatus = "IDLE" | "CHECKING" | "AUTHENTICATED" | "UNAUTHENTICATED" | "PROFILE_INCOMPLETE";
 
 interface AuthContextType {
   user: User | null;

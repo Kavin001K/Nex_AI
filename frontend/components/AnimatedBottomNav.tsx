@@ -9,7 +9,8 @@
  */
 
 import React from "react";
-import { StyleSheet, View, Pressable, Platform, Image } from "react-native";
+import { StyleSheet, View, Pressable, Platform } from "react-native";
+import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import * as Haptics from "expo-haptics";
 import Animated, {
@@ -95,6 +96,8 @@ function TabButton({
               <Image
                 source={{ uri: avatarUrl }}
                 style={[styles.avatar, isActive && styles.avatarActive]}
+                contentFit="cover"
+                transition={200}
               />
             ) : (
               <View style={[styles.avatarPlaceholder, isActive && styles.avatarPlaceholderActive]}>
