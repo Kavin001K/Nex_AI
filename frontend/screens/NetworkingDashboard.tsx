@@ -278,9 +278,9 @@ export default function NetworkingDashboard({
         }}
       >
         {isCardBack ? (
-          <View style={[styles.cardInnerContainer, { backgroundColor: '#0B1F3B', padding: 20, alignItems: 'center', justifyContent: 'center' }]}>
+          <View style={[styles.cardInnerContainer, { backgroundColor: currentTheme.colors[0], padding: 20, alignItems: 'center', justifyContent: 'center' }]}>
             {/* Top: Scene to Connect */}
-            <ThemedText style={{ color: '#FFFFFF', fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 16 }}>
+            <ThemedText style={{ color: currentTheme.textColor, fontSize: 18, fontWeight: '800', textAlign: 'center', marginBottom: 16 }}>
                Scene to Connect
             </ThemedText>
 
@@ -300,14 +300,14 @@ export default function NetworkingDashboard({
                 value={qrValue}
                 size={100}
                 backgroundColor="transparent"
-                color="#000000"
+                color={currentTheme.accent}
               />
             </View>
 
             {/* URL Link */}
             <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 12 }}>
-               <Globe size={14} color="#6A92E4" />
-               <ThemedText style={{ color: 'rgba(255,255,255,0.85)', fontSize: 13, fontWeight: '500' }}>
+               <Globe size={14} color={currentTheme.accent} />
+               <ThemedText style={{ color: currentTheme.textColor + 'DD', fontSize: 13, fontWeight: '500' }}>
                  {`${profile?.username || "user"}.nexai.com`}
                </ThemedText>
             </View>
@@ -320,7 +320,7 @@ export default function NetworkingDashboard({
             </View>
           </View>
         ) : (
-          <View style={[styles.cardInnerContainer, { backgroundColor: '#0B1F3B', padding: 16, flexDirection: 'column' }]}>
+          <View style={[styles.cardInnerContainer, { backgroundColor: currentTheme.colors[0], padding: 16, flexDirection: 'column' }]}>
             <View style={{ flexDirection: 'row', flex: 1 }}>
               {/* Left Column: Avatar */}
               <View style={{ width: '40%' }}>
@@ -330,7 +330,7 @@ export default function NetworkingDashboard({
                     overflow: 'hidden',
                     alignItems: 'center', 
                     justifyContent: 'center',
-                    backgroundColor: 'rgba(255,255,255,0.08)',
+                    backgroundColor: currentTheme.colors[1] + '40',
                 }}>
                    {profile?.avatar_url ? (
                       <Image
@@ -340,7 +340,7 @@ export default function NetworkingDashboard({
                         transition={200}
                       />
                     ) : (
-                      <View style={{ width: '100%', height: '100%', backgroundColor: '#3B82F6', alignItems: 'center', justifyContent: 'center' }}>
+                      <View style={{ width: '100%', height: '100%', backgroundColor: currentTheme.accent, alignItems: 'center', justifyContent: 'center' }}>
                         <ThemedText style={{ fontSize: 32, fontWeight: '800', color: '#FFF' }}>
                           {profile?.full_name?.charAt(0) || "U"}
                         </ThemedText>
@@ -351,11 +351,11 @@ export default function NetworkingDashboard({
 
               {/* Right Column: Info & Stats */}
               <View style={{ flex: 1, paddingLeft: 12 }}>
-                <ThemedText style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '800', marginBottom: 2 }} numberOfLines={1}>
+                <ThemedText style={{ color: currentTheme.textColor, fontSize: 20, fontWeight: '800', marginBottom: 2 }} numberOfLines={1}>
                   {profile?.full_name || "Your Name"}
                 </ThemedText>
                 
-                <ThemedText style={{ color: 'rgba(255,255,255,0.6)', fontSize: 13, fontWeight: '500', marginBottom: 12 }} numberOfLines={1}>
+                <ThemedText style={{ color: currentTheme.textColor + '99', fontSize: 13, fontWeight: '500', marginBottom: 12 }} numberOfLines={1}>
                   {profile?.job_title || profile?.headline || "Title / Role"}
                 </ThemedText>
 
@@ -366,17 +366,17 @@ export default function NetworkingDashboard({
                    {/* Conex Stat */}
                    <View style={{ 
                        flex: 1, 
-                       backgroundColor: 'rgba(255,255,255,0.08)', 
+                       backgroundColor: currentTheme.colors[1] + '40', 
                        borderRadius: 10, 
                        paddingVertical: 10, 
                        alignItems: 'center',
                        borderWidth: 1,
-                       borderColor: 'rgba(255,255,255,0.1)',
+                       borderColor: currentTheme.accent + '20',
                    }}>
-                       <ThemedText style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '800', marginBottom: 0 }}>
+                       <ThemedText style={{ color: currentTheme.textColor, fontSize: 22, fontWeight: '800', marginBottom: 0 }}>
                          {profile?.connection_count ?? recentConnections.length ?? 0}
                        </ThemedText>
-                       <ThemedText style={{ color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '500' }}>
+                       <ThemedText style={{ color: currentTheme.textColor + '99', fontSize: 11, fontWeight: '500' }}>
                          Conex
                        </ThemedText>
                    </View>
@@ -384,17 +384,17 @@ export default function NetworkingDashboard({
                    {/* Events Stat */}
                    <View style={{ 
                        flex: 1, 
-                       backgroundColor: 'rgba(255,255,255,0.08)', 
+                       backgroundColor: currentTheme.colors[1] + '40', 
                        borderRadius: 10, 
                        paddingVertical: 10, 
                        alignItems: 'center',
                        borderWidth: 1,
-                       borderColor: 'rgba(255,255,255,0.1)',
+                       borderColor: currentTheme.accent + '20',
                    }}>
-                       <ThemedText style={{ color: '#FFFFFF', fontSize: 22, fontWeight: '800', marginBottom: 0 }}>
+                       <ThemedText style={{ color: currentTheme.textColor, fontSize: 22, fontWeight: '800', marginBottom: 0 }}>
                          {upcomingEvents.length}
                        </ThemedText>
-                       <ThemedText style={{ color: 'rgba(255,255,255,0.6)', fontSize: 11, fontWeight: '500' }}>
+                       <ThemedText style={{ color: currentTheme.textColor + '99', fontSize: 11, fontWeight: '500' }}>
                          Events
                        </ThemedText>
                    </View>
@@ -415,10 +415,10 @@ export default function NetworkingDashboard({
                   if (Platform.OS !== "web") {
                     await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   }
-                  setIsCardBack(true);
+                  rootNavigation?.navigate("MyCard");
                 }}
                 style={({ pressed }) => ({
-                  backgroundColor: pressed ? 'rgba(255,255,255,0.2)' : 'rgba(255,255,255,0.12)',
+                  backgroundColor: pressed ? currentTheme.accent + '40' : currentTheme.accent + '25',
                   paddingHorizontal: 14,
                   paddingVertical: 8,
                   borderRadius: 12,
