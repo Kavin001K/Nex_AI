@@ -1,10 +1,11 @@
 import "dotenv/config"; // Load environment variables from .env
 import express from "express";
+import cors from "cors";
 import type { Request, Response, NextFunction } from "express";
-import { registerRoutes } from "./routes";
+import { registerRoutes } from "./routes.js";
 import * as fs from "fs";
 import * as path from "path";
-import { supabaseConfigStatus } from "./supabase";
+import { supabaseConfigStatus } from "./supabase.js";
 
 const app = express();
 const log = console.log;
@@ -16,51 +17,14 @@ declare module "http" {
 }
 
 function setupCors(app: express.Application) {
-  app.use((req, res, next) => {
-    const origins = new Set<string>();
-    
-    // CORS origins from environment variable or defaults
-    const allowedOrigins = process.env.ALLOWED_ORIGINS
-      ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
-      : [];
-    
-    allowedOrigins.forEach(o => origins.add(o));
-
-    // Local development origins
-    origins.add("http://localhost:8081");
-    origins.add("http://localhost:19006");
-    origins.add("http://localhost:3000");
-    origins.add("http://127.0.0.1:8081");
-
-    if (process.env.REPLIT_DEV_DOMAIN) {
-      origins.add(`https://${process.env.REPLIT_DEV_DOMAIN}`);
-    }
-
-    if (process.env.REPLIT_DOMAINS) {
-      process.env.REPLIT_DOMAINS.split(",").forEach((d: string) => {
-        origins.add(`https://${d.trim()}`);
-      });
-    }
-
-    const origin = req.header("origin");
-
-    if (origin && (origins.has(origin) || process.env.NODE_ENV !== "production")) {
-      res.header("Access-Control-Allow-Origin", origin);
-      res.header(
-        "Access-Control-Allow-Methods",
-        "GET, POST, PUT, DELETE, OPTIONS",
-      );
-      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
-      res.header("Access-Control-Allow-Credentials", "true");
-    }
-
-    if (req.method === "OPTIONS") {
-      return res.sendStatus(200);
-    }
-
-    next();
-  });
+  app.use(cors({
+    origin: "*",
+    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: true,
+  }));
 }
+
 
 function setupBodyParsing(app: express.Application) {
   app.use(
