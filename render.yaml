@@ -1,12 +1,10 @@
 services:
   - type: web
     name: nex-ai-backend
-    env: node
+    env: docker
     plan: free
     region: ohio
     rootDir: backend/server
-    buildCommand: npm install && npm run build
-    startCommand: npm start
     envVars:
       - key: NODE_ENV
         value: production
