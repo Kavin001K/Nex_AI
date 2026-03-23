@@ -1,6 +1,7 @@
 {
     "name": "nex-ai-server",
     "version": "1.0.1",
+    "type": "module",
     "main": "index.ts",
     "scripts": {
         "dev": "tsx index.ts",
