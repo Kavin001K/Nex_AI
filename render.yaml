@@ -4,8 +4,6 @@ services:
     env: docker
     plan: free
     region: ohio
-    dockerContext: backend/server
-    dockerfilePath: backend/server/Dockerfile
     envVars:
       - key: NODE_ENV
         value: production
