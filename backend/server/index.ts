@@ -18,6 +18,13 @@ declare module "http" {
 function setupCors(app: express.Application) {
   app.use((req, res, next) => {
     const origins = new Set<string>();
+    
+    // CORS origins from environment variable or defaults
+    const allowedOrigins = process.env.ALLOWED_ORIGINS
+      ? process.env.ALLOWED_ORIGINS.split(",").map((o) => o.trim())
+      : [];
+    
+    allowedOrigins.forEach(o => origins.add(o));
 
     // Local development origins
     origins.add("http://localhost:8081");
@@ -37,13 +44,13 @@ function setupCors(app: express.Application) {
 
     const origin = req.header("origin");
 
-    if (origin && origins.has(origin)) {
+    if (origin && (origins.has(origin) || process.env.NODE_ENV !== "production")) {
       res.header("Access-Control-Allow-Origin", origin);
       res.header(
         "Access-Control-Allow-Methods",
         "GET, POST, PUT, DELETE, OPTIONS",
       );
-      res.header("Access-Control-Allow-Headers", "Content-Type");
+      res.header("Access-Control-Allow-Headers", "Content-Type, Authorization");
       res.header("Access-Control-Allow-Credentials", "true");
     }
 
@@ -228,6 +235,16 @@ function setupErrorHandler(app: express.Application) {
   setupBodyParsing(app);
   setupRequestLogging(app);
 
+  // Health check endpoint
+  app.get("/api/health", (_req, res) => {
+    res.json({ 
+      status: "ok", 
+      timestamp: new Date().toISOString(),
+      uptime: process.uptime(),
+      supabase: supabaseConfigStatus.isConfigured ? "connected" : "not_configured"
+    });
+  });
+
   configureExpoAndLanding(app);
 
   const server = await registerRoutes(app);
@@ -235,7 +252,7 @@ function setupErrorHandler(app: express.Application) {
   setupErrorHandler(app);
 
   const port = parseInt(process.env.PORT || "5000", 10);
-  const host = process.env.HOST || "127.0.0.1";
+  const host = process.env.NODE_ENV === "production" ? "0.0.0.0" : (process.env.HOST || "127.0.0.1");
 
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
