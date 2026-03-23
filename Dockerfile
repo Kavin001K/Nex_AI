@@ -4,16 +4,18 @@ FROM node:20-slim
 # Set working directory to the repository root
 WORKDIR /app
 
-# Copy the entire repository structure to preserve relative paths between frontend and backend
+# Copy the entire repository structure
 COPY . .
+
+# Build the frontend
+WORKDIR /app/frontend
+RUN npm install
+# Export for all platforms to ensure manifest.json exists for ios/android/web
+RUN npx expo export --output-dir static-build
 
 # Move into the backend server directory
 WORKDIR /app/backend/server
-
-# Install dependencies based on backend/server/package.json
 RUN npm install
-
-# Build the application
 RUN npm run build
 
 # Expose the port (matches render.yaml)
