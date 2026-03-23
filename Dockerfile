@@ -1,26 +1,31 @@
-# Use Node.js official image
 FROM node:20-slim
 
-# Set working directory to the repository root
 WORKDIR /app
 
-# Copy the entire repository structure
+# Copy only package files first (for caching)
+# In this structure, we'll need to copy frontend and backend package.jsons too if we want to pre-install
+COPY package*.json ./
+COPY frontend/package*.json ./frontend/
+COPY backend/server/package*.json ./backend/server/
+
+# Install dependencies
+RUN npm install
+RUN cd frontend && npm install
+RUN cd backend/server && npm install
+
+# Copy full project
 COPY . .
 
-# Build the frontend
+# Build frontend and backend
 WORKDIR /app/frontend
-RUN npm install
-# Export for all platforms to ensure manifest.json exists for ios/android/web
-RUN npx expo export --output-dir static-build
-
-# Move into the backend server directory
-WORKDIR /app/backend/server
-RUN npm install
 RUN npm run build
 
-# Expose the port (matches render.yaml)
+WORKDIR /app/backend/server
+RUN npm run build
+
+# Expose port (matches render.yaml)
 EXPOSE 5000
 
-# Start the application
+# Start app
+WORKDIR /app
 CMD ["npm", "start"]
-

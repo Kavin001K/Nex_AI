@@ -22,66 +22,53 @@ interface OfflineBannerProps {
   compact?: boolean;
 }
 
+import { BlurView } from "expo-blur";
+
 export function OfflineBanner({ compact = false }: OfflineBannerProps) {
   const [isOffline, setIsOffline] = useState(false);
   const [isReconnecting, setIsReconnecting] = useState(false);
 
   useEffect(() => {
-    // Subscribe to network state updates
     const unsubscribe = NetInfo.addEventListener((state) => {
-      const offline = !state.isConnected || !state.isInternetReachable;
-
-      // If we were offline and now coming back online
+      const offline = !state.isConnected || (state.isInternetReachable === false);
+      
       if (isOffline && !offline) {
         setIsReconnecting(true);
         setTimeout(() => {
           setIsReconnecting(false);
           setIsOffline(false);
-        }, 1500);
-      } else {
+        }, 3000);
+      } else if (offline !== isOffline) {
         setIsOffline(offline);
       }
     });
-
     return () => unsubscribe();
   }, [isOffline]);
 
   if (!isOffline && !isReconnecting) return null;
 
-  if (compact) {
-    return (
-      <Animated.View
-        entering={FadeIn.duration(300)}
-        exiting={FadeOut.duration(300)}
-        style={styles.compactContainer}
-      >
-        {isReconnecting ? (
-          <RefreshCw size={16} color="#22c55e" />
-        ) : (
-          <WifiOff size={16} color="#ef4444" />
-        )}
-      </Animated.View>
-    );
-  }
-
   return (
     <Animated.View
-      entering={SlideInUp.duration(300)}
-      exiting={SlideOutUp.duration(300)}
-      style={[styles.container, isReconnecting && styles.containerReconnecting]}
+      entering={SlideInUp.springify().damping(15)}
+      exiting={SlideOutUp.springify().damping(15)}
+      style={[
+        styles.container,
+        isReconnecting ? styles.containerReconnecting : styles.containerOffline
+      ]}
     >
+      <BlurView intensity={25} style={StyleSheet.absoluteFill} tint="dark" />
       <View style={styles.content}>
         {isReconnecting ? (
           <>
-            <RefreshCw size={16} color="#22c55e" />
-            <ThemedText style={styles.textReconnecting}>
-              Back online!
-            </ThemedText>
+            <View style={styles.glowGreen} />
+            <RefreshCw size={14} color="#4ade80" />
+            <ThemedText style={styles.textReconnecting}>System Online</ThemedText>
           </>
         ) : (
           <>
-            <WifiOff size={16} color="#FFFFFF" />
-            <ThemedText style={styles.text}>No internet connection</ThemedText>
+            <View style={styles.glowRed} />
+            <WifiOff size={14} color="#f87171" />
+            <ThemedText style={styles.textOffline}>Offline Mode</ThemedText>
           </>
         )}
       </View>
@@ -89,57 +76,61 @@ export function OfflineBanner({ compact = false }: OfflineBannerProps) {
   );
 }
 
-/**
- * Hook to get current network status
- */
-export function useNetworkStatus() {
-  const [isConnected, setIsConnected] = useState(true);
-  const [connectionType, setConnectionType] = useState<string | null>(null);
-
-  useEffect(() => {
-    const unsubscribe = NetInfo.addEventListener((state) => {
-      setIsConnected(state.isConnected ?? true);
-      setConnectionType(state.type);
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  return { isConnected, connectionType };
-}
-
 const styles = StyleSheet.create({
   container: {
-    backgroundColor: "rgba(239, 68, 68, 0.95)",
-    paddingVertical: 8,
-    paddingHorizontal: 16,
+    height: 44,
+    width: '100%',
     alignItems: "center",
     justifyContent: "center",
+    overflow: 'hidden',
+    borderBottomWidth: 1,
+  },
+  containerOffline: {
+    backgroundColor: "rgba(239, 68, 68, 0.15)",
+    borderBottomColor: "rgba(239, 68, 68, 0.3)",
   },
   containerReconnecting: {
-    backgroundColor: "rgba(34, 197, 94, 0.95)",
+    backgroundColor: "rgba(34, 197, 94, 0.15)",
+    borderBottomColor: "rgba(34, 197, 94, 0.3)",
   },
   content: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
+    zIndex: 1,
   },
-  text: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
+  textOffline: {
+    color: "#fca5a5",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
   textReconnecting: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "600",
+    color: "#86efac",
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: 'uppercase',
   },
-  compactContainer: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(30, 30, 30, 0.9)",
-    alignItems: "center",
-    justifyContent: "center",
+  glowRed: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#ef4444',
+    shadowColor: '#ef4444',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 6,
+  },
+  glowGreen: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#22c55e',
+    shadowColor: '#22c55e',
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 1,
+    shadowRadius: 6,
   },
 });

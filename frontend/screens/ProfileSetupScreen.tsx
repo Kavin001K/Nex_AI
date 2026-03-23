@@ -68,344 +68,27 @@ import { ThemedText } from "@/components/ThemedText";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/hooks/useAuth";
 import { useAuthContext } from "@/context/AuthContext";
+import { 
+  PROFESSIONAL_ROLES, 
+  EXPERIENCE_LEVELS, 
+  JOINING_GOALS, 
+  TARGET_AUDIENCE, 
+  CALL_TO_ACTION, 
+  PRIMARY_FIELDS, 
+  VIBES, 
+  ENERGY_LEVELS, 
+  STEPS,
+  SKILLS_BY_FIELD
+} from "@/constants/setupOptions";
+import { 
+  formatSocialHandle, 
+  validateStep, 
+  CITY_TO_COUNTRY, 
+  TOP_CITIES, 
+  TOP_COUNTRIES 
+} from "@/lib/setupUtils";
 
 const { width } = Dimensions.get("window");
-
-// --- HELPER FUNCTIONS ---
-
-const formatSocialHandle = (platform: string, input: string) => {
-  input = input.trim();
-  if (!input) return "";
-  if (input.startsWith("http")) return input;
-
-  switch (platform) {
-    case "Instagram":
-      return `https://www.instagram.com/${input.replace("@", "")}`;
-    case "Twitter/X":
-      return `https://x.com/${input.replace("@", "")}`;
-    case "LinkedIn":
-      return `https://www.linkedin.com/in/${input.replace("@", "")}`;
-    case "GitHub":
-      return `https://github.com/${input.replace("@", "")}`;
-    default:
-      return input;
-  }
-};
-
-// --- CONSTANTS & OPTIONS ---
-
-const PROFESSIONAL_ROLES = [
-  "Founder 🚀",
-  "Entrepreneur 💼",
-  "Developer 💻",
-  "Designer 🎨",
-  "Product Manager 🎯",
-  "Student 🎓",
-  "Freelancer 🌍",
-  "Consultant 📊",
-  "Agency Owner 🏢",
-  "Content Creator 🎥",
-  "Investor 💰",
-  "Other 🌐",
-];
-
-const EXPERIENCE_LEVELS = [
-  "Student 🎓",
-  "Entry-Level 🌱",
-  "Mid-Level ⚡",
-  "Senior 🔥",
-  "Executive 👔",
-  "Founder 🚀",
-];
-
-const JOINING_GOALS = [
-  "Get more clients 💰",
-  "Get hired 💼",
-  "Showcase my work 🎨",
-  "Build authority 📢",
-  "Grow my network 🤝",
-  "Find Co-founder 🚀",
-  "Hire Talent 👥",
-  "Launch Brand 🌟",
-  "Mentorship 💡",
-];
-
-const TARGET_AUDIENCE = [
-  "Recruiters 🕵️",
-  "Business Owners 👔",
-  "Startups 🚀",
-  "Agencies 🏢",
-  "Investors 💰",
-  "Students 🎓",
-  "Mentors 💡",
-  "Prospective Clients 🤝",
-  "General Audience 🌍",
-];
-
-const CALL_TO_ACTION = [
-  "Contact me 📩",
-  "Book a call 📅",
-  "Hire me 💼",
-  "View my work 🎨",
-  "Connect with me 🤝",
-  "Visit Website 🌐",
-];
-
-const TOP_CITIES = [
-  "San Francisco",
-  "New York",
-  "London",
-  "Bangalore",
-  "Berlin",
-  "Toronto",
-  "Singapore",
-  "Dubai",
-  "Mumbai",
-  "Austin",
-];
-
-const TOP_COUNTRIES = [
-  "USA",
-  "India",
-  "UK",
-  "Canada",
-  "Germany",
-  "Australia",
-  "UAE",
-  "France",
-];
-
-const CITY_TO_COUNTRY: Record<string, string> = {
-  "San Francisco": "USA",
-  "New York": "USA",
-  "Austin": "USA",
-  "London": "UK",
-  "Bangalore": "India",
-  "Mumbai": "India",
-  "Berlin": "Germany",
-  "Toronto": "Canada",
-  "Singapore": "Singapore",
-  "Dubai": "UAE",
-};
-
-const PRIMARY_FIELDS = [
-  {
-    label: "Technology",
-    icon: Monitor,
-    desc: "Software, Hardware, IT & Tech Services",
-  },
-  {
-    label: "Design",
-    icon: Palette,
-    desc: "UI/UX, Graphic, Product & Interaction",
-  },
-  {
-    label: "Marketing",
-    icon: Megaphone,
-    desc: "Digital, Content, SEO & Growth",
-  },
-  {
-    label: "Finance",
-    icon: BarChart,
-    desc: "Banking, Investing, Accounting & Fintech",
-  },
-  {
-    label: "AI / Data",
-    icon: BrainCircuit,
-    desc: "ML, Data Science, Analytics & Research",
-  },
-  {
-    label: "Education",
-    icon: GraduationCap,
-    desc: "Teaching, EdTech, Research & Academia",
-  },
-  {
-    label: "Business",
-    icon: Briefcase,
-    desc: "Management, Operations, Sales & Strategy",
-  },
-  {
-    label: "Creative",
-    icon: PenTool,
-    desc: "Writing, Art, Music & Content Creation",
-  },
-  {
-    label: "Engineering",
-    icon: Code,
-    desc: "Civil, Mech, Electrical & Systems",
-  },
-  { label: "Other", icon: Globe, desc: "Anything else not listed above" },
-];
-
-const VIBES = [
-  {
-    label: "Clean & Minimal",
-    desc: "Clutter-free, simple, and elegant.",
-    colors: ["#0E2445", "#1A3358"] as const,
-    icon: Layers,
-    iconColor: "#8DA4C4",
-  },
-  {
-    label: "Bold & Powerful",
-    desc: "Strong colors, high contrast, and impact.",
-    colors: ["#450a0a", "#7f1d1d"] as const,
-    icon: Zap,
-    iconColor: "#fca5a5",
-  },
-  {
-    label: "Modern & Sleek",
-    desc: "Contemporary, polished, and professional.",
-    colors: ["#172554", "#1e3a8a"] as const, // Dark Blue
-    icon: Wind,
-    iconColor: "#60a5fa",
-  },
-  {
-    label: "Creative & Artistic",
-    desc: "Expressive, unique, and out-of-the-box.",
-    colors: ["#0B1F3B", "#2E4A7D"] as const, // Violet
-    icon: Palette,
-    iconColor: "#c4b5fd",
-  },
-  {
-    label: "Luxury & Premium",
-    desc: "High-end, sophisticated, and exclusive.",
-    colors: ["#3f2c22", "#451a03"] as const, // Brown/Gold-ish dark
-    icon: Crown,
-    iconColor: "#fcd34d",
-  },
-  {
-    label: "Futuristic & Techy",
-    desc: "Neon, dark mode, and cutting-edge feel.",
-    colors: ["#071629", "#00C2FF"] as const, // Cyan gradient
-    icon: Cpu,
-    iconColor: "#00C2FF",
-  },
-];
-
-const ENERGY_LEVELS = [
-  {
-    label: "Calm",
-    desc: "Stable & Relaxed",
-    icon: Leaf,
-    colors: ["#6ee7b7", "#2E4A7D"] as const,
-  },
-  {
-    label: "Balanced",
-    desc: "Mix of both",
-    icon: Scale,
-    colors: ["#fbbf24", "#f87171"] as const,
-  },
-  {
-    label: "Dynamic",
-    desc: "High Energy",
-    icon: Zap,
-    colors: ["#f472b6", "#2E4A7D"] as const,
-  },
-];
-
-const SKILLS_BY_FIELD: Record<string, string[]> = {
-  Technology: [
-    "Web Development",
-    "Mobile Apps",
-    "AI Automation",
-    "UI/UX",
-    "Backend Systems",
-    "DevOps",
-    "Cybersecurity",
-    "Cloud",
-    "Data Science",
-    "Machine Learning",
-    "API Development",
-    "System Architecture",
-  ],
-  Design: [
-    "UI Design",
-    "UX Research",
-    "Graphic Design",
-    "Motion Graphics",
-    "Branding",
-    "Illustration",
-    "Product Design",
-    "3D Modeling",
-    "Typography",
-    "Design Systems",
-  ],
-  Marketing: [
-    "Digital Marketing",
-    "SEO",
-    "Content Strategy",
-    "Social Media",
-    "Email Marketing",
-    "PPC",
-    "Brand Strategy",
-    "Analytics",
-    "Copywriting",
-    "Growth Hacking",
-  ],
-  Business: [
-    "Strategy",
-    "Management",
-    "Operations",
-    "Sales",
-    "Finance",
-    "Entrepreneurship",
-    "Leadership",
-    "Project Management",
-    "Business Development",
-    "Consulting",
-  ],
-  "AI / Data": [
-    "Machine Learning",
-    "Deep Learning",
-    "NLP",
-    "Computer Vision",
-    "Data Analysis",
-    "Big Data",
-    "TensorFlow",
-    "PyTorch",
-    "AI Ethics",
-  ],
-  Engineering: [
-    "Civil Engineering",
-    "Mechanical Engineering",
-    "Electrical Engineering",
-    "Robotics",
-    "CAD",
-    "Systems Engineering",
-    "Automation",
-  ],
-  Finance: [
-    "Financial Analysis",
-    "Investment Banking",
-    "Accounting",
-    "Risk Management",
-    "Corporate Finance",
-    "Trading",
-    "Fintech",
-  ],
-  // Default/Other
-  Other: [
-    "Communication",
-    "Leadership",
-    "Problem Solving",
-    "Project Management",
-    "Writing",
-    "Public Speaking",
-    "Teamwork",
-    "Creativity",
-    "Critical Thinking",
-    "Time Management",
-  ],
-};
-
-const STEPS = [
-  { id: 1, title: "Identity", subtitle: "Who are you?", icon: User },
-  { id: 2, title: "Your Goal", subtitle: "Why are you here?", icon: Sparkles },
-  { id: 3, title: "Expertise", subtitle: "What do you do?", icon: Briefcase },
-  { id: 4, title: "Your Style", subtitle: "Pick your vibe", icon: Palette },
-  { id: 5, title: "Socials", subtitle: "Connect profiles", icon: Link2 },
-  { id: 6, title: "Permissions", subtitle: "Final touches", icon: Shield },
-];
 
 // --- TYPES ---
 
@@ -451,7 +134,7 @@ interface StepData {
 
 // --- COMPONENTS ---
 
-const SelectionChip = ({
+const SelectionChip = React.memo(({
   label,
   selected,
   onPress,
@@ -478,9 +161,9 @@ const SelectionChip = ({
       </View>
     )}
   </Pressable>
-);
+));
 
-const InputField = ({
+const InputField = React.memo(({
   placeholder,
   value,
   onChangeText,
@@ -504,7 +187,7 @@ const InputField = ({
       keyboardType={keyboardType}
     />
   </View>
-);
+));
 
 // --- MAIN COMPONENT ---
 
@@ -565,72 +248,28 @@ export default function ProfileSetupScreen({
     progressValue.value = withSpring((currentStep / STEPS.length) * 100);
   }, [currentStep]);
 
-  const updateData = (key: keyof StepData, value: any) => {
+  const updateData = React.useCallback((key: keyof StepData, value: any) => {
     setData((prev) => ({ ...prev, [key]: value }));
-  };
+  }, []);
 
-  const toggleSelection = (
+  const toggleSelection = React.useCallback((
     key: keyof StepData,
     value: string,
     multi: boolean = false
   ) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    if (!multi) {
-      updateData(key, value);
-    } else {
-      const current = data[key] as string[];
-      if (current.includes(value)) {
-        updateData(
-          key,
-          current.filter((i) => i !== value)
-        );
-      } else {
-        updateData(key, [...current, value]);
+    setData((prev) => {
+      if (!multi) {
+        return { ...prev, [key]: value };
       }
-    }
-  };
+      const current = prev[key] as string[];
+      if (current.includes(value)) {
+        return { ...prev, [key]: current.filter((i) => i !== value) };
+      }
+      return { ...prev, [key]: [...current, value] };
+    });
+  }, []);
 
-  const validateStep = () => {
-    switch (currentStep) {
-      case 1:
-        if (!data.fullName) return "Full Name is required";
-        if (!data.username) return "Username is required";
-        if (!data.role) return "Please select a role";
-        if (data.role === "Other 🌐" && !data.customRole.trim())
-          return "Please specify your role";
-        if (!data.level) return "Please select your level";
-        if (!data.avatarUrl) return "Profile photo is required";
-        break;
-      case 2:
-        if (!data.goal) return "Please select a goal";
-        if (data.targetAudience.length === 0)
-          return "Select at least one audience";
-        if (data.action.length === 0) return "Select at least one action";
-        break;
-      case 3:
-        if (data.primaryField.length === 0) return "Select your primary field";
-        if (data.skills.length < 3) return "Select at least 3 skills";
-        if (!data.yearsExperience) return "Select years of experience";
-        break;
-      case 4:
-        if (!data.vibe) return "Select a vibe";
-        if (!data.baseStyle) return "Select a base style";
-        if (!data.energy) return "Select an energy level";
-        break;
-      case 5:
-        if (!data.city || !data.country) return "City and Country are required";
-        if (
-          !data.socialLinks.some((l) => l.url.length > 0) &&
-          !data.socialLinks.length
-        )
-          return "Add at least one social profile";
-        break;
-      case 6:
-        if (!data.visibility) return "Select visibility";
-        break;
-    }
-    return null;
-  };
 
   const checkUsernameAvailability = async (username: string) => {
     try {
@@ -650,7 +289,7 @@ export default function ProfileSetupScreen({
   };
 
   const handleNext = async () => {
-    const error = validateStep();
+    const error = validateStep(currentStep, data);
     if (error) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert("Missing Info", error);
@@ -1117,7 +756,7 @@ export default function ProfileSetupScreen({
         )}
 
         <View style={styles.grid}>
-          {relevantSkills.map((s) => {
+          {relevantSkills.map((s: string) => {
             // If already selected, hide from list (or keep style distinct)
             // User requested "list all entered skills... so they can add or delt them whenever".
             // If I remove them from here, user can't re-add easily? No, they can use Custom or re-select if I toggle.
@@ -1179,7 +818,7 @@ export default function ProfileSetupScreen({
         </ThemedText>
 
         <View style={styles.vibeGrid}>
-          {VIBES.map((v) => {
+          {VIBES.map((v: any) => {
             const isSelected = data.vibe === v.label;
             const Icon = v.icon;
 
@@ -1378,7 +1017,7 @@ export default function ProfileSetupScreen({
                   value={existing?.url || ""}
                   onChangeText={(t) => {
                     const filtered = data.socialLinks.filter(
-                      (l) => l.platform !== p.name
+                      (l: { platform: string; url: string }) => l.platform !== p.name
                     );
                     if (t) filtered.push({ platform: p.name, url: t });
                     updateData("socialLinks", filtered);
@@ -1388,7 +1027,7 @@ export default function ProfileSetupScreen({
                       const formatted = formatSocialHandle(p.name, existing.url);
                       if (formatted !== existing.url) {
                         const filtered = data.socialLinks.filter(
-                          (l) => l.platform !== p.name
+                          (l: { platform: string; url: string }) => l.platform !== p.name
                         );
                         filtered.push({ platform: p.name, url: formatted });
                         updateData("socialLinks", filtered);

@@ -1,0 +1,13 @@
+{
+  "name": "nex-ai-root",
+  "version": "1.0.0",
+  "private": true,
+  "engines": {
+    "node": "20.x"
+  },
+  "scripts": {
+    "start": "cd backend/server && npm start",
+    "build:frontend": "cd frontend && npm run build",
+    "build:backend": "cd backend/server && npm run build"
+  }
+}

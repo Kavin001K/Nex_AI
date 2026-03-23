@@ -2,6 +2,9 @@
   "name": "nex-ai-client",
   "version": "1.0.1",
   "main": "index.js",
+  "engines": {
+    "node": "20.x"
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -10,7 +13,8 @@
     "build": "npm run build:web",
     "build:web": "npx expo export --platform web",
     "lint": "expo lint",
-    "format": "prettier --write \"**/*.{js,ts,tsx,css,json}\""
+    "format": "prettier --write \"**/*.{js,ts,tsx,css,json}\"",
+    "reset": "rm -rf .expo && rm -rf ~/.expo/codesigning/5b8bb7b6-6931-491a-9a5e-98ee5872de93 && expo start -c"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -94,8 +98,11 @@
   },
   "overrides": {
     "minimatch": "^3.1.2",
-    "tar": "^6.2.1",
-    "ajv": "^8.12.0"
+    "tar": "^7.4.3",
+    "ajv": "^8.12.0",
+    "uuid": "^11.1.0",
+    "rimraf": "^6.0.1",
+    "glob": "^11.0.1"
   },
   "private": true
 }

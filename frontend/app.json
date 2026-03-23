@@ -48,7 +48,7 @@
           "image": "./assets/images/splash-icon-dark.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#ffffff",
+          "backgroundColor": "#050505",
           "dark": {
             "image": "./assets/images/splash-icon.png",
             "backgroundColor": "#050505"
@@ -60,7 +60,7 @@
       "expo-router"
     ],
     "experiments": {
-      "reactCompiler": false
+      "reactCompiler": true
     },
     "extra": {
       "stripePublishableKey": "sb_publishable_F0tk8u1p_17Vc5Q3u8JGZQ_eU0nXLS6",

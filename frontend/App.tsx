@@ -27,21 +27,52 @@ import { RealtimeManager } from "@/components/RealtimeManager";
 // Enable native screens for navigation performance
 enableScreens(true);
 
+import * as SplashScreen from "expo-splash-screen";
+import * as Font from "expo-font";
+
+// Maintain splash screen while assets load
+SplashScreen.preventAutoHideAsync().catch(() => {
+  /* ignore */
+});
+
 function AppContent() {
   const navigationRef = useNavigationContainerRef();
   const insets = useSafeAreaInsets();
+  const [appIsReady, setAppIsReady] = React.useState(false);
 
   useEffect(() => {
-    const initNotifications = async () => {
+    async function prepare() {
       try {
+        // Preload fonts & critical assets
+        await Font.loadAsync({
+          ...require("@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.ttf"),
+          // Add custom fonts here if added later
+        });
+
+        // Initialize services
         await pushNotificationService.initialize(navigationRef);
-      } catch (error) {
-        // Fail silently - notifications are non-critical
-        console.warn("Push notification initialization failed:", error);
+
+        // Artificial delay for smooth transition (optional)
+        await new Promise(resolve => setTimeout(resolve, 500));
+      } catch (e) {
+        console.warn(e);
+      } finally {
+        setAppIsReady(true);
       }
-    };
-    initNotifications();
+    }
+
+    prepare();
   }, [navigationRef]);
+
+  const onLayoutRootView = React.useCallback(async () => {
+    if (appIsReady) {
+      await SplashScreen.hideAsync();
+    }
+  }, [appIsReady]);
+
+  if (!appIsReady) {
+    return null;
+  }
 
   const linking = {
     prefixes: ["nexai://"],
@@ -56,13 +87,15 @@ function AppContent() {
     <>
       <RealtimeManager />
       {/* Global Offline Banner - appears at top */}
-      <View style={{ paddingTop: insets.top, backgroundColor: "#050505" }}>
+      <View 
+        style={{ flex: 1, paddingTop: insets.top, backgroundColor: "#050505" }}
+        onLayout={onLayoutRootView}
+      >
         <OfflineBanner />
+        <NavigationContainer ref={navigationRef} linking={linking}>
+          <RootStackNavigator />
+        </NavigationContainer>
       </View>
-
-      <NavigationContainer ref={navigationRef} linking={linking}>
-        <RootStackNavigator />
-      </NavigationContainer>
       <StatusBar style="light" />
     </>
   );

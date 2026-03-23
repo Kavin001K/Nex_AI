@@ -1,6 +1,13 @@
 node_modules
-dist
-.env
+npm-debug.log
 .git
-.github
+.gitignore
+.env
+dist
+build
+.cache
+.expo
+.metro-cache
 .tmp
+out
+static-build
