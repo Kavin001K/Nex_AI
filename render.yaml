@@ -16,6 +16,6 @@ services:
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
       - key: ALLOWED_ORIGINS
-        value: "http://localhost:8081,http://localhost:19006"
+        value: "*"
     healthCheckPath: /api/health
     autoDeploy: true
