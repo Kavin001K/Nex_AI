@@ -1,17 +1,17 @@
 # Use Node.js official image
 FROM node:20-slim
 
-# Set working directory
+# Set working directory to the repository root
 WORKDIR /app
 
-# Copy package files first for better caching - relative to repo root
-COPY backend/server/package*.json ./
+# Copy the entire repository structure to preserve relative paths between frontend and backend
+COPY . .
 
-# Install dependencies
+# Move into the backend server directory
+WORKDIR /app/backend/server
+
+# Install dependencies based on backend/server/package.json
 RUN npm install
-
-# Copy the rest of the application code - relative to repo root
-COPY backend/server/. .
 
 # Build the application
 RUN npm run build
