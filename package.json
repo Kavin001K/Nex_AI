@@ -6,8 +6,19 @@
     "node": "20.x"
   },
   "scripts": {
-    "start": "cd backend/server && npm start",
+    "start": "npm run start:frontend",
+    "dev": "concurrently \"npm run start:backend\" \"npm run start:frontend\"",
+    "start:frontend": "cd frontend && npx expo start --lan",
+    "start:backend": "cd backend/server && npm run build && npm start",
     "build:frontend": "cd frontend && npm run build",
-    "build:backend": "cd backend/server && npm run build"
+    "build:backend": "cd backend/server && npm run build",
+    "install:all": "npm install && cd frontend && npm install && cd ../backend/server && npm install"
+  },
+  "devDependencies": {
+    "@types/react": "~19.2.10",
+    "concurrently": "^9.1.2",
+    "typescript": "~5.9.2"
+  },
+  "dependencies": {
   }
 }
